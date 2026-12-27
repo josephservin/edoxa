@@ -48,6 +48,7 @@
 #include "logger/logger.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>

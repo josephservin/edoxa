@@ -13,6 +13,7 @@
 #include "check/check.h"
 #include "logger/logger.h"
 
+#include <cstdint>
 #include <map>
 #include <set>
 
