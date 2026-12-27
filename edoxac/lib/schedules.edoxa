@@ -221,12 +221,13 @@ type choose_fading    lorder P -> agent P -> list (pair string int) -> list fade
 type choose_again     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P -> joint -> o.
 type choose_or_break  lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P -> list break_off -> joint -> o.
 type choose_teams     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> joint -> o.
--- sym_key(Team, World, GroupAndKey): optional symmetry function for interchangeable teams
--- whose actions mention their own team name (e.g. at Team Town). Given the world W,
--- choose_teams_sym calls Partition(W, Shared, TeamKeys) where Shared are the beliefs
--- independent of team identity and TeamKeys has pr(TeamName, pr(GroupName, PrivateKey))
--- for each team. Two teams with the same (GroupName, PrivateKey) and idle status are
--- treated as interchangeable in both `starts` and `new_scene`.
+-- choose_teams_sym, choose_again_sym, choose_or_break_sym(..., Partition, Out): the same, for
+-- interchangeable teams whose actions mention their own team name (e.g. at Team Town).
+-- Partition(W, Shared, TeamKeys) splits the world W: Shared are the beliefs independent
+-- of team identity, and TeamKeys has pr(TeamName, pr(GroupName, PrivateKey)) for each
+-- team. Two idle teams with the same (GroupName, PrivateKey) are treated as
+-- interchangeable in both `starts` and `new_sym_scene`. Partition is not checked: it
+-- must name every team in every W, and PrivateKey must say all that Shared leaves out.
 type choose_again_sym     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P ->
                           (list (belief P) -> list (belief P) -> list (pair string (pair string string)) -> o) -> joint -> o.
 type choose_teams_sym     lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int ->

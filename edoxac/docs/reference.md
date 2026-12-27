@@ -1353,7 +1353,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `cl` | Cohen and Levesque's Happ, AGoal, PGoal and Intend over finite runs: `clsat`, `cl_record` |
 | `hybrid` | nominals and @ over timelines: `hsat`, `at_moment`, `bel_at` ($\mathrm{Bel}_g^t$), `well_named`, `run_timeline` |
 | `kelsen` | legal orders: `norm`, `valid`, `validity_chain`, `connections`, `precedes`, `prevailing`, `antinomy`, `conflicting`, `coherent`, `is_obliged`, `is_permitted`, `is_forbidden` (the system OS), `complies`, `lawful_actions`, `allowed_in`, `merge_orders`, `norm_relation` ($R^n_{a,g}$), `kelsen_model`, `joint_kelsen_model` |
-| `schedules` | plans whose actions take time, under norms with a deadline: `choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`, `weigh_slots`, `weigh_fading`, `weigh_teams`, `instances_at` (after Shams et al., 2017) |
+| `schedules` | plans whose actions take time, under norms with a deadline: `choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`, the same for teams that are alike (`choose_teams_sym`, `choose_again_sym`, `choose_or_break_sym`), `weigh_slots`, `weigh_fading`, `weigh_teams`, `instances_at` (after Shams et al., 2017) |
 | `ihl` | intuitionistic hybrid logic on finite models: `isat`, `forces`, `ihl_valid`, `persistent`, `ihl_problems`. Multi-agent models: `mkstate`, labelled transitions `iedge`, epistemic relations `ieq`, and the formulas `ibox_act`/`idia_act` ([g:a], ⟨g:a⟩), `ibox_ag`/`idia_ag`, `iknow`, `iep_dia`. Communication as refinement: `comm_step`, `comm_ihl_model`, `comm_problems` |
 | `conversation` | the steps of a model from the messages that agents received: `recorder`, `serve_recorded`, `recorded`, `claim`, `comm_steps` (§14.1) |
 
@@ -1562,6 +1562,7 @@ and its beliefs `W`:
 | `choose_teams(O, K, Teams, Durations, Fades, H, Out)`, `weigh_teams(O, K, Teams, Fades, Jobs, Out)` | module `schedules`: the same as `choose_fading` and `weigh_fading`, for several teams at once. `Teams` is a list of `team(Name, Actions)`, and `Out = joint(Jobs, Reached, Broken, Utility)` with `Jobs` a list of `job(Team, Start, End, Action)`. The beliefs, the desires and the norms are those of the agent `K`, whose own actions are not used; the teams share the beliefs. Each team does one thing at a time. The actions of two teams may overlap unless a condition or an effect of one contradicts one of the other (Definition 6 of Shams et al.; `in_conflict(A, B)`). A norm speaks of the name of an action, whichever team does it. The best plan may start an action later than it could, so that a deadline counted from its end is still open when another team is free. No team waits when starting sooner would do as well. The time to plan grows fast with the teams and with a finer unit |
 | `choose_again(O, K, Teams, Durations, Fades, H, History, Out)`, `weigh_history(O, K, Teams, Fades, News, Jobs, Out)` | module `schedules`: to plan again in the middle of the period. `History = history(Now, Jobs, News)`: `Jobs` are those started by the time `Now`, with the times they really took; one under way has the end now expected, and is finished (to break it off: `choose_or_break`). `News` is a list of `news(Time, Name, Effects)`: what happened by itself, and what it changed; a norm can oblige to something `after` it, by its name. What can change (a road is open, a hospital works) has to be a fact, and a condition of the actions. `Out` has the past jobs too and weighs the whole period; deadlines that run go on running. `Durations` are those of the jobs to come. A history that cannot be is an error |
 | `choose_or_break(O, K, Teams, Durations, Fades, H, History, Breaks, Out)` | module `schedules`: as `choose_again`, when what is under way may be broken off now. `Breaks` is a list of `break_off(Team, End, Action)`: the team may leave what it does, is then free at `End` (now or later: it may have to come back), and what it did counts as the job `Action`, usually an action without effects whose condition never holds. An obligation to do what was broken off is then not met. An action that a norm forbids is not broken off, since the history would no longer show that it was begun. If going on is as good, it goes on |
+| `choose_teams_sym(O, K, Teams, Durations, Fades, H, Alike, Out)`, `choose_again_sym(O, K, Teams, Durations, Fades, H, History, Alike, Out)`, `choose_or_break_sym(O, K, Teams, Durations, Fades, H, History, Breaks, Alike, Out)` | module `schedules`: the same as `choose_teams`, `choose_again` and `choose_or_break`, but faster when some teams differ only in their own state, such as the place where they are. `Alike(W, Shared, Keys)` splits the beliefs `W`: `Shared` are those that belong to no team, and `Keys` has `pr(Team, pr(Group, State))`, three strings, for each team. Of the plans that differ only in which of two teams with the same `Group` and `State` does what, one is looked at. Teams with exactly the same actions need none of this: `choose_teams` finds them itself. **`Alike` is trusted, not checked**: teams of a group must be able to do the same from the same state, `State` must say all that `Shared` leaves out about the team, and `Keys` must name every team in every `W`. Otherwise the plan may not be the best, or none may be found, without a warning |
 | `weigh_slots(O, K, Slots, Out)`, `instances_at(O, Ag, W, Slots, Is)` | module `schedules`: a given schedule, weighed; the instances of the norms with a deadline in it |
 | `cost_of(O, N, C)`, `worth_of(K, D, V)` | what breaking the norm `N` costs; what reaching the desire `D` is worth to `K` |
 | `entails(Fs, Gs)` | when all the formulas `Fs` are true, so is one of `Gs` |
@@ -1572,6 +1573,22 @@ and not P otherwise, whatever the size of T; the content of a `check` is unknown
 The variables of a norm stand for all their instances. A permission E that strictly precedes the
 prohibition of G, where E entails G, leaves G ∧ ¬E forbidden. The time grows exponentially
 with the number of alternatives in the worst case.
+
+**Teams that are alike.** With `at(Team, Town)` in the beliefs, the actions of two
+teams differ by the name of the team, although the teams can do the same. If a team
+is nothing but its place, this says so:
+
+```prolog
+-- a team is its place, and nothing else
+type alike  list (belief fact) -> list (belief fact) -> list (pair string (pair string string)) -> o.
+alike(W, Shared, Keys) :-
+    exclude(B\ sigma M\ sigma T\ sigma C\ B = belief(at(M, T), C), W, Shared),
+    findall(X\ sigma M\ sigma T\ (member(belief(at(M, T), 1.0), W), X = pr(M, pr("team", T))), Keys).
+```
+
+`choose_teams_sym(O, K, Teams, Durations, Fades, H, alike, Out)` then looks at one of
+the two plans "m1 helps here and m2 drives on" and "m2 helps here and m1 drives on".
+Which of them it gives is not said; both are worth the same.
 
 **The frames of `kelsen_model` and `joint_kelsen_model`.** At the state of a norm n:
 
