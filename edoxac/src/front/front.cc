@@ -71,7 +71,9 @@ TypeP parseType(const TermP &T, std::map<std::string, int> &Vars) {
     }
     Args.push_back(X);
   }
-  return Type::con(T->Name, Args);
+  TypeP C = Type::con(T->Name, Args);
+  C->Written = T->Written;
+  return C;
 }
 
 // ---------------------------------------------------------------------------
@@ -666,17 +668,18 @@ public:
 
   void error(int Line, const std::string &Msg) { LogErrorAt(File, Line, Msg); }
 
-  // private type p ...   private func f ...   Only in this module. True: it was read
+  // private type p ...   private kind k ...   Only in this module. True: it was read
   bool Private = false; // the declaration that is being read
   bool privateWord() {
-    static const std::set<std::string> Later = {"kind", "typeabbrev", "macro", "accumulate", "import"};
+    static const std::set<std::string> Later = {"macro", "accumulate", "import"};
+    static const std::set<std::string> Now = {"type", "func", "kind", "typeabbrev"};
     const Token &N = R.peek(1);
-    if (!R.isName("private") || N.Kind != tok_name || (N.Text != "type" && N.Text != "func" && !Later.count(N.Text)) ||
+    if (!R.isName("private") || N.Kind != tok_name || (!Now.count(N.Text) && !Later.count(N.Text)) ||
         R.peek(2).Kind == tok_end) { // (private(X) :- ... stays a clause)
       return false;
     }
     if (Later.count(N.Text)) {
-      error(R.cur().Line, "private " + N.Text + ": only predicates and functions can be private so far");
+      error(R.cur().Line, "private " + N.Text + ": only type, func, kind and typeabbrev can be private so far");
     } else {
       Private = true;
     }
@@ -760,6 +763,7 @@ public:
       T->Name = N;
       T->Module = M->Name;
       T->K = TypeDef::DU;
+      T->Private = Private;
       T->Exported = true;
       T->CtorsExported = true;
       T->File = File;
@@ -826,6 +830,7 @@ public:
     D->Name = Head->Name;
     D->Module = M->Name;
     D->K = TypeDef::DU;
+    D->Private = Private;
     D->Exported = true;
     D->CtorsExported = true;
     D->File = File;
@@ -854,7 +859,7 @@ public:
         error(Line, "bad argument types in constructor " + A->str());
         continue;
       }
-      M->Constants.push_back({A->Name, Ty, File, Line});
+      M->Constants.push_back({A->Name, Ty, File, Line, Private});
     }
   }
 
@@ -924,10 +929,7 @@ public:
       if (Ty->K == Type::Pred) {
         addPred(N, Ty, Line, "", {}, Det::Det, false);
       } else {
-        if (Private) {
-          error(Line, "private type " + N + ": only predicates and functions can be private so far, not constructors");
-        }
-        M->Constants.push_back({N, Ty, File, Line});
+        M->Constants.push_back({N, Ty, File, Line, Private});
       }
     }
   }
@@ -1049,6 +1051,7 @@ public:
     Def->Name = T->Name;
     Def->Module = M->Name;
     Def->K = TypeDef::Equiv;
+    Def->Private = Private;
     Def->Exported = true;
     Def->File = File;
     Def->Line = Line;
@@ -1297,6 +1300,7 @@ public:
       T->Name = Ns[0];
       T->Module = M->Name;
       T->K = TypeDef::Abstract;
+      T->Private = Private;
       T->Exported = true;
       T->CType = Code;
       T->CFree = Free;

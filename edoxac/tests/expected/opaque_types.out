@@ -1,0 +1,4 @@
+opaque_types.edoxa:5: error: color is private in near_d (near_d.edoxa:20)
+opaque_types.edoxa:3: error: color is private in near_d (near_d.edoxa:20)
+opaque_types.edoxa:4: error: color is private in near_d (near_d.edoxa:20)
+opaque_types.edoxa:6: error: table_of is private in near_d (near_d.edoxa:27)

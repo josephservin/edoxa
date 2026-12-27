@@ -1,0 +1,7 @@
+module opaque_types.
+accumulate near_d.
+type p color -> o.
+type q near_d.color -> o.
+kind k ::= k (list color).
+func f table_of -> int.
+main :- true.

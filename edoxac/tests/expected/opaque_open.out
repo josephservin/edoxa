@@ -1,0 +1,5 @@
+opaque_open.edoxa:5: error: two is public, but its type mentions the kind mine, which is private (line 3)
+opaque_open.edoxa:6: error: both is public, but its type mentions the kind mine, which is private (line 3)
+opaque_open.edoxa:8: error: ours is public, but its type mentions the kind mine, which is private (line 3)
+opaque_open.edoxa:7: error: f is public, but its type mentions the kind mine, which is private (line 3)
+opaque_open.edoxa:11: error: r is public, but its type mentions the kind mine, which is private (line 3)

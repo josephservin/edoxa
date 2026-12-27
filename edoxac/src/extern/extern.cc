@@ -48,7 +48,8 @@ struct Conversion {
   bool owned() const { return Kind && !Kind->CFree.empty(); }
 };
 
-std::string freeClass(const TypeDef &D) { return "edoxa_free_" + D.Module + "_" + D.Name; }
+// (the name of a private kind starts with its module)
+std::string freeClass(const TypeDef &D) { return "edoxa_free_" + D.Module + "_" + D.Name.substr(D.Name.rfind('.') + 1); }
 
 Conversion conversion(const TypeP &T0) {
   TypeP T = expandType(T0);

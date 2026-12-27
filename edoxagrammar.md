@@ -111,11 +111,11 @@ end             ::= '.' ( whitespace | comment | eof )
 item        ::= 'module' name '.'
             |   'accumulate' name { ',' name } '.'
             |   'import' name { ',' name } '.'
-            |   'kind' name { ',' name } kindexpr '.'
-            |   'kind' name { tyvar } [ ':' kindexpr ] '::=' alt { '|' alt } '.'
+            |   [ 'private' ] 'kind' name { ',' name } kindexpr '.'
+            |   [ 'private' ] 'kind' name { tyvar } [ ':' kindexpr ] '::=' alt { '|' alt } '.'
             |   [ 'private' ] 'type' const { ',' const } typeexpr '.'
             |   [ 'private' ] 'func' const { ',' const } typeexpr '.'
-            |   'typeabbrev' name { tyvar } typeexpr '.'
+            |   [ 'private' ] 'typeabbrev' name { tyvar } typeexpr '.'
             |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'      (* deprecated *)
             |   'mode' name '(' modes ')' det '.'
             |   'table' name { ',' name } '.'        (* a fact, if the module has a predicate table *)
@@ -137,7 +137,7 @@ externblock ::= 'extern' ( 'c' | 'cpp' ) string { ',' string }
                 { 'link' string { ',' string } | 'source' string { ',' string } }
                 '{' { externitem } '}' [ '.' ]
             |   'extern' 'runtime' '{' { externitem } '}' [ '.' ]
-externitem  ::= 'kind' name '=' string [ 'free' string ] '.'
+externitem  ::= [ 'private' ] 'kind' name '=' string [ 'free' string ] '.'
             |   [ 'private' ] 'func' const { ',' const } typeexpr [ '=' string ] '.'
             |   [ 'private' ] 'type' const { ',' const } [ '(' xmodes ')' ] [ det ] typeexpr [ '=' string ] '.'
 xmodes      ::= ( mode | 'free' ) { ',' ( mode | 'free' ) }

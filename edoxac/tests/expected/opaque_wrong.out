@@ -1,0 +1,4 @@
+opaque_wrong.edoxa:4: error: mk is private in near_d (near_d.edoxa:6)
+opaque_wrong.edoxa:5: error: mk is private in near_d (near_d.edoxa:6)
+opaque_wrong.edoxa:6: error: unsure is private in near_d (near_d.edoxa:15)
+opaque_wrong.edoxa:7: error: red is private in near_d (near_d.edoxa:20)

@@ -1,0 +1,33 @@
+-- Private kinds and constructors
+module opaque.
+accumulate near_d.
+
+kind color ::= red | blue.
+type mk int -> color.
+type tint color -> string -> o.
+tint(red, "red").
+tint(blue, "blue").
+tint(mk N, S) :- S = int_to_string N.
+
+-- a kind of this module that has the name of one in lists, builtin or a block
+private kind agent ::= agent string.
+private type told agent -> o.
+told(agent S) :- print(S), print("\n").
+private kind list ::= list int int.
+private func first list -> int.
+first (list A _) = A.
+
+func say answer -> string.
+say yes = "yes".
+say no = "no".
+say _ = "neither".
+
+main :-
+    new_stack(S0), push(1, S0, S1), push(2, S1, S2), pop(S2, X, S3), print([X]), print("\n"),
+    (S3 = S1 -> print("equal\n") ; print("not equal\n")),
+    tint(red, A), tint(mk 5, B), print([A, B]), print("\n"),
+    total(T), print(T), print("\n"),
+    told(agent "ann"), N is first (list 3 4), print(N), print("\n"),
+    ask(7, Y), ask(10, Z), print([say Y, say Z]), print("\n"),
+    sizes([pr "a" 1, pr "b" 2], K), print(K), print("\n"),
+    sevens(3, V), print(V), print("\n").

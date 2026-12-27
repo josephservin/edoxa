@@ -1,0 +1,14 @@
+-- What is public cannot mention a private kind
+module opaque_open.
+private kind mine type.
+private type one mine.
+type two mine.
+kind both ::= both (list mine).
+func f int -> mine.
+typeabbrev ours (list mine).
+private typeabbrev short mine.
+private typeabbrev texts (list string).
+type r short -> o.
+type s texts -> o.
+private type fine mine -> short -> o.
+main :- true.

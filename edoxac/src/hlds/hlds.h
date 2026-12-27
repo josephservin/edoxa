@@ -29,6 +29,7 @@ struct Type {
   int VarId = 0;          // Var
   std::string Name;       // Con: qualified type constructor, e.g. "list.list", "int"
   std::vector<TypeP> Args; // Con arguments; Pred/Func argument types (Func: result last)
+  bool Written = false;    // Con: the name is written in the module itself (see Term)
 
   static TypeP var(int Id);
   static TypeP con(const std::string &Name, std::vector<TypeP> Args = {});
@@ -50,6 +51,7 @@ struct Ctor {
   std::vector<std::string> Fields; // field names ("" when unnamed)
   TypeDef *Owner = nullptr;
   std::string Module; // where it is declared
+  bool Private = false; // known only there
   int Index = 0;
 };
 
@@ -62,6 +64,7 @@ struct TypeDef {
   TypeP EquivTo;
   bool Exported = false;
   bool CtorsExported = false; // false for abstract exports
+  bool Private = false; // known in its module only. After resolution Name is module.name
   std::string CType; // kind k = "T *" in an extern block: the C type of its values
   std::string CFree; // ... free "f": the C code that frees them
   std::string File;
@@ -237,6 +240,7 @@ struct ConstDecl {
   TypeP Ty;
   std::string File;
   int Line = 0;
+  bool Private = false;
 };
 
 struct Module {

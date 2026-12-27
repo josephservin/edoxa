@@ -1,0 +1,8 @@
+module opaque_wrong.
+accumulate near_d.
+type p int -> o.
+p(X) :- push(X, mk [], _).
+p(_) :- new_stack(near_d.mk [_ | _]).
+p(X) :- ask(1, unsure X).
+p(X) :- X = red.
+main :- p(1).

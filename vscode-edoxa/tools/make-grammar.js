@@ -137,8 +137,8 @@ const grammar = {
         declaration('^\\s*(module|accumulate|import)(?=\\s)', ['keyword.other.declaration.edoxa'],
           [...inc('comments'), { name: 'entity.name.namespace.edoxa', match: NAME }]),
         {
-          ...declaration(`^\\s*(kind)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)`,
-            ['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'], [
+          ...declaration(`^\\s*(?:(private)\\s+)?(kind)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)`,
+            ['storage.modifier.private.edoxa', 'keyword.other.declaration.edoxa', 'entity.name.type.edoxa'], [
               {
                 match: `(::=|\\|)\\s*(${NAME}|${SYM}+)?`,
                 captures: caps(['keyword.operator.definition.edoxa', 'entity.name.function.constructor.edoxa'])
@@ -166,8 +166,8 @@ const grammar = {
               patterns: [
                 ...inc('comments', 'strings'),
                 {
-                  match: `${BEFORE}(kind)\\s+(${NAME})`,
-                  captures: caps(['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'])
+                  match: `${BEFORE}(?:(private)\\s+)?(kind)\\s+(${NAME})`,
+                  captures: caps(['storage.modifier.private.edoxa', 'keyword.other.declaration.edoxa', 'entity.name.type.edoxa'])
                 },
                 {
                   match: `${BEFORE}(?:(private)\\s+)?(type|func)\\s+(${NAMES}|${SYM}+)`,
@@ -192,7 +192,7 @@ const grammar = {
           match: `^\\s*(macro)(?:\\s+(infix[lr]?)(?=\\s+[0-9]))?(?=\\s)`,
           captures: caps(['keyword.other.declaration.edoxa', 'storage.modifier.operator.edoxa'])
         },
-        declaration(`^\\s*(typeabbrev)\\s+(${NAME})`, ['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'],
+        declaration(`^\\s*(?:(private)\\s+)?(typeabbrev)\\s+(${NAME})`, ['storage.modifier.private.edoxa', 'keyword.other.declaration.edoxa', 'entity.name.type.edoxa'],
           inc('type-expression')),
         {
           ...declaration(`^\\s*(foreign)\\s+("[^"]*")\\s+(${NAME}|${SYM}+)`,

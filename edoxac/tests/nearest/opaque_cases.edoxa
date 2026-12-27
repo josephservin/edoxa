@@ -1,0 +1,8 @@
+module opaque_cases.
+accumulate near_d.
+func say answer -> string.
+say yes = "yes".
+func deep list answer -> int.
+deep nil = 0.
+deep (no :: _) = 1.
+main :- true.

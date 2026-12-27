@@ -48,8 +48,13 @@ std::string written(const std::string &Name, const Texts &Args) {
   return Args.empty() ? S : "(" + S + ")";
 }
 
+// What a module can say of a constructor that is private in another one
+bool hidden(const Ctor &C, const std::string &From) { return C.Private && C.Module != From; }
+std::string hiddenText(const Ctor &C) { return "(a value that " + C.Module + " keeps private)"; }
+
 struct Matrix {
   int Steps = 0;
+  std::string From; // the module of the clauses
 
   // The rows whose first column admits C (or the literal L), with its
   // arguments in place of that column
@@ -106,13 +111,17 @@ struct Matrix {
       }
     }
     if (Kind) {
+      std::set<std::string> Told;
       for (auto &C : Kind->Ctors) {
+        if (hidden(*C, From) && !Told.insert(C->Module).second) {
+          continue; // once for all of them
+        }
         bool Known = Here.count(C.get()) > 0;
         size_t A = Known ? C->Args.size() : 0;
         auto Sub = Known ? missing(specialize(Rows, C.get(), nullptr), A + N - 1) : missing(Default, N - 1);
         for (auto &T : Sub) {
           Texts Args = Known ? Texts(T.begin(), T.begin() + (std::ptrdiff_t)A) : Texts(C->Args.size(), "_");
-          Texts R{written(C->Name, Args)};
+          Texts R{hidden(*C, From) ? hiddenText(*C) : written(C->Name, Args)};
           R.insert(R.end(), T.begin() + (std::ptrdiff_t)A, T.end());
           Add(std::move(R));
         }
@@ -164,7 +173,10 @@ Texts missingCtors(const PredDecl &P, size_t Arg) {
   Texts R;
   for (auto &C : Kind->Ctors) {
     if (!Here.count(C.get())) {
-      R.push_back(written(C->Name, Texts(C->Args.size(), "_")));
+      std::string S = hidden(*C, P.Module) ? hiddenText(*C) : written(C->Name, Texts(C->Args.size(), "_"));
+      if (std::find(R.begin(), R.end(), S) == R.end()) {
+        R.push_back(S);
+      }
     }
   }
   return R;
@@ -185,6 +197,7 @@ std::string missingCases(const PredDecl &Of, const std::vector<bool> &In) {
     Rows.push_back(std::move(R));
   }
   Matrix M;
+  M.From = Of.Module;
   Texts Ts;
   for (auto &T : M.missing(Rows, (size_t)std::count(In.begin(), In.end(), true))) {
     size_t K = 0;

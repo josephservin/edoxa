@@ -1,0 +1,2 @@
+opaque_cases.edoxa:4: warning: the function say has no equation for say no, say (a value that near_d keeps private)
+opaque_cases.edoxa:6: warning: the function deep has no equation for deep (yes :: _), deep ((a value that near_d keeps private) :: _)

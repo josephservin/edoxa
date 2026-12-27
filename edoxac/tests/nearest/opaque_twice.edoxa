@@ -1,0 +1,4 @@
+module opaque_twice.
+private kind twice type.
+kind twice type -> type.
+main :- true.

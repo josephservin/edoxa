@@ -51,15 +51,17 @@ static std::vector<T *> lookupIn(const std::map<std::string, std::vector<T *>> &
   return Out;
 }
 
+static std::string privateIn(const std::string &Name, const std::string &Module, const std::string &File, int Line) {
+  return Name + " is private in " + Module + " (" + File.substr(File.rfind('/') + 1) + ":" + std::to_string(Line) + ")";
+}
+
 std::string Scope::missing(const std::string &What, const std::string &Name, size_t Arity) const {
   std::string Mod, Plain = Name;
   bool Split = splitName(Name, Mod, Plain);
   if (auto It = Hidden.find(Plain); It != Hidden.end()) {
-    for (PredDecl *P : It->second) {
-      size_t A = P->arity() - (P->IsFunc ? 1 : 0);
-      if (A >= Arity && (!Split || P->Module == Mod)) { // with fewer arguments: a closure
-        return Plain + " is private in " + P->Module + " (" + P->File.substr(P->File.rfind('/') + 1) + ":" +
-               std::to_string(P->Line) + ")";
+    for (auto &H : It->second) {
+      if (H.Arity >= Arity && (!Split || H.Module == Mod)) { // with fewer arguments: a closure
+        return privateIn(Plain, H.Module, H.File, H.Line);
       }
     }
   }
@@ -133,7 +135,7 @@ namespace {
 class Resolver {
 public:
   Program &P;
-  std::map<const Ctor *, const Module *> CtorModule;
+  std::map<const Ctor *, std::pair<const Module *, int>> CtorModule; // and the line
   explicit Resolver(Program &P) : P(P) {}
 
   bool checkType(const TypeP &T, const std::string &File, int Line) {
@@ -157,24 +159,73 @@ public:
     return Ok;
   }
 
-  // The kind a.shape is the kind shape, if the module a declares it and is visible
-  void kinds(const TypeP &T, const std::set<std::string> &Modules, const std::string &File, int Line) {
+  // The kinds in T, a type of the module M. A private kind has the name module.kind in the
+  // table, and is meant by its name alone in its module; a.shape is the kind shape, if the
+  // module a declares it and is visible
+  void kinds(const TypeP &T, const Module &M, const std::string &File, int Line) {
     for (auto &A : T->Args) {
-      kinds(A, Modules, File, Line);
+      kinds(A, M, File, Line);
     }
-    std::string Mod, Plain;
-    if (T->K != Type::Con || typeDefByName(T->Name) || !splitName(T->Name, Mod, Plain)) {
+    if (T->K != Type::Con) {
       return;
     }
-    TypeDef *D = typeDefByName(Plain);
-    if (Modules.count(Mod) && D && D->Module == Mod) {
-      T->Name = Plain;
+    if (typeDefByName(M.Name + "." + T->Name) && (T->Written || !typeDefByName(T->Name))) {
+      T->Name = M.Name + "." + T->Name;
+      return;
+    }
+    const std::set<std::string> &Modules = Scopes[&M].Modules;
+    std::string Mod, Plain, Why;
+    bool Split = splitName(T->Name, Mod, Plain);
+    TypeDef *D = typeDefByName(T->Name);
+    if (D && (!D->Private || D->Module == M.Name)) {
+      return;
+    }
+    if (D) {
+      Why = privateIn(Plain, Mod, D->File, D->Line);
+    } else if (Split) {
+      D = typeDefByName(Plain);
+      if (Modules.count(Mod) && D && D->Module == Mod) {
+        T->Name = Plain;
+        return;
+      }
+      Why = "undefined kind " + T->Name +
+            (Modules.count(Mod) ? " (the module " + Mod + " has none that fits)"
+                                : " (the module " + Mod + " is not accumulated here)");
     } else {
-      LogErrorAt(File, Line, "undefined kind " + T->Name +
-                                 (Modules.count(Mod) ? " (the module " + Mod + " has none that fits)"
-                                                     : " (the module " + Mod + " is not accumulated here)"));
-      T->Name = "int"; // one error is enough
-      T->Args.clear();
+      for (auto &X : Modules) {
+        if ((D = typeDefByName(X + "." + T->Name))) {
+          Why = privateIn(T->Name, X, D->File, D->Line);
+          break;
+        }
+      }
+      if (Why.empty()) {
+        return; // checkType reports it
+      }
+    }
+    LogErrorAt(File, Line, Why);
+    T->Name = "int"; // one error is enough
+    T->Args.clear();
+  }
+
+  // A private kind in T, also behind an abbreviation
+  static const TypeDef *closed(const TypeP &T) {
+    for (auto &A : T->Args) {
+      if (const TypeDef *D = closed(A)) {
+        return D;
+      }
+    }
+    TypeDef *D = T->K == Type::Con ? typeDefByName(T->Name) : nullptr;
+    return !D || !D->Private ? nullptr : D->EquivTo ? closed(D->EquivTo) : D;
+  }
+
+  // What is public cannot mention what is private: nobody else could use it
+  void open(const std::string &Name, const std::vector<TypeP> &Ts, const std::string &File, int Line) {
+    for (auto &T : Ts) {
+      if (const TypeDef *D = closed(T)) {
+        LogErrorAt(File, Line, Name + " is public, but its type mentions the kind " + D->Name.substr(D->Name.rfind('.') + 1) +
+                                   ", which is private (line " + std::to_string(D->Line) + ")");
+        return;
+      }
     }
   }
 
@@ -235,6 +286,7 @@ public:
     Ct->Name = C.Name;
     Ct->Owner = D;
     Ct->Module = M.Name;
+    Ct->Private = C.Private;
     Ct->Index = (int)D->Ctors.size();
     for (auto &A : Args) {
       checkType(A, C.File, C.Line);
@@ -247,7 +299,7 @@ public:
                                      Result->Name);
       return;
     }
-    CtorModule[Ct.get()] = &M;
+    CtorModule[Ct.get()] = {&M, C.Line};
     D->Ctors.push_back(std::move(Ct));
   }
 
@@ -268,6 +320,13 @@ public:
   bool run() {
     for (auto &M : P.Modules) {
       for (auto &T : M->Types) {
+        if (T->Private) {
+          if (std::any_of(M->Types.begin(), M->Types.end(), [&](auto &O) { return O != T && O->Name == T->Name; })) {
+            LogErrorAt(T->File, T->Line, "kind " + T->Name + " is declared twice");
+            continue;
+          }
+          T->Name = M->Name + "." + T->Name;
+        }
         if (TypeTable.count(T->Name)) {
           LogErrorAt(T->File, T->Line, "kind " + T->Name + " is declared in two modules");
           continue;
@@ -281,21 +340,38 @@ public:
         Modules.insert(X->Name);
       }
       for (auto &C : M->Constants) {
-        kinds(C.Ty, Modules, C.File, C.Line);
+        kinds(C.Ty, *M, C.File, C.Line);
       }
       for (auto &T : M->Types) {
         if (T->EquivTo) {
-          kinds(T->EquivTo, Modules, T->File, T->Line);
+          kinds(T->EquivTo, *M, T->File, T->Line);
         }
       }
       for (auto &Pd : M->Preds) {
         for (auto &A : Pd->ArgTypes) {
-          kinds(A, Modules, Pd->File, Pd->Line);
+          kinds(A, *M, Pd->File, Pd->Line);
         }
       }
     }
     if (ErrorCount) {
       return false;
+    }
+    for (auto &M : P.Modules) {
+      for (auto &C : M->Constants) {
+        if (!C.Private) {
+          open(C.Name, {C.Ty}, C.File, C.Line);
+        }
+      }
+      for (auto &T : M->Types) {
+        if (T->EquivTo && !T->Private) {
+          open(T->Name, {T->EquivTo}, T->File, T->Line);
+        }
+      }
+      for (auto &Pd : M->Preds) {
+        if (!Pd->Private) {
+          open(Pd->Name, Pd->ArgTypes, Pd->File, Pd->Line);
+        }
+      }
     }
     for (auto &M : P.Modules) {
       for (auto &C : M->Constants) {
@@ -319,7 +395,7 @@ public:
       for (Module *X : Seen) {
         for (auto &Pd : X->Preds) {
           if (Pd->Private && X != M.get()) {
-            S.Hidden[Pd->Name].push_back(Pd.get());
+            S.Hidden[Pd->Name].push_back({X->Name, Pd->File, Pd->Line, Pd->arity() - (Pd->IsFunc ? 1 : 0)});
           } else if (Pd->IsFunc) {
             S.Funcs[key(Pd->Name, Pd->arity() - 1)].push_back(Pd.get());
           } else {
@@ -332,7 +408,13 @@ public:
       }
       for (auto &Entry : TypeTable) {
         for (auto &C : Entry.second->Ctors) {
-          if (std::find(Seen.begin(), Seen.end(), CtorModule[C.get()]) != Seen.end()) {
+          const Module *Of = CtorModule[C.get()].first;
+          if (std::find(Seen.begin(), Seen.end(), Of) == Seen.end()) {
+            continue;
+          }
+          if (C->Private && Of != M.get()) {
+            S.Hidden[C->Name].push_back({Of->Name, Of->File, CtorModule[C.get()].second, C->Args.size()});
+          } else {
             S.Ctors[key(C->Name, C->Args.size())].push_back(C.get());
           }
         }

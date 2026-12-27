@@ -29,12 +29,6 @@ TypeP Type::func(std::vector<TypeP> Args) {
   return T;
 }
 
-static std::string shortName(const std::string &N) {
-  // builtin.int -> int, list.list -> list
-  size_t Dot = N.rfind('.');
-  return Dot == std::string::npos ? N : N.substr(Dot + 1);
-}
-
 // Edoxa notation: list int, int -> int -> o, (A -> B) -> list A -> list B -> o
 static std::string arg(const Type &T) {
   bool Simple = T.K == Type::Var || (T.K == Type::Con && (T.Args.empty() || T.Name == "{}")) ||
@@ -54,7 +48,7 @@ std::string Type::str() const {
       }
       return S + "}";
     }
-    std::string S = shortName(Name);
+    std::string S = Name; // of a private kind with its module
     for (auto &A : Args) {
       S += " " + arg(*A);
     }

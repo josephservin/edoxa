@@ -26,7 +26,12 @@ struct Scope {
 
   // In all of them a Name such as lists.member is the one that lists declares
   std::set<std::string> Modules; // the modules that are visible
-  std::map<std::string, std::vector<PredDecl *>> Hidden; // by name: private ones of these modules
+  struct HiddenName {
+    std::string Module, File;
+    int Line = 0;
+    size_t Arity = 0;
+  };
+  std::map<std::string, std::vector<HiddenName>> Hidden; // the private names of these modules
   // The error for a Name that is not found: What it is, unless it is private somewhere
   std::string missing(const std::string &What, const std::string &Name, size_t Arity) const;
 };

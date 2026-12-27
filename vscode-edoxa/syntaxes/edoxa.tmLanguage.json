@@ -167,12 +167,15 @@
           ]
         },
         {
-          "begin": "^\\s*(kind)\\s+([a-z][A-Za-z0-9_']*(?:\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
+          "begin": "^\\s*(?:(private)\\s+)?(kind)\\s+([a-z][A-Za-z0-9_']*(?:\\s*,\\s*[a-z][A-Za-z0-9_']*)*)",
           "beginCaptures": {
             "1": {
-              "name": "keyword.other.declaration.edoxa"
+              "name": "storage.modifier.private.edoxa"
             },
             "2": {
+              "name": "keyword.other.declaration.edoxa"
+            },
+            "3": {
               "name": "entity.name.type.edoxa"
             }
           },
@@ -275,12 +278,15 @@
                   "include": "#strings"
                 },
                 {
-                  "match": "(?<![A-Za-z0-9_'])(kind)\\s+([a-z][A-Za-z0-9_']*)",
+                  "match": "(?<![A-Za-z0-9_'])(?:(private)\\s+)?(kind)\\s+([a-z][A-Za-z0-9_']*)",
                   "captures": {
                     "1": {
-                      "name": "keyword.other.declaration.edoxa"
+                      "name": "storage.modifier.private.edoxa"
                     },
                     "2": {
+                      "name": "keyword.other.declaration.edoxa"
+                    },
+                    "3": {
                       "name": "entity.name.type.edoxa"
                     }
                   }
@@ -352,12 +358,15 @@
           }
         },
         {
-          "begin": "^\\s*(typeabbrev)\\s+([a-z][A-Za-z0-9_']*)",
+          "begin": "^\\s*(?:(private)\\s+)?(typeabbrev)\\s+([a-z][A-Za-z0-9_']*)",
           "beginCaptures": {
             "1": {
-              "name": "keyword.other.declaration.edoxa"
+              "name": "storage.modifier.private.edoxa"
             },
             "2": {
+              "name": "keyword.other.declaration.edoxa"
+            },
+            "3": {
               "name": "entity.name.type.edoxa"
             }
           },

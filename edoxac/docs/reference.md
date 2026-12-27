@@ -177,7 +177,7 @@ accumulate lists, kelsen.
   - norms, and system blocks: `kelsen`;
   - model blocks: `ihl`.
 
-There is one global namespace for kinds. A predicate, function or constructor
+There is one global namespace for kinds, except private ones (below). A predicate, function or constructor
 name may be overloaded by type; the type checker selects the one reading
 that type-checks (§15).
 
@@ -207,8 +207,8 @@ the module itself, one that it accumulates, also through others, or `builtin`. T
 be declared in that very module, not in one that it accumulates. Declarations and heads of clauses have no
 module, and a macro cannot be named with its module.
 
-**Private names.** `private` before `type` or `func` keeps a predicate or function inside
-its module:
+**Private names.** `private` before `type`, `func`, `kind` or `typeabbrev` keeps what is
+declared inside its module:
 
 ```prolog
 module court.
@@ -228,11 +228,36 @@ private func weight  person -> int.
   public and `show_it` with two private.
 - In an `extern` block it hides a C function, so that only the predicate around it is
   public.
-- Everything else is public. Kinds, constructors, macros and `accumulate` cannot be private yet.
+- Everything else is public. Macros and `accumulate` cannot be private yet.
 - It hides names, not data: a proof (`explain`) and the rules of a program (`theory_of`) still
-  show private predicates. A macro whose body uses a private name can be used only in its own
+  show private predicates, `print` and `to_json` show private constructors, and
+  `from_json`, `samples` or a term from the network can build a value that the module would not have built. A macro whose body uses a private name can be used only in its own
   module.
 - `private` is a word only before a declaration; elsewhere it is a name like others.
+
+A **private constructor** of a public kind hides how a value is made:
+
+```prolog
+module stacks.
+kind stack type -> type.
+private type mk  list A -> stack A.
+
+type empty  stack A -> o.
+empty (mk []).
+type push   A -> stack A -> stack A -> o.
+push X (mk Xs) (mk [X | Xs]).
+```
+
+Other modules can keep a stack, compare it and pass it on, but only `stacks` can build one or take
+it apart. A warning for a forgotten case (§13.2) calls such a value elsewhere "a value that
+stacks keeps private".
+
+A **private kind**, `private kind color ::= red | green.`, is private with its constructors. Another
+module can have a kind of the same name, also of the same name as a kind of the library:
+in its module the private one is meant. In messages it has its module, `court.color`. A public
+declaration cannot mention it, since nobody else could use it: "paint is public, but
+its type mentions the kind color, which is private". A private `typeabbrev` hides only the
+abbreviation; what it stands for may be public.
 
 ## 4. Kinds and types
 

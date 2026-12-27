@@ -1,0 +1,36 @@
+-- Accumulated by opaque and opaque_wrong
+module near_d.
+accumulate lists.
+-- a public kind with a private constructor: a stack is made here only
+kind stack type -> type.
+private type mk list A -> stack A.
+type new_stack stack A -> o.
+new_stack(mk []).
+type push A -> stack A -> stack A -> o.
+push(X, mk Xs, mk [X | Xs]).
+type pop stack A -> A -> stack A -> o.
+pop(mk [X | Xs], X, mk Xs).
+-- a kind, partly public
+kind answer ::= yes | no.
+private type unsure int -> answer.
+private type lost answer.
+type ask int -> answer -> o.
+ask(N, A) :- (N > 9 -> A = unsure N ; N > 5 -> A = yes ; N > 0 -> A = no ; A = lost).
+-- a private kind; the same name is used elsewhere
+private kind color ::= red | green int.
+private func shade color -> int.
+shade red = 1.
+shade (green N) = N.
+type total int -> o.
+total(S) :- S is shade red + shade (near_d.green 4).
+private kind pairs A ::= pairs (list A).
+private typeabbrev table_of (list (pair string int)).
+type sizes table_of -> int -> o.
+sizes(L, N) :- P = pairs L, P = pairs Q, length(Q, N).
+extern cpp "vector" {
+    private kind numbers = "std::vector<int64_t> *" free "delete $1".
+    private func numbers int -> numbers = "new std::vector<int64_t>($1, 7)".
+    private func sum_of numbers -> int = "int64_t($1->size()) * (*$1)[0]".
+}
+type sevens int -> int -> o.
+sevens(N, S) :- V = numbers N, S is sum_of V.
