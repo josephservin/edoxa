@@ -127,20 +127,15 @@ done
 # forgotten cases of predicates, which are reported only if asked for
 $EDOXAC tests/errors/cases.edoxa --check --warn-cases 2>&1 | sed "s|^tests/errors/||" > "$OUT/warn_cases.out"
 check warn_cases "$OUT/warn_cases.out" tests/expected/warn_cases.out
-# classic programs (PLAN.md): in a small size, and in a larger one that needs the collector or
+# the classic programs of examples/ in a larger size, which needs the collector or
 # would need gigabytes of stack if a last call were not one
-for f in tests/classic/*.edoxa; do
-  n=$(basename "$f" .edoxa)
-  $EDOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1 && limit "$OUT/$n" > "$OUT/$n.out" 2>&1
-  check "$n" "$OUT/$n.out" "tests/expected/$n.out"
-done
 {
   limit "$OUT/ackermann" 9
   limit "$OUT/even_odd" 50000001
   limit "$OUT/sieve" 200000
   limit "$OUT/binary_trees" 14 --heap-mb 64
   limit "$OUT/n_queens" 9 | tail -1
-  limit "$OUT/word_count" tests/classic/n_queens.edoxa
+  limit "$OUT/word_count" tests/fixtures/words.txt
   limit "$OUT/word_count" no/such/file; echo "exit status $?"
   limit "$OUT/evaluator" "let a = 7 in (a - 3) * (a + 3) / 0"
 } > "$OUT/classic.out" 2>&1

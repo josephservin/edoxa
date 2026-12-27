@@ -46,6 +46,9 @@ public:
   std::string File;
   std::string LastFail;
   int LastLine = 0;
+  const Term *NoValue = nullptr; // a term that is no value where one is needed, and why (partial)
+  std::string WhyNoValue;
+  std::set<const Term *> Closed; // terms that some reading takes as predicates or functions
   bool Reported = false;
 
   explicit Checker(const Scope &S) : S(S) {}
@@ -380,6 +383,33 @@ public:
     return In;
   }
 
+  // Why T, whose name is no constructor or function with these arguments, is not a value here:
+  // it is one of Ps without all its arguments, and that does not fit
+  static std::string partial(const TermP &T, const std::vector<PredDecl *> &Ps) {
+    size_t N = T->Args.size();
+    auto Missing = [&](const PredDecl *P) { return P->arity() - (P->IsFunc ? 1 : 0) - N; };
+    const PredDecl *P = *std::min_element(Ps.begin(), Ps.end(), [&](auto *A, auto *B) { return Missing(A) < Missing(B); });
+    size_t M = Missing(P);
+    if (P->IsFunc) {
+      return "the function " + T->Name + " needs " + std::to_string(M) + " more argument" + (M > 1 ? "s" : "") + " here";
+    }
+    std::string Why = T->Name + " is a predicate, not a function";
+    if (M != 1) { // 0: a goal in the place of a value
+      return Why + (M ? ", and has " + std::to_string(N + M) + " arguments" : ": it has no value");
+    }
+    std::vector<std::string> Vs;
+    termVars(T, Vs);
+    std::string X = "X", Call = T->Name;
+    for (int I = 1; std::find(Vs.begin(), Vs.end(), X) != Vs.end(); ++I) {
+      X = "X" + std::to_string(I);
+    }
+    for (auto &A : T->Args) {
+      std::string S = A->str();
+      Call += " " + (S.size() > 40 || S.find('$') != std::string::npos ? "..." : S);
+    }
+    return Why + ": write the goal " + Call + " " + X + " before, and " + X + " here";
+  }
+
   // In a goal such as p _, _ is a variable of the goal, not of the clause
   static bool hasAnonymous(const TermP &T) {
     std::vector<std::string> Vs;
@@ -399,7 +429,10 @@ public:
         } else if (unify(It->second, Expected, E)) {
           Out.push_back(std::move(E));
         } else {
+          TypeP Own = deref(It->second, E), X = deref(Expected, E);
+          bool Partial = Own->K == Type::Pred && !Own->Args.empty() && X->K == Type::Con;
           fail(T->Line, "variable " + T->Name + " has type " + show(It->second, E) +
+                            (Partial ? " (a predicate, with arguments left out)" : "") +
                             " but is expected to have type " + show(Expected, E));
         }
       }
@@ -500,6 +533,9 @@ public:
 
     for (auto &E0 : In) {
       size_t Before = Out.size();
+      const Term *Other = NoValue; // of a term beside this one, or of another version
+      std::string WhyOther = WhyNoValue;
+      NoValue = nullptr;
       for (Ctor *C : Cs) {
         Env E = E0;
         std::vector<TypeP> Scheme = C->Args;
@@ -543,9 +579,17 @@ public:
         std::vector<TypeP> Rest(Inst.begin() + N, Inst.end());
         TypeP CT = P->IsFunc ? Type::func(Rest) : Type::pred(Rest);
         if (!unify(CT, Expected, E)) {
+          TypeP X = deref(Expected, E0);
+          if (Cs.empty() && Fs.empty() && X->K != Type::Pred && X->K != Type::Func) {
+            NoValue = T.get();
+            fail(T->Line, WhyNoValue = partial(T, Closures));
+          } else if (Cs.empty() && Fs.empty()) {
+            fail(T->Line, T->str() + " has type " + show(CT, E0) + " but is expected to have type " + show(Expected, E0));
+          }
           continue;
         }
         E.Terms[T.get()] = Decision{Term::RClosure, nullptr, P};
+        Closed.insert(T.get());
         Inst.resize(N);
         for (auto &R : args(T->Args, 0, Inst, {E})) {
           Out.push_back(std::move(R));
@@ -569,7 +613,9 @@ public:
         }
       }
       // An overloaded symbol none of whose versions fits: name them all
-      if (Out.size() == Before && Cs.size() + Fs.size() > 1) {
+      if (Out.size() == Before && NoValue && !Closed.count(NoValue)) {
+        fail(NoValue->Line, WhyNoValue); // whatever the version
+      } else if (Out.size() == Before && Cs.size() + Fs.size() > 1) {
         std::string Vs;
         for (Ctor *C : Cs) {
           std::vector<TypeP> Sc = C->Args;
@@ -584,6 +630,10 @@ public:
           Vs += (Vs.empty() ? "" : ", ") + Type::func(F->ArgTypes)->str();
         }
         fail(T->Line, "no version of " + T->Name + " fits " + T->str() + " (its versions: " + Vs + ")");
+      }
+      if (Out.size() > Before || !NoValue) {
+        NoValue = Other;
+        WhyNoValue = WhyOther;
       }
     }
     if (Out.size() > MaxAssignments) {
@@ -824,6 +874,8 @@ public:
     File = C.File;
     Reported = false;
     LastFail.clear();
+    NoValue = nullptr;
+    Closed.clear();
     std::vector<TypeP> HeadTypes = instantiate(P.ArgTypes, /*Rigid=*/true);
     Envs Es{Env{}};
     for (size_t I = 0; I < C.Head.size() && !Es.empty(); ++I) {

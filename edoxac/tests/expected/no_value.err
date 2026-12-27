@@ -1,0 +1,13 @@
+no_value.edoxa:14: error: type error: length is a predicate, not a function: write the goal length L X before, and X here
+no_value.edoxa:17: error: type error: length is a predicate, not a function: write the goal length L X before, and X here
+no_value.edoxa:18: error: type error: length is a predicate, not a function: write the goal length L X before, and X here
+no_value.edoxa:19: error: type error: length is a predicate, not a function: write the goal length [1, 2] X before, and X here
+no_value.edoxa:20: error: type error: the function twice needs 1 more argument here
+no_value.edoxa:21: error: type error: the function plus3 needs 2 more arguments here
+no_value.edoxa:22: error: type error: ready is a predicate, not a function: it has no value
+no_value.edoxa:23: error: type error: step is a predicate, not a function, and has 3 arguments
+no_value.edoxa:24: error: type error: (length L) has type int -> o but is expected to have type T67 -> T68 -> o
+no_value.edoxa:25: error: type error: variable N has type int -> o (a predicate, with arguments left out) but is expected to have type int
+no_value.edoxa:26: error: type error: length is a predicate, not a function: write the goal length ... X before, and X here
+no_value.edoxa:27: error: type error: length is a predicate, not a function: write the goal length L X before, and X here
+no_value.edoxa:28: error: type error: length is a predicate, not a function: write the goal length L X before, and X here

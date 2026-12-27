@@ -323,7 +323,7 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 ### Classic programs as tests
 
 *Status: done 2026-12-27, except the decision on overflow.* Eight small programs that every language
-is tried with, in `edoxac/tests/classic/`, written as the reference suggests. `edoxac/tests/run.sh` runs each
+is tried with, each a file of its own in `edoxac/examples/`, written as the reference suggests. `edoxac/tests/run.sh` runs each
 in a small size, and several in a larger one. An argument gives another size.
 
 | Program | What it tests | Larger size, by hand (macOS arm64) |
@@ -348,9 +348,9 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
 2. **Memory of `map`.** A list of numbers takes about 100 bytes for an element; `map` over it adds about
    390 more, a loop of one's own about 170. The closure in `map` is called through a variable, so `map` is
    nondet, and probably keeps what it needs to come back. It is most of the memory of `word_count`.
-3. **An error that does not say what is wrong:** `printf "%d" [i (length L)]` gives only "type error in
-   printf(...)". It should say that `length` is a predicate and not a function: that is the first
-   mistake one makes.
+3. **An error that did not say what is wrong:** *done 2026-12-27.* `printf "%d" [i (length L)]` gave only
+   "type error in printf(...)"; now "length is a predicate, not a function: write the goal length L X before,
+   and X here" (`partial` in `typecheck.cc`, `edoxac/tests/errors/no_value.edoxa`).
 4. **Small things missing in the library:** `bool` (the sieve declares a kind of its own); `length` as a
    function; lower case and classes of characters (letter, digit); a range of numbers `[A, ..., B]`.
 5. **Arrays** are persistent: each `set_array` copies a path. A mutable array that one

@@ -1,5 +1,6 @@
 -- Even and odd: two predicates that call each other, one before its declaration, by last
 -- calls: any depth in constant space. An argument is the number (default 1000000).
+--   build/edoxac examples/even_odd.edoxa --run -- 100000000
 module even_odd.
 
 type even  int -> o.

@@ -1,5 +1,6 @@
 -- Ackermann's function: deep recursion that is not a last call, and the cost of a call.
 -- An argument is n of ack 3 n (default 6); the depth is about 2 ^ (n + 3).
+--   build/edoxac examples/ackermann.edoxa --run -- 9
 module ackermann.
 
 func ack  int -> int -> int.

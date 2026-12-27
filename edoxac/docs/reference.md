@@ -2442,7 +2442,7 @@ main :- minimize clinic End Plan, print End, print Plan, nl.      -- 6[0, 0, 3, 
 |---|---|
 | lexical or syntax | `%` comment; `@a F` ("write @a(F)"); an unknown block item |
 | undeclared name | a predicate, function, constructor or kind with no declaration |
-| type error | an argument whose type does not match; no reading of an overloaded name type-checks; several readings type-check |
+| type error | an argument whose type does not match; no reading of an overloaded name type-checks; several readings type-check; a predicate where a value is needed: "length is a predicate, not a function: write the goal length L X before, and X here" |
 | undefined predicate | a declared predicate without clauses |
 | a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |

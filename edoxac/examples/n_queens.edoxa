@@ -1,4 +1,5 @@
 -- N queens: backtracking over a list. An argument is the size of the board (default 8).
+--   build/edoxac examples/n_queens.edoxa --run -- 10
 module n_queens.
 accumulate lists.                           -- select X L R: R is L without one X
 

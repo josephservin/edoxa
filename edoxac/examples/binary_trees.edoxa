@@ -1,5 +1,6 @@
 -- Binary trees: many short-lived trees beside one that stays, for the collector.
 -- An argument is the greatest depth (default 10).
+--   build/edoxac examples/binary_trees.edoxa --run -- 16
 module binary_trees.
 
 kind tree ::= leaf | node tree tree.

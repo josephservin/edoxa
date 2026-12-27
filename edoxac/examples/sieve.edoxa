@@ -1,4 +1,5 @@
 -- The sieve of Eratosthenes: loops and an array. An argument is the limit (default 1000).
+--   build/edoxac examples/sieve.edoxa --run -- 1000000
 module sieve.
 accumulate arrays, lists.
 

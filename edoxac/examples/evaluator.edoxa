@@ -1,5 +1,6 @@
 -- A small evaluator of expressions: a kind, pattern matching, a grammar and errors as values.
 -- An argument is an expression to evaluate instead of the examples.
+--   build/edoxac examples/evaluator.edoxa --run -- "2 * (3 + 4)"
 module evaluator.
 accumulate lists.
 

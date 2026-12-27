@@ -1,5 +1,6 @@
 -- Factorial and Fibonacci: basic recursion. An argument is the size of fib (default 25).
 -- int has 64 bits: 20! and fib 92 are the last that fit.
+--   build/edoxac examples/factorial.edoxa --run -- 35
 module factorial.
 accumulate lists.
 

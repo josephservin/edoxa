@@ -1,5 +1,6 @@
 -- Word count: strings, a map and files. An argument is the file (default: a text of its own).
 -- The most frequent words first; words of the same number in the order of the alphabet.
+--   build/edoxac examples/word_count.edoxa --run -- README.md
 module word_count.
 accumulate lists, maps.
 

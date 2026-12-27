@@ -1,0 +1,31 @@
+-- no_value: a predicate, or a function without all its arguments, where a value is needed
+module no_value.
+accumulate lists.
+
+func twice  int -> int.
+twice N = 2 * N.
+func plus3  int -> int -> int -> int.
+plus3 A B C = A + B + C.
+type ready  o.
+ready.
+type step  int -> int -> int -> o.
+step A B C :- C = A + B.
+func size_of  list A -> int.
+size_of L = length L.
+
+type p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12  list int -> o.
+p1 L :- printf "%d" [i (length L)].
+p2 L :- length L > 3.
+p3 X :- X = [length [1, 2]].
+p4 _ :- print (1 + twice).
+p5 _ :- print (1 + plus3 1).
+p6 _ :- print (1 + ready).
+p7 _ :- print (1 + step 1).
+p8 L :- map (length L) L _.
+p9 L :- N = length L, printf "%d" [i N].
+p10 L :- print (1 + length [10000000, 20000000, 30000000, 40000000, 50000000]), nl.
+p11 L :- print (twice 1 + length L), nl.
+p12 L :- print (length L * 2 + twice 1), nl.
+
+type main o.
+main :- p1 [].
