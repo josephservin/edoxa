@@ -238,9 +238,10 @@ To look at first:
 
 ### Planning with many teams
 
-In `schedules`, each team more multiplies the time of the search by about five. An
-idea: a search with a limit of time, as a predicate of its own, that gives the best
-plan found so far and says how far from the best it may be. `choose_teams` stays exact.
+In `schedules`, each team more multiplies the time of the exact search by about five.
+Done (2026-12-27): a search with a limit of time or of states (`choose_teams_within` and
+others), which gives the best plan found so far and says how much better one may be.
+Open: a limit for `choose_or_break`; a way to stop in the middle of one long step.
 
 ### Ideas from the D language
 

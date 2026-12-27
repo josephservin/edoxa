@@ -6,6 +6,10 @@ two teams alike: as good as the best in 9, no schedule in 3, different in 0
 three teams alike: as good as the best in 4, no schedule in 8, different in 0
 teams in different places: as good as the best in 9, no schedule in 3, different in 0
 the same, planned again on the way: as good as the best in 9, no schedule in 3, different in 0
+limit states 2: the best in 1, a good one in 3, not yet in 24, no schedule in 2, wrong in 0
+limit states 6: the best in 6, a good one in 9, not yet in 13, no schedule in 2, wrong in 0
+limit states 20: the best in 13, a good one in 10, not yet in 0, no schedule in 7, wrong in 0
+limit milliseconds 100000: the best in 23, a good one in 0, not yet in 0, no schedule in 7, wrong in 0
 The scenario of the paper, by the time 2
   no desire can be reached
 The scenario of the paper, by the time 3

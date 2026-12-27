@@ -12,7 +12,7 @@
 --   The agent may wait. The period ends with the plan: an obligation still pending
 -- is broken, as for weigh.
 module schedules.
-accumulate kelsen, agents, lists, maps.
+accumulate kelsen, agents, lists, maps, dates.
 
 -- slot(Start, End, Action)
 kind slot ::= slot int int string.
@@ -246,27 +246,25 @@ choose_fading(O, K, Lasts, Fs, H, schedule(Slots, Rs, Bs, U)) :-
 choose_teams(O, K, Teams, Lasts, Fs, H, Out) :- choose_again(O, K, Teams, Lasts, Fs, H, history(0, [], []), Out).
 choose_again(O, K, Teams, Lasts, Fs, H, Hist, Out) :- choose_or_break(O, K, Teams, Lasts, Fs, H, Hist, [], Out).
 choose_or_break(O, K, Teams, Lasts, Fs, H, Hist, Breaks, Out) :-
-    check_fades(Fs), Hist = history(Now, Past, News), check_breaks(Now, Breaks),
-    -- one beginning for each choice of what to break off: the search goes on from all of them
-    pasts(O, Now, Breaks, Past, Pasts), all(X\ sigma Js\ sigma I\ (X = pr(Js, I), check_history(Teams, history(Now, Js, News))), Pasts),
-    problem_of(O, K, Pb, Most, course_to(W0, _, Ws0, Ps0, _, _)), Pb = problem(_, _, _, Gs, _, _, Rs, _),
-    map(T\ C\ sigma N\ sigma As\ sigma Xs\
-            (T = team(N, As),
-             map(A\ X\ sigma M\ sigma D\ sigma Pre\ sigma Post\ sigma L\
-                     (A = action(M, Pre, Post), lasts(Lasts, M, D), D > 0, put_off(Rs, Gs, A, L),
-                      X = task(A, D, L)), As, Xs),
-             C = crew(N, Xs)), Teams, Cs),
-    crew_groups(Cs, Groups, CsG),
-    empty_map(M0),
-    foldl(X\ Y0\ Y1\ sigma Js0\ sigma I\ sigma Start\ sigma Busy\ sigma Rev0\ sigma Seen0\ sigma Seen1\ sigma Q0\ sigma Q1\
-              (X = pr(Js0, I), Y0 = pr(Seen0, Q0), Y1 = pr(Seen1, Q1),
-               replay(Pb, Fs, Teams, history(Now, Js0, News), course_to(W0, [], Ws0, Ps0, 0, []), Start, Busy), rev(Js0, Rev0),
-               look_at(Pb, Fs, Most, CsG, Groups, H, Now, I, moment(Start, Busy, [], yes, Rev0), nothing, Seen0, Seen1, Q0, Q1)),
-          Pasts, pr(M0, leaf), pr(Seen, Q)),
-    explore(Pb, Fs, Most, CsG, Groups, H, Q, Seen, nothing, found(_, _, _, Rev)), rev(Rev, Js), weigh_history(O, K, Teams, Fs, News, Js, Out0), no_delay(O, K, Teams, Fs, Now, News, Out0, Out).
-
+    set_up(O, K, Teams, Lasts, Fs, Hist, Breaks, Pb, Most, Cs, Begins), crew_groups(Cs, Groups, CsG), empty_map(M0), Hist = history(Now, _, _),
+    foldl(X\ Y0\ Y1\ sigma M\ sigma I\ sigma Seen0\ sigma Seen1\ sigma Q0\ sigma Q1\
+              (X = pr(M, I), Y0 = pr(Seen0, Q0), Y1 = pr(Seen1, Q1), look_at(Pb, Fs, Most, CsG, Groups, H, Now, I, M, nothing, Seen0, Seen1, Q0, Q1)),
+          Begins, pr(M0, leaf), pr(Seen, Q)),
+    explore(Pb, Fs, Most, CsG, Groups, H, Q, Seen, nothing, found(_, _, _, Rev)), joint_of(O, K, Teams, Fs, Hist, Rev, Out).
 choose_or_break_sym(O, K, Teams, Lasts, Fs, H, Hist, Breaks, Part, Out) :-
-    check_fades(Fs), Hist = history(Now, Past, News), check_breaks(Now, Breaks),
+    set_up(O, K, Teams, Lasts, Fs, Hist, Breaks, Pb, Most, Cs, Begins), empty_map(M0), Hist = history(Now, _, _),
+    foldl(X\ Y0\ Y1\ sigma M\ sigma I\ sigma Seen0\ sigma Seen1\ sigma Q0\ sigma Q1\
+              (X = pr(M, I), Y0 = pr(Seen0, Q0), Y1 = pr(Seen1, Q1), look_at_sym(Pb, Fs, Most, Cs, Part, H, Now, I, M, nothing, Seen0, Seen1, Q0, Q1)),
+          Begins, pr(M0, leaf), pr(Seen, Q)),
+    explore_sym(Pb, Fs, Most, Cs, Part, H, Q, Seen, nothing, found(_, _, _, Rev)), joint_of(O, K, Teams, Fs, Hist, Rev, Out).
+
+-- set_up(O, K, Teams, Durations, Fades, History, Breaks, Pb, Most, Crews, Begins): the problem, and
+-- one beginning for each choice of what to break off, with how much that is: a search goes
+-- on from all of them
+type set_up  lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> history P -> list break_off ->
+             problem P -> int -> list (crew P) -> list (pair (moment P) int) -> o.
+set_up(O, K, Teams, Lasts, Fs, history(Now, Past, News), Breaks, Pb, Most, Cs, Begins) :-
+    check_fades(Fs), check_breaks(Now, Breaks),
     pasts(O, Now, Breaks, Past, Pasts), all(X\ sigma Js\ sigma I\ (X = pr(Js, I), check_history(Teams, history(Now, Js, News))), Pasts),
     problem_of(O, K, Pb, Most, course_to(W0, _, Ws0, Ps0, _, _)), Pb = problem(_, _, _, Gs, _, _, Rs, _),
     map(T\ C\ sigma N\ sigma As\ sigma Xs\
@@ -275,13 +273,150 @@ choose_or_break_sym(O, K, Teams, Lasts, Fs, H, Hist, Breaks, Part, Out) :-
                      (A = action(M, Pre, Post), lasts(Lasts, M, D), D > 0, put_off(Rs, Gs, A, L),
                       X = task(A, D, L)), As, Xs),
              C = crew(N, Xs)), Teams, Cs),
-    empty_map(M0),
-    foldl(X\ Y0\ Y1\ sigma Js0\ sigma I\ sigma Start\ sigma Busy\ sigma Rev0\ sigma Seen0\ sigma Seen1\ sigma Q0\ sigma Q1\
-              (X = pr(Js0, I), Y0 = pr(Seen0, Q0), Y1 = pr(Seen1, Q1),
-               replay(Pb, Fs, Teams, history(Now, Js0, News), course_to(W0, [], Ws0, Ps0, 0, []), Start, Busy), rev(Js0, Rev0),
-               look_at_sym(Pb, Fs, Most, Cs, Part, H, Now, I, moment(Start, Busy, [], yes, Rev0), nothing, Seen0, Seen1, Q0, Q1)),
-          Pasts, pr(M0, leaf), pr(Seen, Q)),
-    explore_sym(Pb, Fs, Most, Cs, Part, H, Q, Seen, nothing, found(_, _, _, Rev)), rev(Rev, Js), weigh_history(O, K, Teams, Fs, News, Js, Out0), no_delay(O, K, Teams, Fs, Now, News, Out0, Out).
+    map(X\ B\ sigma Js0\ sigma I\ sigma Start\ sigma Busy\ sigma Rev0\
+              (X = pr(Js0, I), replay(Pb, Fs, Teams, history(Now, Js0, News), course_to(W0, [], Ws0, Ps0, 0, []), Start, Busy), rev(Js0, Rev0),
+               B = pr(moment(Start, Busy, [], yes, Rev0), I)), Pasts, Begins).
+-- joint_of(O, K, Teams, Fades, History, Rev, Out): the jobs Rev, from the last, weighed and without delays
+type joint_of  lorder P -> agent P -> list (team P) -> list fades -> history P -> list job -> joint -> o.
+joint_of(O, K, Teams, Fs, history(Now, _, News), Rev, Out) :-
+    rev(Rev, Js), weigh_history(O, K, Teams, Fs, News, Js, Out0), no_delay(O, K, Teams, Fs, Now, News, Out0, Out).
+
+-- ---------------------------------------------------------------------------
+-- Choosing with a limit
+
+-- choose_teams_within(O, K, Teams, Durations, Fades, H, Limit, Out), choose_again_within(..., H, History, Limit, Out),
+-- and with Partition before Limit choose_teams_sym_within, choose_again_sym_within: the same as those
+-- without _within, but the search stops at the limit: milliseconds T, or states N (N
+-- steps of the search, which gives the same plan on every computer). Out is
+--   best_plan(Joint)       the search has ended: as good as what choose_teams gives
+--   good_plan(Gap, Joint)  the best plan found until then. No plan is worth more than Gap
+--                          more; with a Gap of 0 one may still end earlier, or have fewer actions
+--   no_plan_yet            none was found until then; there may be one
+-- They fail if there is no plan, as the others do. The limit is looked at between one step and the
+-- next, so the search ends a little after it.
+--   How it goes: like explore, from the moment that promises most; but then on to the best
+-- of those that follow it, and so on until nothing follows, so that whole plans are
+-- found early. The others wait in the heap. So the best promise in the heap is always
+-- the most that any plan not yet seen can give.
+kind limit ::= milliseconds int | states int.
+kind plan_within ::= best_plan joint | good_plan int joint | no_plan_yet.
+type choose_teams_within      lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> limit -> plan_within -> o.
+type choose_again_within      lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P -> limit -> plan_within -> o.
+type choose_teams_sym_within  lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int ->
+                              (list (belief P) -> list (belief P) -> list (pair string (pair string string)) -> o) -> limit -> plan_within -> o.
+type choose_again_sym_within  lorder P -> agent P -> list (team P) -> list (pair string int) -> list fades -> int -> history P ->
+                              (list (belief P) -> list (belief P) -> list (pair string (pair string string)) -> o) -> limit -> plan_within -> o.
+choose_teams_within(O, K, Teams, Lasts, Fs, H, Limit, Out) :- choose_again_within(O, K, Teams, Lasts, Fs, H, history(0, [], []), Limit, Out).
+choose_teams_sym_within(O, K, Teams, Lasts, Fs, H, Part, Limit, Out) :- choose_again_sym_within(O, K, Teams, Lasts, Fs, H, history(0, [], []), Part, Limit, Out).
+choose_again_within(O, K, Teams, Lasts, Fs, H, Hist, Limit, Out) :-
+    stop_at(Limit, Stop), set_up(O, K, Teams, Lasts, Fs, Hist, [], Pb, Most, Cs, [pr(M, _)]), crew_groups(Cs, Groups, CsG), empty_map(M0), Hist = history(Now, _, _),
+    look_at(Pb, Fs, Most, CsG, Groups, H, Now, 0, M, nothing, M0, Seen, leaf, Q0), as_node(Q0, Q),
+    search(follow(Pb, Fs, Most, Cs, H, W\ Cs1\ Gs1\ (Cs1 = CsG, Gs1 = Groups),
+                  T\ S\ X\ F\ Seen0\ Seen1\ Q1\ go_on_each(Pb, Fs, Most, CsG, Groups, H, T, S, [X], F, Seen0, Seen1, leaf, Q1)),
+           Pb, Most, Stop, 0, leaf, Q, Seen, nothing, F, Rest),
+    answer_of(O, K, Teams, Fs, Hist, Most, F, Rest, Out).
+choose_again_sym_within(O, K, Teams, Lasts, Fs, H, Hist, Part, Limit, Out) :-
+    stop_at(Limit, Stop), set_up(O, K, Teams, Lasts, Fs, Hist, [], Pb, Most, Cs, [pr(M, _)]), empty_map(M0), Hist = history(Now, _, _),
+    look_at_sym(Pb, Fs, Most, Cs, Part, H, Now, 0, M, nothing, M0, Seen, leaf, Q0), as_node(Q0, Q),
+    search(follow(Pb, Fs, Most, Cs, H, alike_now(Cs, Part),
+                  T\ S\ X\ F\ Seen0\ Seen1\ Q1\ go_on_each_sym(Pb, Fs, Most, Cs, Part, H, T, S, [X], F, Seen0, Seen1, leaf, Q1)),
+           Pb, Most, Stop, 0, leaf, Q, Seen, nothing, F, Rest),
+    answer_of(O, K, Teams, Fs, Hist, Most, F, Rest, Out).
+
+-- What the search looks at: a moment, or one in which only some of the teams have decided.
+-- (All that the teams may start at once, as starts gives it, can be far too much for one step.)
+-- undecided(Crews, Groups, Rep, S0, Bs0, Ripe, Idle, Team, Xs): Team may take each of the choices Xs, and
+-- the Crews come after it; Idle have decided to start nothing; S0 and Bs0 are those of the moment
+kind node P ::= whole (moment P)
+              | undecided (list (crew P)) (list (pair string string)) string (course_to P) (list (busy P)) yes_no (list string) string (list (sym_choice P)).
+type as_node  heap (pair int (moment P)) -> heap (pair int (node P)) -> o.
+as_node(Q0, Q) :- (if (Q0 = heap(Lost, E, N, pr(T, M), _, _)) then Q = heap(Lost, E, N, pr(T, whole(M)), leaf, leaf) else Q = leaf).
+
+-- follow(Pb, Fades, Most, Crews, H, Alike, GoOn, X, T, N, F, Seen0, Seen, Q): Q has what follows the node X.
+-- Alike gives the crews in order, with their groups; GoOn the moment after all have decided
+type follow  problem P -> list fades -> int -> list (crew P) -> int ->
+             (list (belief P) -> list (crew P) -> list (pair string string) -> o) ->
+             (int -> course_to P -> choice P -> found -> S -> S -> heap (pair int (moment P)) -> o) ->
+             node P -> int -> int -> found -> S -> S -> heap (pair int (node P)) -> o.
+follow(Pb, Fs, Most, Cs, H, Alike, GoOn, X, T, N, F, Seen0, Seen, Q) :-
+    ( X = whole(moment(S, Bs, Ms, Ripe, Js)) ->
+        S = course_to(W, _, _, _, _, _), Alike(W, CsG, Gs),
+        decide(Pb, Fs, Most, Cs, H, T, GoOn, F, CsG, Gs, "", S, Bs, Ripe, [], sym_choice(free, choice(S, Bs, Ms, N, Js)), Seen0, Seen, leaf, Q)
+    ; X = undecided(CsL, Gs, Rep, S0, Bs0, Ripe, Idle, M, Xs),
+      foldl(SX\ Y0\ Y1\ sigma Sn0\ sigma Sn1\ sigma Q0\ sigma Q1\ sigma Idle1\
+                (Y0 = pr(Sn0, Q0), Y1 = pr(Sn1, Q1), idle_too(M, SX, Idle, Idle1),
+                 decide(Pb, Fs, Most, Cs, H, T, GoOn, F, CsL, Gs, Rep, S0, Bs0, Ripe, Idle1, SX, Sn0, Sn1, Q0, Q1)),
+            Xs, pr(Seen0, leaf), pr(Seen, Q)) ).
+type idle_too  string -> sym_choice P -> list string -> list string -> o.
+idle_too(M, sym_choice(_, choice(_, Bs, _, _, _)), Idle, Idle1) :- (if (once(member(busy(M, _, _), Bs))) then Idle1 = Idle else Idle1 = [M | Idle]).
+
+-- decide(..., Crews, Groups, Rep, S0, Bs0, Ripe, Idle, SX, Seen0, Seen, Q0, Q): on from the choice SX to the next team
+-- that has more than one; or, if there is none, to the next moment. What it promises
+-- counts that a team which starts nothing now is free one unit later at the earliest
+type decide  problem P -> list fades -> int -> list (crew P) -> int -> int ->
+             (int -> course_to P -> choice P -> found -> S -> S -> heap (pair int (moment P)) -> o) -> found ->
+             list (crew P) -> list (pair string string) -> string -> course_to P -> list (busy P) -> yes_no -> list string -> sym_choice P ->
+             S -> S -> heap (pair int (node P)) -> heap (pair int (node P)) -> o.
+decide(Pb, Fs, Most, Cs, H, T, GoOn, F, CsL, Gs, Rep, S0, Bs0, Ripe, Idle, SX, Seen0, Seen, Q0, Q) :-
+    ( CsL = [] ->
+        SX = sym_choice(_, X), GoOn(T, S0, X, F, Seen0, Seen, Q1), as_node(Q1, Q2), melt(Q2, Q0, Q)
+    ; CsL = [crew(M, Ks) | CsL1], once(member(busy(M, _, _), Bs0)) ->
+        decide(Pb, Fs, Most, Cs, H, T, GoOn, F, CsL1, Gs, Rep, S0, Bs0, Ripe, Idle, SX, Seen0, Seen, Q0, Q)
+    ; CsL = [crew(M, Ks) | CsL1], starts_g([crew(M, Ks)], Gs, Rep, H, T, Ripe, S0, Bs0, [SX], Xs), rep_of(Gs, M, Rep1),
+      ( Xs = [SX1] ->
+          idle_too(M, SX1, Idle, Idle1),
+          decide(Pb, Fs, Most, Cs, H, T, GoOn, F, CsL1, Gs, Rep1, S0, Bs0, Ripe, Idle1, SX1, Seen0, Seen, Q0, Q)
+      ; Seen = Seen0, SX = sym_choice(_, choice(S, Bs, _, N, _)),
+        foldl(I\ L0\ L\ L = [busy(I, action("", [], []), 1) | L0], Idle, Bs, Bs1), could_get(Pb, Fs, Most, Cs, H, T, S, Bs1, U, E),
+        ( hopeless(U, E, N, F) -> Q = Q0
+        ; Lost is Most - U, melt(heap(Lost, E, N, pr(T, undecided(CsL1, Gs, Rep1, S0, Bs0, Ripe, Idle, M, Xs)), leaf, leaf), Q0, Q) ) ) ).
+
+-- the moment at which to stop, in microseconds of the stopwatch, instead of the time that is left
+type stop_at  limit -> limit -> o.
+type is_over  limit -> int -> o.
+stop_at(Limit, Stop) :-
+    ( Limit = milliseconds(Ms) -> stopwatch(T0), Stop = milliseconds(T0 + Ms * 1000)
+    ; Stop = Limit ).
+is_over(Stop, I) :- ( Stop = milliseconds(T) -> stopwatch(T1), T1 >= T ; Stop = states(N), I >= N ).
+
+-- search(GoOn, Pb, Most, Stop, I, Near, Far, Seen, F0, F, Rest): I nodes were looked at. Near: those that
+-- follow the last one; Far: all others. GoOn gives those that follow one. Rest: what the best promise not
+-- yet looked at falls short of Most; -1 if nothing is left that could do better
+type search  (node P -> int -> int -> found -> S -> S -> heap (pair int (node P)) -> o) -> problem P -> int -> limit -> int ->
+             heap (pair int (node P)) -> heap (pair int (node P)) -> S -> found -> found -> int -> o.
+search(GoOn, Pb, Most, Stop, I, Near0, Far0, Seen0, F0, F, Rest) :-
+    once(( worth_a_look(Most, F0, Near0, Near), worth_a_look(Most, F0, Far0, Far) )),
+    ( Near = leaf, Far = leaf -> F = F0, Rest = -1
+    ; is_over(Stop, I) -> F = F0, melt(Near, Far, heap(Rest, _, _, _, _, _))
+    ; once((
+          (if (Near = leaf) then (Q = Far, Q1 = leaf) else (Q = Near, Q1 = Far)),
+          Q = heap(_, _, N, pr(T, X), L, R), melt(L, R, Q2), melt(Q2, Q1, Far1),
+          (if (X = whole(moment(S, [], _, _, Js))) then better_jobs(Pb, S, T, N, Js, F0, F1) else F1 = F0),
+          GoOn(X, T, N, F1, Seen0, Seen, Near1) )),
+      search(GoOn, Pb, Most, Stop, I + 1, Near1, Far1, Seen, F1, F, Rest) ).
+-- a heap whose best can do no better than the best found is empty
+type worth_a_look  int -> found -> heap A -> heap A -> o.
+worth_a_look(Most, F, Q0, Q) :- (if (Q0 = heap(Lost, E, N, _, _, _), hopeless(Most - Lost, E, N, F)) then Q = leaf else Q = Q0).
+
+type answer_of  lorder P -> agent P -> list (team P) -> list fades -> history P -> int -> found -> int -> plan_within -> o.
+answer_of(O, K, Teams, Fs, Hist, Most, F, Rest, Out) :-
+    ( F = found(_, _, _, Rev) ->
+        ( Rest < 0 -> joint_of(O, K, Teams, Fs, Hist, Rev, X), Out = best_plan(X)
+        ; no_waste(O, K, Teams, Fs, Hist, Rev, Rev1), joint_of(O, K, Teams, Fs, Hist, Rev1, X), X = joint(_, _, _, U),
+          Gap is max 0 (Most - Rest - U), Out = good_plan(Gap, X) )
+    ; Rest >= 0, Out = no_plan_yet ).
+
+-- no_waste(O, K, Teams, Fades, History, Rev, Rev1): the jobs Rev, from the last, without those to come that the plan
+-- is worth as much without, and still reaches a desire. (The first plans have such jobs; the best plan has none.)
+type no_waste  lorder P -> agent P -> list (team P) -> list fades -> history P -> list job -> list job -> o.
+no_waste(O, K, Teams, Fs, history(Now, _, News), Rev, Rev1) :-
+    weigh_history(O, K, Teams, Fs, News, rev_of(Rev), joint(_, _, _, U)),
+    foldl(J\ Js0\ Js\ sigma N\ sigma B\ sigma E\ sigma A\ sigma Js1\ sigma V\ sigma Rs\
+              (J = job(N, B, E, A), exclude(X\ X = J, Js0, Js1),
+               (if (B >= Now, once((possible_jobs(K, Teams, Now, News, rev_of(Js1)), weigh_history(O, K, Teams, Fs, News, rev_of(Js1), joint(_, Rs, _, V)))), V >= U, not(Rs = []))
+                then Js = Js1 else Js = Js0)), Rev, Rev, Rev1).
+func rev_of  list A -> list A.
+rev_of(L) = R :- rev(L, R).
 
 -- pasts(O, Now, Breaks, Jobs, Pasts): what may have been done by the time Now: the jobs, with all
 -- that is under way, or with some of it broken off; each with how much is broken off
@@ -676,21 +811,30 @@ type go_on_each_sym  problem P -> list fades -> int -> list (crew P) ->
 explore_sym(Pb, Fs, Most, Cs, Part, H, Q0, Seen0, F0, F) :-
     ( Q0 = heap(Lost, E, N, pr(T, X), L, R), Up is Most - Lost, not(hopeless(Up, E, N, F0)) ->
         once((
-            X = moment(S, Bs, Ms, Ripe, Js), melt(L, R, Q1),
+            X = moment(S, Bs, _, _, Js), melt(L, R, Q1),
             (if (Bs = []) then better_jobs(Pb, S, T, N, Js, F0, F1) else F1 = F0),
-            S = course_to(W, _, _, _, _, _),
-            Part(W, _, TKs),
-            findall(Y\ sigma TN\ sigma GN\ sigma PK\ sigma C\ sigma Key\
-                        (member(C, Cs), C = crew(TN, _),
-                         (if (once(member(pr(TN, pr(GN, PK)), TKs))) then Key = GN ^ ":" ^ PK else Key = TN),
-                         Y = pr(Key, C)), Tagged),
-            sort(Tagged, STagged),
-            map(Z\ C\ sigma K\ Z = pr(K, C), STagged, CsG),
-            map(Z\ G\ sigma K\ sigma TN\ sigma Ks\ (Z = pr(K, crew(TN, Ks)), G = pr(TN, K)), STagged, Gs),
-            starts(CsG, Gs, H, T, Ripe, S, Bs, [choice(S, Bs, Ms, N, Js)], Xs),
-            go_on_each_sym(Pb, Fs, Most, Cs, Part, H, T, S, Xs, F1, Seen0, Seen, Q1, Q) )),
+            go_on_sym(Pb, Fs, Most, Cs, Part, H, T, N, X, F1, Seen0, Seen, Q1, Q) )),
         explore_sym(Pb, Fs, Most, Cs, Part, H, Q, Seen, F1, F)
     ; F = F0 ).
+-- alike_now(Crews, Partition, W, CsG, Groups): the crews, those that are alike in W together, and their groups
+type alike_now  list (crew P) -> (list (belief P) -> list (belief P) -> list (pair string (pair string string)) -> o) -> list (belief P) -> list (crew P) -> list (pair string string) -> o.
+alike_now(Cs, Part, W, CsG, Gs) :-
+    Part(W, _, TKs),
+    findall(Y\ sigma TN\ sigma GN\ sigma PK\ sigma C\ sigma Key\
+                (member(C, Cs), C = crew(TN, _),
+                 (if (once(member(pr(TN, pr(GN, PK)), TKs))) then Key = GN ^ ":" ^ PK else Key = TN),
+                 Y = pr(Key, C)), Tagged),
+    sort(Tagged, STagged),
+    map(Z\ C\ sigma K\ Z = pr(K, C), STagged, CsG),
+    map(Z\ G\ sigma K\ sigma TN\ sigma Ks\ (Z = pr(K, crew(TN, Ks)), G = pr(TN, K)), STagged, Gs).
+-- go_on_sym(..., T, N, X, F, Seen0, Seen, Q0, Q): the moments that follow X
+type go_on_sym  problem P -> list fades -> int -> list (crew P) -> (list (belief P) -> list (belief P) -> list (pair string (pair string string)) -> o) ->
+                int -> int -> int -> moment P -> found -> map (sym_scene P) (list visit) -> map (sym_scene P) (list visit) ->
+                heap (pair int (moment P)) -> heap (pair int (moment P)) -> o.
+go_on_sym(Pb, Fs, Most, Cs, Part, H, T, N, moment(S, Bs, Ms, Ripe, Js), F, Seen0, Seen, Q0, Q) :-
+    S = course_to(W, _, _, _, _, _), alike_now(Cs, Part, W, CsG, Gs),
+    starts(CsG, Gs, H, T, Ripe, S, Bs, [choice(S, Bs, Ms, N, Js)], Xs),
+    go_on_each_sym(Pb, Fs, Most, Cs, Part, H, T, S, Xs, F, Seen0, Seen, Q0, Q).
 
 look_at_sym(Pb, Fs, Most, Cs, Part, H, T, N, X, F, Seen0, Seen, Q0, Q) :-
     X = moment(S, Bs, Ms, Ripe, _), new_sym_scene(Part, S, Bs, Ms, Ripe, T, N, Seen0, Seen, IsNew),

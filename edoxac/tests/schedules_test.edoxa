@@ -362,6 +362,32 @@ alike_checks(First, N) :-
     tally("teams in different places", Cs), tally("the same, planned again on the way", Ds).
 
 -- ---------------------------------------------------------------------------
+-- The search with a limit, against choose_teams: what it says of its plan must be true
+
+-- limited(Exact, G, R): the goal G gives an answer, which is judged by what choose_teams gives
+type limited  int -> list (team fact) -> list (belief fact) -> int -> list joint -> (plan_within -> o) -> string -> o.
+limited(Seed, Ts, W, H, Exact, G, R) :-
+    ( once(G(A)) ->
+        ( A = best_plan(X), Exact = [Y], joint_merit(X, M), joint_merit(Y, M) -> R = "best"
+        ; A = good_plan(Gap, X), Exact = [joint(_, _, _, U)], X = joint(Js, _, _, U1), U1 =< U, U - U1 =< Gap, some_joint(Ts, W, H, Js) -> R = "good"
+        ; A = no_plan_yet -> R = "not yet"
+        ; R = "BAD", printf("limit, seed %d: %s, not %s\n", [i(Seed), s(term_to_string(A)), s(term_to_string(Exact))]) )
+    ; Exact = [] -> R = "none"
+    ; R = "BAD", printf("limit, seed %d: nothing, not %s\n", [i(Seed), s(term_to_string(Exact))]) ).
+type limit_checks  int -> int -> o.
+limit_checks(First, N) :-
+    range(First, First + N - 1, Seeds),
+    all(L\ sigma Rs\ sigma Cs\ (
+        map(Seed\ R\ sigma O\ sigma K\ sigma Ts\ sigma Fs\ sigma H\ sigma W\ sigma Es\
+                (joint_problem(Seed, O, K, Ts, Fs, H), world(K, W), (if (choose_teams(O, K, Ts, joint_lasts, Fs, H, Y)) then Es = [Y] else Es = []),
+                 limited(Seed, Ts, W, H, Es, A\ choose_teams_within(O, K, Ts, joint_lasts, Fs, H, L, A), R)), Seeds, Rs),
+        map(K\ C\ sigma Xs\ (filter(R\ R = K, Rs, Xs), length(Xs, C)), ["best", "good", "not yet", "none", "BAD"], Cs),
+        Cs = [C1, C2, C3, C4, C5],
+        printf("limit %s: the best in %d, a good one in %d, not yet in %d, no schedule in %d, wrong in %d\n",
+               [s(term_to_string(L)), i(C1), i(C2), i(C3), i(C4), i(C5)]) ),
+        [states(2), states(6), states(20), milliseconds(100000)]).
+
+-- ---------------------------------------------------------------------------
 -- The scenario of the paper (its two slips mended: see choice_test)
 
 system disaster : fact {
@@ -437,7 +463,7 @@ main :-
     filter(R\ sigma G\ (R = same(G), G > 0), Rs, Gs), length(Gs, G), Same is N - D - Z,
     printf("%d problems: as good as the best in %d (%d of them wait), no schedule in %d, different in %d\n",
            [i(N), i(Same), i(G), i(Z), i(D)]),
-    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J), break_checks(First, J), alike_checks(First, J * 2 div 5),
+    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J), break_checks(First, J), alike_checks(First, J * 2 div 5), limit_checks(First, J),
     disaster(O), responder(K),
     Ls = [pr("detect_shock", 1), pr("detect_poison", 1), pr("stop_water", 1), pr("build_shelter", 4),
           pr("evacuate", 5), pr("get_medicine", 3), pr("secure", 3)],
