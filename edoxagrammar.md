@@ -109,8 +109,8 @@ end             ::= '.' ( whitespace | comment | eof )
 
 ```ebnf
 item        ::= 'module' name '.'
-            |   'accumulate' name { ',' name } '.'
-            |   'import' name { ',' name } '.'
+            |   [ 'private' ] 'accumulate' name { ',' name } '.'
+            |   [ 'private' ] 'import' name { ',' name } '.'
             |   [ 'private' ] 'kind' name { ',' name } kindexpr '.'
             |   [ 'private' ] 'kind' name { tyvar } [ ':' kindexpr ] '::=' alt { '|' alt } '.'
             |   [ 'private' ] 'type' const { ',' const } typeexpr '.'

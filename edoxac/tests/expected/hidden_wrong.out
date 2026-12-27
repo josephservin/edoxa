@@ -1,0 +1,4 @@
+hidden_wrong.edoxa:4: error: undefined predicate member/2
+hidden_wrong.edoxa:5: error: undefined predicate lists.member/2 (the module lists is not accumulated here)
+hidden_wrong.edoxa:6: error: undefined predicate of_a/1
+hidden_wrong.edoxa:7: error: undefined symbol four_times/1

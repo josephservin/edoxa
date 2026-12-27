@@ -228,13 +228,19 @@ private func weight  person -> int.
   public and `show_it` with two private.
 - In an `extern` block it hides a C function, so that only the predicate around it is
   public.
-- Everything else is public. `accumulate` cannot be private yet.
+- Everything else is public.
 - It hides names, not data: a proof (`explain`) and the rules of a program (`theory_of`) still
   show private predicates, `print` and `to_json` show private constructors, and
   `from_json`, `samples` or a term from the network can build a value that the module would
   not have built.
 - A public macro may use private names of its module in its body, also private macros (§14.11).
 - `private` is a word only before a declaration; elsewhere it is a name like others.
+
+`private accumulate lists.` is for what a module needs only inside: a module that accumulates this one
+does not get `lists` with it, neither its predicates nor its macros, and can use the names for itself.
+Public macros of the module can still use them in their bodies. If a module accumulates `lists` both
+ways, it is for all. Kinds are not hidden by this: except private ones, they have one namespace for
+the whole program.
 
 A **private constructor** of a public kind hides how a value is made:
 

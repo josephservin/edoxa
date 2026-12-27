@@ -281,5 +281,29 @@ case "$out" in
 *) bad "check_without_main" "$out" ;;
 esac
 
+# the REPL: declarations, clauses with :- and :add, questions, and lines that are refused
+printf 'module own_main.\ntype color string -> o.\ncolor "red".\nmain :- print "its main\\n".\n' > "$TMP/own_main.edoxa"
+"$EDOXA_BIN" repl > "$TMP/repl.out" 2>&1 <<'EOF'
+private type zip  int -> o.
+:add zip(4).
+zip X :- X = 5; X = 6.
+findall(X\ zip X, L), print(L), print("\n").
+func twice  int -> int
+:add twice N = N + N
+macro both A B = (A, B).
+both (X is twice 21) (print X, print "\n")
+?- zip(7).
+(zip 8 :- true) => (zip 8, print "assumed\n").
+print ":- is no clause here\n".
+:add zip("no").
+zap X :- X = 1.
+:add
+:show
+:quit
+EOF
+printf 'color X, print X, print "\\n".\ncolor "blue"\n:quit\n' | "$EDOXA_BIN" repl "$TMP/own_main.edoxa" >> "$TMP/repl.out" 2>&1
+sed "s|$TMP/||g; s|/tmp/edoxa-repl/||g" "$TMP/repl.out" > "$TMP/repl.txt"
+if diff "$ROOT/tests/expected/cli_repl.out" "$TMP/repl.txt" > "$TMP/repl.diff"; then ok "repl"; else bad "repl" "$(cat "$TMP/repl.diff")"; fi
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

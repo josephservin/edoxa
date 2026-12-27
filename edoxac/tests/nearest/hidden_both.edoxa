@@ -1,0 +1,4 @@
+-- near_g accumulates lists for itself and for all
+module hidden_both.
+accumulate near_g.
+main :- length([1, 2], N), print(N), print("\n").

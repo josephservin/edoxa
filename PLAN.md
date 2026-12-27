@@ -114,7 +114,9 @@ The previous version of Edoxa is archived in
 - **From the LLVM toolkit, not yet used** (noted 2026-12-23):
   - *Done (2026-12-24):* interactive `?-` REPL via `edoxa repl [file.edoxa]`
     (compile-and-run loop in `edoxac/tools/edoxa_cli.edoxa`, supporting `:use`,
-    `:show`, `:clear`, `:quit`, and session declarations). Full LLVM ORC JIT
+    `:show`, `:clear`, `:quit`, session declarations, and since 2026-12-27 clauses:
+    those with `:-` or `-->` as they are, facts and equations with `:add zip(4).`; a
+    line that does not compile is refused; tested in `edoxac/tests/cli.sh`). Full LLVM ORC JIT
     still needs the global context/builder/module in
     `edoxac/src/codegen/codegen.h` refactored into a per-query object;
   - *Done (2026-12-25):* `-march=native` and `-mcpu=<cpu>` options in
@@ -322,7 +324,7 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Private names in modules
 
-*Status: designed 2026-12-27; steps 1 to 5 are done, the others are not started.*
+*Status: designed 2026-12-27; steps 1 to 6 are done, the others are not started.*
 
 **What happened before** (each tried with a small program):
 
@@ -425,7 +427,8 @@ say "a value that stacks keeps private".
 5. Macros (rule 6), and `private macro`: *done 2026-12-27*. A token of a body remembers the macro's
    module (`Token::Of`, `Term::Of`), and `rank` in `typecheck.cc` says how near a declaration is to a
    name. A private macro `p` of `m` is there for other modules as `m:p`, a name that nobody can write.
-6. `private accumulate` (rule 7), also for macros.
+6. `private accumulate` (rule 7), also for macros: *done 2026-12-27*. `Module::Hides`; the macros of such a
+   module are there for others as `m:p`, as private ones are. Kinds are not hidden.
 7. The helpers of the library become private, one module after the other. The blocks
    (`agent`, `system`, `model`) write names of the library into the user's module: what they use
    stays public, or is written with its module.

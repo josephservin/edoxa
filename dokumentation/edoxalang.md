@@ -490,7 +490,9 @@ How it works:
   the standard library `edoxac/lib/`. The file must start with `module lists.`
 - **What becomes visible:** all the module's kinds, constants, predicates
   and functions.
-- **It is transitive:** accumulating a module also gives what *it*
+- **Only for the file itself:** `private accumulate lists.` gives this file `lists`, but not the
+  files that accumulate this one.
+- **Otherwise it is transitive:** accumulating a module also gives what *it*
   accumulates. The Atkinson programs write only `accumulate atkinson.`, and
   still see `lists` and `agents`, because `atkinson.edoxa` accumulates both.
 - **Your own names come first:** if the current file declares a predicate that an

@@ -90,7 +90,7 @@ function indexFile(text, filePath) {
   const imports = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const accM = /^\s*accumulate\s+([^.]+)\./.exec(line);
+    const accM = /^\s*(?:private\s+)?accumulate\s+([^.]+)\./.exec(line);
     if (accM) {
       for (const part of accM[1].split(',')) {
         const mod = part.trim();

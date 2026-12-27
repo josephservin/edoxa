@@ -678,18 +678,13 @@ public:
   // private type p ...   private kind k ...   Only in this module. True: it was read
   bool Private = false; // the declaration that is being read
   bool privateWord() {
-    static const std::set<std::string> Later = {"accumulate", "import"};
-    static const std::set<std::string> Now = {"type", "func", "kind", "typeabbrev", "macro"};
+    static const std::set<std::string> Words = {"type", "func", "kind", "typeabbrev", "macro", "accumulate", "import"};
     const Token &N = R.peek(1);
-    if (!R.isName("private") || N.Kind != tok_name || (!Now.count(N.Text) && !Later.count(N.Text)) ||
+    if (!R.isName("private") || N.Kind != tok_name || !Words.count(N.Text) ||
         R.peek(2).Kind == tok_end) { // (private(X) :- ... stays a clause)
       return false;
     }
-    if (Later.count(N.Text)) {
-      error(R.cur().Line, "private " + N.Text + ": only type, func, kind, typeabbrev and macro can be private so far");
-    } else {
-      Private = true;
-    }
+    Private = true;
     R.advance();
     return true;
   }
@@ -2589,6 +2584,12 @@ public:
       if (K == "accumulate" || K == "import") {
         R.advance();
         for (auto &N : names()) {
+          bool Before = std::find(M->Imports.begin(), M->Imports.end(), N) != M->Imports.end();
+          if (Private && !Before) {
+            M->Hides.insert(N);
+          } else if (!Private) {
+            M->Hides.erase(N); // also accumulated for all
+          }
           M->Imports.push_back(N);
           importMacros(N, Line);
         }
@@ -2816,6 +2817,7 @@ public:
   }
 
   void import(const std::string &N) {
+    M->Hides.erase(N); // the predicates that a block makes have the kinds of this library
     if (M->Name != N && std::find(M->Imports.begin(), M->Imports.end(), N) == M->Imports.end()) {
       M->Imports.push_back(N);
     }

@@ -134,7 +134,7 @@ const grammar = {
     },
     declarations: {
       patterns: [
-        declaration('^\\s*(module|accumulate|import)(?=\\s)', ['keyword.other.declaration.edoxa'],
+        declaration('^\\s*(?:(private)\\s+(?=accumulate|import))?(module|accumulate|import)(?=\\s)', ['storage.modifier.private.edoxa', 'keyword.other.declaration.edoxa'],
           [...inc('comments'), { name: 'entity.name.namespace.edoxa', match: NAME }]),
         {
           ...declaration(`^\\s*(?:(private)\\s+)?(kind)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)`,

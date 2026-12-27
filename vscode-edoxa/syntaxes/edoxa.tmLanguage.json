@@ -144,9 +144,12 @@
     "declarations": {
       "patterns": [
         {
-          "begin": "^\\s*(module|accumulate|import)(?=\\s)",
+          "begin": "^\\s*(?:(private)\\s+(?=accumulate|import))?(module|accumulate|import)(?=\\s)",
           "beginCaptures": {
             "1": {
+              "name": "storage.modifier.private.edoxa"
+            },
+            "2": {
               "name": "keyword.other.declaration.edoxa"
             }
           },

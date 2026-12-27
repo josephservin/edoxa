@@ -1,0 +1,16 @@
+-- private accumulate: what near_f accumulates for itself is not seen here
+module hidden.
+accumulate near_f.
+type append int -> int -> int -> o.
+append(A, B, C) :- C is A + B.
+type seen_here string.
+type three int.
+macro four_times X = X.
+type show int -> o.
+show(X) :- print(X), print("\n").
+main :-
+    first_two([1, 2, 3], A, B), print([A, B]), print("\n"),
+    append(1, 2, C), show(C), six(D), show(D),
+    E is eight, show(E), all_of_e F, print(F), print("\n"),
+    either (1 = 2) (show 11), joined [1] [2] G, print(G), print("\n"),
+    a_secret H, show(H), of_b(I), show(I), J is four_times 5, show(J).

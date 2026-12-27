@@ -133,6 +133,43 @@ bool readMacro(Reader &R, Macro &M) {
   return true;
 }
 
+// In the body of M, the names that others cannot know: p becomes m:p
+static void rename(Macro &M, const std::map<std::string, std::string> &To) {
+  for (auto &T : M.Body) {
+    if (auto It = To.find(T.Text); T.Kind == tok_name && It != To.end()) {
+      T.Text = It->second;
+    }
+  }
+}
+
+// The macros of T under names that nobody can write; To gets the names
+static void addHidden(const MacroTable &T, MacroTable &Out, std::map<std::string, std::string> &To) {
+  std::map<std::string, std::string> Mine;
+  for (auto &[N, Ms] : T) {
+    if (N.find(':') == std::string::npos || !isalpha((unsigned char)N[0])) { // not yet
+      Mine[N] = *moduleOf(Ms[0]->File) + ":" + N;
+    }
+  }
+  for (auto &[N, Ms] : T) {
+    auto It = Mine.find(N);
+    if (It == Mine.end()) {
+      Out.insert({N, Ms});
+      continue;
+    }
+    std::vector<MacroP> Copies;
+    for (auto &M : Ms) {
+      auto C = std::make_shared<Macro>(*M);
+      C->Name = It->second;
+      C->Pattern = std::make_shared<Term>(*M->Pattern);
+      C->Pattern->Name = It->second;
+      rename(*C, Mine);
+      Copies.push_back(C);
+    }
+    Out.insert({It->second, Copies});
+  }
+  To.insert(Mine.begin(), Mine.end());
+}
+
 void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out, const MacroFinder &Imported) {
   Reader R(Toks, File);
   std::map<std::string, OpDef> Ops;
@@ -140,7 +177,7 @@ void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTa
   bool Start = true, Predicate = false; // Predicate: the module declares a predicate macro
   int Depth = 0;
   std::vector<MacroP> Own;
-  std::map<std::string, std::string> Private; // p: m:p
+  std::map<std::string, std::string> Private, Hidden; // p: m:p
   while (!R.atEnd()) {
     bool IsPrivate = Start && !Depth && R.isName("private") && R.peek(1).Kind == tok_name;
     if (IsPrivate) {
@@ -174,8 +211,13 @@ void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTa
           continue;
         }
         if (const MacroTable *T = Imported(R.cur().Text)) {
+          if (IsPrivate) {
+            addHidden(*T, Out, Hidden);
+          }
           for (auto &[N, Ms] : *T) {
-            Out.insert({N, Ms});
+            if (!IsPrivate) {
+              Out.insert({N, Ms});
+            }
             for (auto &M : Ms) {
               if (M->IsOp) {
                 Ops.insert({N, M->Op});
@@ -190,12 +232,13 @@ void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTa
     Start = R.cur().Kind == tok_end || R.isPunct("}");
     R.advance();
   }
-  for (auto &M : Own) {
-    for (auto &T : M->Body) {
-      if (auto It = Private.find(T.Text); T.Kind == tok_name && It != Private.end()) {
-        T.Text = It->second;
-      }
+  for (auto &[N, To] : Hidden) {
+    if (!Out.count(N)) { // what is accumulated for all too keeps its name
+      Private.insert({N, To});
     }
+  }
+  for (auto &M : Own) {
+    rename(*M, Private);
   }
 }
 

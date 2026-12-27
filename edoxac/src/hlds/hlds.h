@@ -250,6 +250,7 @@ struct Module {
   std::vector<ConstDecl> Constants;
   std::string File;
   std::vector<std::string> Imports;
+  std::set<std::string> Hides; // private accumulate m: of the Imports, for this module only
   std::vector<std::unique_ptr<TypeDef>> Types;
   std::vector<std::unique_ptr<PredDecl>> Preds;
   // mode name (in, out, ...) det.  A promise that the compiler checks

@@ -48,7 +48,8 @@ bool readMacro(Reader &R, Macro &Out);
 
 // Adds to Out the macros in Toks, and those of the modules it accumulates, for the modules
 // that accumulate this one. A private macro p of the module m is there as m:p, a name that
-// nobody can write, since the bodies of the public ones may use it
+// nobody can write, since the bodies of the public ones may use it; and so are the macros of
+// a module that this one accumulates privately
 void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out, const MacroFinder &Imported);
 
 class Expander {

@@ -1,0 +1,15 @@
+-- near_e, near_a and lists are for this module only; near_b is for all
+module near_f.
+private accumulate near_e, lists.
+accumulate near_b.
+private accumulate near_a.
+type first_two list A -> A -> A -> o.
+first_two(L, X, Y) :- append([X, Y], _, L).
+type six int -> o.
+six(X) :- X is four_times 1 + 2.
+-- macros that use macros and predicates of modules that others do not see
+macro eight = four_times 2.
+macro all_of_e L = (all_hidden L).
+macro either A B = try_both A B.
+macro joined A B C = append A B C.
+macro a_secret X = three X.

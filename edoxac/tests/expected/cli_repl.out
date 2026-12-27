@@ -1,0 +1,27 @@
+Edoxa interactive REPL (:help for commands, :quit to exit)
+?- ?- ?- ?- [4, 5, 6]
+yes.
+?- ?- ?- ?- 42
+yes.
+?- no.
+?- assumed
+yes.
+?- :- is no clause here
+yes.
+?- repl_query.edoxa:10: error: type error in argument 1 of the head of zip: "no" has type string but is expected to have type int
+not added.
+?- repl_query.edoxa:10: error: clause for undeclared predicate zap/1; declare it with: type zap ... -> o.
+not added.
+?- write :add and a clause, as in  :add likes ann tea.
+?- private type zip  int -> o.
+zip(4).
+zip X :- X = 5; X = 6.
+func twice  int -> int.
+twice N = N + N.
+macro both A B = (A, B).
+?- Edoxa interactive REPL (:help for commands, :quit to exit)
+loaded own_main.edoxa.
+?- red
+yes.
+?- no.
+?- 

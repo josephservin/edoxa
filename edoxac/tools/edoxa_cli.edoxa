@@ -1262,11 +1262,12 @@ cmd_lint(Files) :-
 
 type repl_is_decl  string -> o.
 repl_is_decl(Line) :-
-    T = trim(Line),
+    T0 = trim(Line),
+    ( starts_with("private ", T0) -> T = trim(drop_prefix("private ", T0)) ; T = T0 ),
     ( starts_with("kind ", T)
-    ; starts_with("private type ", T)
-    ; starts_with("private func ", T)
-    ; starts_with("private kind ", T)
+    ; starts_with("typeabbrev ", T)
+    ; starts_with("macro ", T)
+    ; starts_with("table ", T)
     ; starts_with("type ", T)
     ; starts_with("func ", T)
     ; starts_with("mode ", T)
@@ -1288,19 +1289,61 @@ repl_ensure_dot(S, Out) :-
     T = trim(S), Len = size(T),
     ( Len > 0, byte_at(T, Len - 1, 46) -> Out = T ; Out = T ^ "." ).
 
+-- A clause without :add: it has :- or --> outside parentheses and strings.
+-- (p :- q) => r is a question
+type repl_is_clause  string -> o.
+repl_is_clause(Line) :- repl_arrow(Line, 0, 0).
+
+type repl_arrow  string -> int -> int -> o.
+repl_arrow(S, I, Depth) :-
+    byte_at(S, I, B),
+    ( B = 34 -> repl_after_string(S, I + 1, J), repl_arrow(S, J, Depth)
+    ; ( B = 40 ; B = 91 ; B = 123 ) -> repl_arrow(S, I + 1, Depth + 1)
+    ; ( B = 41 ; B = 93 ; B = 125 ) -> repl_arrow(S, I + 1, Depth - 1)
+    ; Depth = 0, repl_arrow_at(S, I) -> true
+    ; repl_arrow(S, I + 1, Depth) ).
+
+type repl_arrow_at  string -> int -> o.
+repl_arrow_at(S, I) :- byte_at(S, I, 58), byte_at(S, I + 1, 45).
+repl_arrow_at(S, I) :- byte_at(S, I, 45), byte_at(S, I + 1, 45), byte_at(S, I + 2, 62).
+
+type repl_after_string  string -> int -> int -> o.
+repl_after_string(S, I, J) :-
+    byte_at(S, I, B),
+    ( B = 34 -> J is I + 1
+    ; B = 92 -> repl_after_string(S, I + 2, J)
+    ; repl_after_string(S, I + 1, J) ).
+
+-- The program of the session, with the goal Query. A loaded file may have a main of its
+-- own: this one comes first and does not go on to it. The goal is at the end, where
+-- the macros of the session are known
+type repl_write  list string -> list string -> string -> string -> o.
+repl_write(Mods, Decls, Query, SrcP) :-
+    mkdir_p("/tmp/edoxa-repl"),
+    SrcP = "/tmp/edoxa-repl/repl_query.edoxa",
+    ( Mods = [] -> AccLine = "" ; AccLine = "accumulate " ^ join(", ", Mods) ^ ".\n" ),
+    rev(Decls, RDecls),
+    ( RDecls = [] -> DeclBlock = "" ; DeclBlock = join("\n", RDecls) ^ "\n" ),
+    write_file(SrcP, "module repl_query.\n" ^ AccLine ^
+        "main :- (repl__goal -> true ; builtin.halt 1).\n" ^ DeclBlock ^
+        "\ntype repl__goal o.\nrepl__goal :- (" ^ Query ^ ").\n").
+
+-- Out: Decls with the declaration or clause D, if the program still compiles
+type repl_add  string -> list string -> list string -> string -> list string -> o.
+repl_add(Edoxac, Mods, Decls, Raw, Out) :-
+    repl_ensure_dot(Raw, D),
+    ( D = "." -> print("write :add and a clause, as in  :add likes ann tea.\n"), Out = Decls
+    ; repl_write(Mods, [D | Decls], "true", SrcP),
+      run_cmd(Edoxac, [SrcP, "--check", "--no-checks"], Code, Text),
+      ( Code = 0 -> Out = [D | Decls]
+      ; print(Text), print("not added.\n"), Out = Decls ) ).
+
 type repl_run_query  string -> list string -> list string -> string -> o.
 repl_run_query(Edoxac, Mods, Decls, RawQuery) :-
     repl_strip_dot(RawQuery, Query),
     ( Query = "" -> true
-    ; TmpDir = "/tmp/edoxa-repl",
-      mkdir_p(TmpDir),
-      SrcP = path_join(TmpDir, "repl_query.edoxa"),
-      BinP = path_join(TmpDir, "repl_query"),
-      ( Mods = [] -> AccLine = "" ; AccLine = "accumulate " ^ join(", ", Mods) ^ ".\n" ),
-      rev(Decls, RDecls),
-      ( RDecls = [] -> DeclBlock = "" ; DeclBlock = join("\n", RDecls) ^ "\n" ),
-      Code = "module repl_query.\n" ^ AccLine ^ DeclBlock ^ "\ntype main o.\nmain :- (" ^ Query ^ ").\n",
-      write_file(SrcP, Code),
+    ; repl_write(Mods, Decls, Query, SrcP),
+      BinP = "/tmp/edoxa-repl/repl_query",
       run_cmd(Edoxac, [SrcP, "-o", BinP], CCode, COut),
       ( CCode = 0 ->
           run_cmd(BinP, [], RCode, ROut),
@@ -1320,7 +1363,9 @@ repl_loop(Edoxac, Mods, Decls) :-
             print("  :clear        clear session definitions\n"),
             print("  :show         print session definitions\n"),
             print("  :quit         exit the REPL\n"),
-            print("  <decl>.       add a kind/type/func/mode/agent definition\n"),
+            print("  <decl>.       add a kind/type/func/mode/macro/agent definition\n"),
+            print("  :add <fact>.  add a fact or an equation of a function\n"),
+            print("  <h> :- <b>.   add a clause (also with :add)\n"),
             print("  [?-] <goal>.  compile and run a goal\n"),
             repl_loop(Edoxac, Mods, Decls)
         ; Line = ":clear" ->
@@ -1336,13 +1381,16 @@ repl_loop(Edoxac, Mods, Decls) :-
             ( memb(M, Mods) -> Mods1 = Mods ; append(Mods, [M], Mods1) ),
             printf("loaded %s.\n", [s(M)]),
             repl_loop(Edoxac, Mods1, Decls)
-        ; repl_is_decl(Line) ->
-            repl_ensure_dot(Line, D),
-            repl_loop(Edoxac, Mods, [D | Decls])
+        ; ( Line = ":add" ; starts_with(":add ", Line) ) ->
+            repl_add(Edoxac, Mods, Decls, trim(drop_prefix(":add", Line)), Decls1),
+            repl_loop(Edoxac, Mods, Decls1)
         ; starts_with("?- ", Line) ->
             Q = drop_prefix("?- ", Line),
             repl_run_query(Edoxac, Mods, Decls, Q),
             repl_loop(Edoxac, Mods, Decls)
+        ; ( repl_is_decl(Line) ; repl_is_clause(Line) ) ->
+            repl_add(Edoxac, Mods, Decls, Line, Decls1),
+            repl_loop(Edoxac, Mods, Decls1)
         ; repl_run_query(Edoxac, Mods, Decls, Line),
           repl_loop(Edoxac, Mods, Decls) )
     ; print("\n") ).

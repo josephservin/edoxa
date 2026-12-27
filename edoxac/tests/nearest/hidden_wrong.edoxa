@@ -1,0 +1,8 @@
+module hidden_wrong.
+accumulate near_f.
+type p int -> o.
+p(X) :- member(X, [1]).
+p(X) :- lists.member(X, [1]).
+p(X) :- of_a(X).
+p(X) :- X is four_times 3.
+main :- p(1).
