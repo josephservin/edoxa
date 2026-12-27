@@ -173,6 +173,22 @@ extern runtime {
 }
 
 -- ---------------------------------------------------------------------------
+-- Tabled predicates: table p. (reference, section 13.9)
+
+extern runtime {
+    -- forget_tables: free the answers that this process has kept
+    type forget_tables det  o = "edoxa_table_forget".
+    -- the compiler writes calls of these
+    type table__answers (in, in, in, out) det  string -> list A -> (list A -> o) -> list (list A) -> o = "edoxa_table_answers".
+    type table__begin (out) det  int -> o = "edoxa_table_begin".
+    type table__check (in) det   int -> o = "edoxa_table_check".
+}
+
+type table__member  A -> list A -> o.
+table__member X (X :: _).
+table__member X (_ :: L) :- table__member X L.
+
+-- ---------------------------------------------------------------------------
 -- Processes (the pi-calculus layer; see edoxagrammar.md §5)
 --
 --   nu x\ P      a new channel        C ! V    send        C ? X   receive

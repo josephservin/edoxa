@@ -48,7 +48,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
@@ -124,6 +124,9 @@ for f in tests/dump/*.edoxa; do
   $EDOXAC "$f" --check --dump > "$OUT/$n-dump.out" 2>&1
   check "$n-dump" "$OUT/$n-dump.out" "tests/expected/$n-dump.out"
 done
+# forgotten cases of predicates, which are reported only if asked for
+$EDOXAC tests/errors/cases.edoxa --check --warn-cases 2>&1 | sed "s|^tests/errors/||" > "$OUT/warn_cases.out"
+check warn_cases "$OUT/warn_cases.out" tests/expected/warn_cases.out
 for f in tests/errors/*.k tests/errors/*.edoxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.edoxa}

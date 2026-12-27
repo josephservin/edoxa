@@ -9,4 +9,5 @@ mode_check.edoxa:13: error: code/2 is declared semidet, but in mode (out, in) it
 mode_check.edoxa:19: error: pick/2 is declared semidet, but in mode (in, out) it is nondet:
   because the call member(X, L) at line 20 may have several solutions (lists.member/2(out, in) is nondet)
 mode_check.edoxa:23: error: fact/1 is declared semidet, but => may add clauses to it, so it may have several solutions
-mode_check.edoxa:27: error: first/2 is declared det, but in mode (in, out) it is not proven to always succeed (try semidet/nondet)
+mode_check.edoxa:27: error: first/2 is declared det, but in mode (in, out) it is not proven to always succeed (try semidet/nondet):
+  because it has no clause for first nil _

@@ -1,0 +1,72 @@
+-- constrain, domain, all_different, cumulative, label, minimize (reference §14.12)
+module constraints_test.
+accumulate lists, constraints, processes.
+
+type queens, safe  list int -> o.
+type apart  int -> int -> list int -> o.
+queens Qs :- length Qs N, domain Qs 1 N, all_different Qs, safe Qs, label Qs.
+safe nil.
+safe (Q :: Qs) :- apart Q 1 Qs, safe Qs.
+apart _ _ nil.
+apart Q D (R :: Rs) :- constrain (Q + D \= R, Q - D \= R), D1 is D + 1, apart Q D1 Rs.
+
+type money  list int -> o.
+money Ls :-
+    Ls = [S, E, N, D, M, O, R, Y], domain Ls 0 9, all_different Ls,
+    constrain (S \= 0, M \= 0,
+               1000 * S + 100 * E + 10 * N + D + 1000 * M + 100 * O + 10 * R + E
+                 = 10000 * M + 1000 * O + 100 * N + 10 * E + Y),
+    label Ls.
+
+-- treatments that need nurses, of whom there are three: the shortest plan
+type clinic  int -> list int -> o.
+clinic End Ss :-
+    Ss = [A, B, C, D], domain Ss 0 20, cumulative Ss [3, 4, 2, 2] [2, 1, 2, 1] 3,
+    constrain (D >= A + 3, End = max (max (A + 3) (B + 4)) (max (C + 2) (D + 2))),
+    label (End :: Ss).
+
+-- the constraints of the caller do not narrow the answers that a table keeps
+type digit  int -> o.
+table digit.
+digit X :- domain [X] 0 5, label [X].
+
+type say  string -> o -> o.
+say S G :- print S, print ": ", (G -> print "yes" ; print "no"), nl.
+
+func size  list A -> int.
+size nil = 0.
+size (_ :: L) = 1 + size L.
+
+type outcome  string -> o -> o.
+outcome Name G :- print Name, print ": ", start G P, await P O, (O = failed Why -> print Why ; print O), nl.
+type open_condition, open_negation, open_solution, open_end, no_limit, too_large  o.
+open_condition :- (constrain (X > 3) -> print X ; true).
+open_negation :- not (constrain (X > 3, X < 9)), print X.
+open_solution :- findall (Y\ domain [Y] 1 2) L, print L.
+open_end :- constrain (X + Y =< 3), domain [X, Y] 0 9.
+no_limit :- constrain (X > 3), label [X].
+-- + would wrap around
+too_large :- N = 4000000000000000000, constrain (X = N + N), print X.
+
+type main  o.
+main :-
+    findall (P\ sigma X\ sigma Y\ (constrain (X >= 1, Y >= 1, X + 2 * Y =< 6, X \= Y), label [X, Y], P = pr X Y)) L,
+    print L, nl,
+    findall (Q\ (variables 6 Q, queens Q)) Q6, print Q6, nl,
+    variables 24 Q24, once (queens Q24), print Q24, nl,
+    findall money Ms, print Ms, nl,
+    minimize clinic End Plan, print End, print " ", print Plan, nl,
+    maximize (C\ V\ (domain [V] 0 10, constrain (C = V * (7 - V)), label [V])) Top At, print Top, print " ", print At, nl,
+    -- without a search: one value is left, by way of unification too
+    constrain (V1 > 3, V1 < 6, V1 \= 4), print V1, nl,
+    domain [V2, V3] 1 9, constrain (V3 = V2 + size [a__, a__]), bounds V3 Lo Hi, print [Lo, Hi], nl, V2 = 4, print V3, nl,
+    say "X = Y, all different" (domain [X4, Y4] 1 5, all_different [X4, Y4], X4 = Y4),
+    say "three in two" (domain [A5, B5, C5] 1 2, all_different [A5, B5, C5]),
+    say "0 > 0" (constrain (0 > 0)), say "X - X < 1" (constrain (X6 - X6 < 1), X6 = 1),
+    domain [X8] 2 3, findall (_\ digit X8) D8, length D8 N8, print N8, nl, X8 = 3,
+    findall digit D9, print D9, nl,
+    -- parallel conjuncts
+    domain [X10, Y10] 1 3, (constrain (X10 + Y10 = 6) | true), print [X10, Y10], nl,
+    outcome "condition" open_condition, outcome "negation" open_negation, outcome "solution" open_solution,
+    outcome "end" open_end, outcome "no limit" no_limit, outcome "too large" too_large.
+kind unit__ ::= a__.

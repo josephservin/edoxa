@@ -1,0 +1,7 @@
+-- What cannot be a constraint.
+module constrain_wrong.
+accumulate constraints.
+type p o -> o.
+p G :- constrain G.
+type main o.
+main :- constrain (X = 1 ; X = 2), constrain (1.5 < 2.5), constrain (print 3), p true, constrain true.

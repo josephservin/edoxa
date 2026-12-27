@@ -1100,14 +1100,14 @@ static int64_t collect(void *env) {
     }
     std::string s = unsolved(c->mark, true);
     if (!s.empty()) {
-      edoxa_fatal("a solution depends on an equation outside the higher-order pattern fragment, which is still open:" + s);
+      edoxa_fatal("a solution depends on " + s);
     }
   }
   c->sols.push_back(copyTerm(c->var));
   return c->left > 0 && --c->left == 0; // 0: ask for more solutions
 }
 
-static edoxaVec allSolutions(edoxaTerm *closure, int64_t limit = -1) {
+edoxaVec allSolutions(edoxaTerm *closure, int64_t limit) {
   int64_t m = edoxa_mark();
   Collect c{edoxa_var(), {}, m, limit};
   edoxaCont k = {collect, &c};

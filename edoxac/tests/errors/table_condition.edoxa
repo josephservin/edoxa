@@ -1,0 +1,9 @@
+-- win depends on its own negation: the runtime says so, instead of a wrong answer.
+module table_condition.
+type move  int -> int -> o.
+move 1 2. move 2 1.
+type win  int -> o.
+table win.
+win X :- move X Y, not (win Y).
+type main  o.
+main :- win 1.

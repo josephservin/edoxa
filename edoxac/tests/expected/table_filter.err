@@ -1,0 +1,1 @@
+table_filter.edoxa:5: error: the recursion of a tabled predicate goes through a goal that is given to all: call it directly, or collect its solutions with findall

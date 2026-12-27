@@ -133,6 +133,7 @@ comptrace(D, P, Tr) :-
 -- Figure 11.1: the example processes
 
 func example  int -> proc.
+mode example (in, out) semidet.  -- no other numbers
 example(1) = par(in(b, _\ null), out(b, a, null)).
 example(2) = plus(in(b, _\ out(b, a, null)), out(b, a, in(b, _\ null))).
 example(3) = nu(X\ par(in(X, _\ null), out(X, a, null))).

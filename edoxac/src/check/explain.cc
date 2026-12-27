@@ -273,7 +273,7 @@ struct Explainer {
 
   // Does an explanation look into the clauses of P?
   bool open(PredDecl *P) {
-    return P->Foreign.empty() && !P->IsFunc && !P->IsLambda && !Of.count(P) && (!InLibrary[P] || Opened.count(P));
+    return P->Foreign.empty() && !P->IsFunc && !P->IsLambda && !P->Tabled && !Of.count(P) && (!InLibrary[P] || Opened.count(P));
   }
 
   // Goals that say nothing: equations, functions, comparisons, output. Those of

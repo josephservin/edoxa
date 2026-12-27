@@ -1,0 +1,2 @@
+cases_det.edoxa:7: error: side/2 is declared det, but in mode (in, out) it is not proven to always succeed (try semidet/nondet):
+  because it has no clause for side (both _ _) _

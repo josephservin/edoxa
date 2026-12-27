@@ -1,0 +1,13 @@
+-- What cannot be tabled.
+module table_wrong.
+accumulate lists.
+
+table missing.
+table each_of.
+table size.
+type each_of  (int -> o) -> int -> o.
+each_of P X :- P X.
+extern c "math.h" { func size real -> real = "fabs". }
+
+type main  o.
+main :- each_of (X\ X = 1) 1, print (size 1.0).

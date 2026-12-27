@@ -1,0 +1,54 @@
+-- constraints: arithmetic over int variables that have no value yet (reference §14.12)
+--
+--   constrain (X >= 1, Y >= 1, X + 2 * Y =< 10, X \= Y), label [X, Y]
+module constraints.
+
+-- constrain (A, B, ...): comparisons of int expressions (= \= < > =< >= and is; + - * abs
+-- min max) that must hold. The compiler writes them as a list for post__; other goals are
+-- not constraints, and are refused. It fails if it finds that they cannot hold together.
+type constrain  o -> o.
+
+kind expr__ ::= num__ int | neg__ expr__ | abs__ expr__ | add__ expr__ expr__ | sub__ expr__ expr__
+              | mul__ expr__ expr__ | min__ expr__ expr__ | max__ expr__ expr__.
+kind con__  ::= le__ expr__ expr__ | lt__ expr__ expr__ | eq__ expr__ expr__ | ne__ expr__ expr__.
+
+extern runtime {
+    type post__ (in) semidet  list con__ -> o = "edoxa_fd_post".
+    -- domain Xs Lo Hi: each X of Xs is one of Lo, ..., Hi
+    type domain (in, in, in) semidet  list int -> int -> int -> o = "edoxa_fd_domain".
+    -- all_different Xs: no two are equal
+    type all_different (in) semidet  list int -> o = "edoxa_fd_different".
+    -- cumulative Starts Durations Uses Limit: tasks that run at the same time use at most
+    -- Limit together (beds, vehicles). A task runs from its start to just before its end
+    type cumulative (in, in, in, in) semidet  list int -> list int -> list int -> int -> o = "edoxa_fd_cumulative".
+    type next__ (in, out, out) semidet  list int -> int -> int -> o = "edoxa_fd_next".
+    type set__ (in, in, in) semidet  list int -> int -> int -> o = "edoxa_fd_set".
+    type unset__ (in, in, in) semidet  list int -> int -> int -> o = "edoxa_fd_unset".
+    type bound__ (out) semidet  list int -> o = "edoxa_fd_bound".
+    type bounds__ (in, out, out) semidet  list int -> int -> int -> o = "edoxa_fd_bounds".
+}
+
+constrain G :- error "constrain: the constraints must be written in the call".
+
+-- variables N Xs: Xs is a list of N new variables
+type variables  int -> list int -> o.
+variables N Xs :- (N > 0 -> M is N - 1, Xs = _ :: Ys, variables M Ys ; Xs = nil).
+
+-- label Xs: give each X of Xs a value, in every way that the constraints allow. The one
+-- with the fewest values left comes first, and its least value
+type label  list int -> o.
+label Xs :- (next__ Xs I V -> (set__ Xs I V ; unset__ Xs I V), label Xs ; bound__ Xs).
+
+-- bounds X Lo Hi: the least and the greatest value that X can still have; fails if
+-- there is none
+type bounds  int -> int -> int -> o.
+bounds X Lo Hi :- bounds__ [X] Lo Hi.
+
+-- minimize P C S: P C S has a solution with the least C, and this is the first one.
+-- P must give C a value. Each solution found is a bound for the next search
+type minimize, maximize  (int -> A -> o) -> int -> A -> o.
+type better__  int -> (int -> A -> o) -> int -> A -> int -> A -> o.
+minimize P C S :- once (P C0 S0), better__ (0 - 1) P C0 S0 C S.
+maximize P C S :- once (P C0 S0), better__ 1 P C0 S0 C S.
+better__ Way P C0 S0 C S :-
+    ( constrain (Way * C1 > Way * C0), P C1 S1 -> better__ Way P C1 S1 C S ; C = C0, S = S0 ).

@@ -225,6 +225,8 @@ public:
     return C;
   }
 
+  Module *Post = nullptr; // the library of constraints, if the program has it
+
   int PiDepth = 0;
   GoalP newVars(const std::vector<std::string> &Vs, GoalP G) {
     if (Vs.empty()) {
@@ -401,9 +403,157 @@ public:
     return G;
   }
 
+  // ---- constraints -------------------------------------------------------------
+  //
+  // constrain (X + Y =< 10, X \= Y) becomes post__ [le__ (add__ (num__ X) (num__ Y))
+  // (num__ 10), ne__ (num__ X) (num__ Y)] (lib/constraints.edoxa), so that the
+  // runtime sees the expressions instead of their values.
+
+  TermP con(const char *Kind, const char *Name, std::vector<TermP> Args, int Line) {
+    TypeDef *D = Post->findType(Kind, 0);
+    TermP T = Term::app(Name, std::move(Args), Line);
+    T->R = Term::RCtor;
+    for (auto &C : D->Ctors) {
+      if (C->Name == Name) {
+        T->Ct = C.get();
+      }
+    }
+    return T;
+  }
+
+  TermP expression(const TermP &T, int Line) {
+    static const std::map<std::string, const char *> Names = {
+        {"edoxa_int_add", "add__"}, {"edoxa_int_sub", "sub__"}, {"edoxa_int_mul", "mul__"}, {"edoxa_int_neg", "neg__"},
+        {"edoxa_int_abs", "abs__"}, {"edoxa_int_min", "min__"}, {"edoxa_int_max", "max__"}};
+    if (T->K == Term::Functor && T->R == Term::RFunc) {
+      auto It = Names.find(T->Fn->Foreign);
+      if (It != Names.end()) {
+        std::vector<TermP> Args;
+        for (auto &A : T->Args) {
+          Args.push_back(expression(A, Line));
+        }
+        return con("expr__", It->second, Args, Line);
+      }
+    }
+    return con("expr__", "num__", {T}, Line); // another function is evaluated
+  }
+
+  void constraints(const GoalP &G, std::vector<TermP> &Out) {
+    static const std::map<std::string, std::pair<const char *, bool>> Names = {
+        {"edoxa_int_lt", {"lt__", false}}, {"edoxa_int_le", {"le__", false}}, {"edoxa_int_gt", {"lt__", true}}, {"edoxa_int_ge", {"le__", true}}};
+    int L = G->Line ? G->Line : CurClause->Line;
+    auto Add = [&](const char *Name, const TermP &A, const TermP &B) {
+      Out.push_back(con("con__", Name, {expression(A, L), expression(B, L)}, L));
+    };
+    if (G->K == Goal::Conj) {
+      for (auto &S : G->Sub) {
+        constraints(S, Out);
+      }
+      return;
+    }
+    if (G->K == Goal::True) {
+      return;
+    }
+    if (G->K == Goal::Unify) {
+      return Add("eq__", G->A, G->B);
+    }
+    if (G->K == Goal::Not && G->Sub[0]->K == Goal::Unify) {
+      return Add("ne__", G->Sub[0]->A, G->Sub[0]->B);
+    }
+    if (G->K == Goal::Call && G->Pred && G->Args.size() == 2) {
+      auto It = Names.find(G->Pred->Foreign);
+      if (It != Names.end()) {
+        return It->second.second ? Add(It->second.first, G->Args[1], G->Args[0])
+                                 : Add(It->second.first, G->Args[0], G->Args[1]);
+      }
+    }
+    LogErrorAt(CurClause->File, L,
+               "constrain: " + G->str() + " is not a constraint: write comparisons of int expressions (= \\= < > =< >=), " +
+                   "separated by commas");
+  }
+
+  static bool isConstrain(const PredDecl *P) { return P && P->Module == "constraints" && P->Name == "constrain"; }
+
+  // The constraints T, the argument of constrain, as a list for post__; null after an error
+  TermP listOf(TermP T, int L) {
+    std::vector<TermP> Cs;
+    if (T->R == Term::RLambda && T->Lam->Body) {
+      constraints(T->Lam->Body, Cs);
+    } else if (T->R == Term::RClosure && T->Fn && T->Args.size() == T->Fn->arity()) { // one comparison
+      GoalP C = Goal::make(Goal::Call, L);
+      C->Pred = T->Fn;
+      C->Name = T->Name;
+      C->Args = T->Args;
+      constraints(C, Cs);
+    } else {
+      LogErrorAt(CurClause->File, L, "constrain: the constraints must be written in the call, not passed as " + T->str());
+      return nullptr;
+    }
+    TermP List;
+    for (size_t I = Cs.size() + 1; I--;) {
+      T = I == Cs.size() ? Term::app("nil", {}, L) : Term::app("::", {Cs[I], List}, L);
+      T->R = Term::RCtor;
+      for (auto &C : typeDefByName("list")->Ctors) {
+        if (C->Name == T->Name) {
+          T->Ct = C.get();
+        }
+      }
+      List = T;
+    }
+    return List;
+  }
+
+  // constrain (...) as an argument: say S (constrain (X > 0))
+  void constraints(const TermP &T, int Line) {
+    if (!T) {
+      return;
+    }
+    for (auto &A : T->Args) {
+      constraints(A, Line);
+    }
+    if (T->R == Term::RClosure && isConstrain(T->Fn) && T->Args.size() == 1) {
+      if (TermP L = listOf(T->Args[0], Line)) {
+        T->Fn = Post->findPred("post__", 1, false);
+        T->Name = "post__";
+        T->Args = {L};
+      }
+    }
+  }
+
+  void constraints(const GoalP &G) {
+    if (!G) {
+      return;
+    }
+    int L = G->Line ? G->Line : CurClause->Line;
+    for (auto &S : G->Sub) {
+      constraints(S);
+    }
+    for (auto &B : G->Branches) {
+      constraints(B.Body);
+    }
+    for (auto &A : G->Assumed) {
+      constraints(A.Body);
+    }
+    constraints(G->A, L);
+    constraints(G->B, L);
+    for (auto &A : G->Args) {
+      constraints(A, L);
+    }
+    if (G->K == Goal::Call && isConstrain(G->Pred)) {
+      if (TermP T = listOf(G->Args[0], L)) {
+        G->Pred = Post->findPred("post__", 1, false);
+        G->Name = "post__";
+        G->Args = {T};
+      }
+    }
+  }
+
   void clause(PredDecl &P, Clause &C) {
     Cur = &P;
     CurClause = &C;
+    if (Post) {
+      constraints(C.Body);
+    }
     ClauseCounts.clear();
     SkipLambdas = true;
     for (auto &H : C.Head) {
@@ -461,7 +611,9 @@ public:
 
 bool flattenProgram(Program &P) {
   for (auto &M : P.Modules) {
-    Flattener(*M).run();
+    Flattener F(*M);
+    F.Post = P.find("constraints");
+    F.run();
   }
   return ErrorCount == 0;
 }

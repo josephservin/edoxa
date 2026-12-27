@@ -1,0 +1,17 @@
+-- The answers of a tabled predicate are kept, so it must only compute; and the
+-- compiler must see where the recursion goes through a condition.
+module table_pure.
+accumulate lists.
+
+table shown, helped, sent, every.
+type shown, helped, helper, extended, every  int -> o.
+type sent  channel int -> int -> o.
+shown X :- print X.
+helped X :- helper X.
+helper X :- (extended 5 => extended X).
+extended 1.
+sent C X :- C ? X.
+every X :- all (Y\ every Y) [X].
+
+type main  o.
+main :- shown 1, helped 1, new_channel C, sent C 1, every 1.

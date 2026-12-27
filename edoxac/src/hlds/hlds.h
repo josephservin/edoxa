@@ -208,6 +208,11 @@ struct PredDecl {
   bool IsLambda = false;
   bool FuncValue = false; // a lifted abstraction that is a function
   bool Dynamic = false; // clauses may be assumed with =>
+  bool Tabled = false;  // table p.
+  // After tableProgram (check/table.cc): the predicate that has the clauses of
+  // this tabled one; and a goal over which a table is made
+  PredDecl *Table = nullptr;
+  bool TableGoal = false;
   int IndexArg = -1;    // and are indexed by this argument (codegen)
   bool FieldGet = false, FieldSet = false;
   std::string File;
@@ -257,6 +262,7 @@ struct Module {
     int Line = 0;
   };
   std::vector<ExternBlock> Externs;
+  std::vector<std::pair<std::string, int>> Tabled; // table p, q.  With their lines
   // check "text" :- G.   never "%s and %s" [X, Y] :- G.   The compiler runs them
   // (check/checks.cc)
   struct Check {

@@ -381,8 +381,8 @@ void newVarsOf(const GoalP &G, std::set<std::string> &Out) {
   }
 }
 
-// Does the program apply functions that may be unbound? If not, no equation is
-// ever delayed (runtime/term.cc, "Delayed equations").
+// Does the program apply functions that may be unbound, or have constraints? If
+// not, nothing is ever delayed (runtime/term.cc, "Delayed equations").
 bool MayDelay = false;
 
 // Can an equation be delayed while G is proved?
@@ -3301,7 +3301,7 @@ public:
     for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
         for (auto &Bodies : P->ModeBodies) {
-          MayDelay |= std::any_of(Bodies.begin(), Bodies.end(), appliesFunctions);
+          MayDelay |= M->Name == "constraints" || std::any_of(Bodies.begin(), Bodies.end(), appliesFunctions);
           std::for_each(Bodies.begin(), Bodies.end(), [this](const GoalP &G) { countKeys(G); });
         }
       }

@@ -1,0 +1,3 @@
+table_wrong.edoxa:5: error: table missing: no predicate or function of this name is defined in this module
+table_wrong.edoxa:6: error: table each_of: an argument is a predicate or a function, and calls with them cannot be compared
+table_wrong.edoxa:7: error: table size: it has no clauses, but is implemented in C

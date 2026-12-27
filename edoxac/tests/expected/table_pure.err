@@ -1,0 +1,3 @@
+table_pure.edoxa:6: error: table shown: its answers are kept, so it must only compute; it reaches print, which does more than compute
+table_pure.edoxa:6: error: table helped: its answers are kept, so it must only compute; it reaches helper, which assumes clauses with =>
+table_pure.edoxa:6: error: table sent: its answers are kept, so it must only compute; it communicates on a channel

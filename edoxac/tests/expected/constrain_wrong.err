@@ -1,0 +1,4 @@
+constrain_wrong.edoxa:5: error: constrain: the constraints must be written in the call, not passed as G
+constrain_wrong.edoxa:7: error: constrain: (X = 1 ; X = 2) is not a constraint: write comparisons of int expressions (= \= < > =< >=), separated by commas
+constrain_wrong.edoxa:7: error: constrain: <(1.5, 2.5) is not a constraint: write comparisons of int expressions (= \= < > =< >=), separated by commas
+constrain_wrong.edoxa:7: error: constrain: print(3) is not a constraint: write comparisons of int expressions (= \= < > =< >=), separated by commas

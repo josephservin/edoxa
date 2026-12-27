@@ -207,6 +207,11 @@ const grammar = {
               ...inc('punctuation')
             ]),
           comment: 'mode name (in, out) semidet.   (mode(X) :- ... is a clause)'
+        },
+        {
+          match: `^\\s*(table)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)(?=\\s*\\.(?:\\s|$))`,
+          captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa']),
+          comment: 'table p, q.'
         }
       ]
     },

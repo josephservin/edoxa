@@ -52,10 +52,12 @@ std::map<std::string, Found> allChecks(const Program &P) {
 
 PredDecl *predOf(const Found &F) { return F.M->findPred(F.C->Pred, F.C->Never ? 1 : 0, false); }
 
+} // namespace
+
 // Functions of the runtime that only compute. Any other is refused, a new one too
 bool computes(const std::string &F) {
   for (const char *Prefix : {"edoxa_int_", "edoxa_float_", "edoxa_str_", "edoxa_map_", "edoxa_array_", "edoxa_list_",
-                             "edoxa_json_", "edoxa_regex_", "edoxa_csv_", "edoxa_term_", "edoxa_tm_", "edoxa_hex_"}) {
+                             "edoxa_json_", "edoxa_regex_", "edoxa_csv_", "edoxa_term_", "edoxa_tm_", "edoxa_hex_", "edoxa_fd_"}) {
     if (F.rfind(Prefix, 0) == 0) {
       return true;
     }
@@ -66,12 +68,16 @@ bool computes(const std::string &F) {
       "edoxa_first_solutions", "edoxa_new_channel", "edoxa_new_buffered", "edoxa_channel_id", "edoxa_spawn",
       "edoxa_stop", "edoxa_start", "edoxa_watch", "edoxa_cancel", "edoxa_std_le", "edoxa_to_json", "edoxa_from_json",
       "edoxa_to_tm", "edoxa_from_tm", "edoxa_encode_term", "edoxa_decode_term", "edoxa_days_from_date",
-      "edoxa_date_from_days", "edoxa_samples", "edoxa_random_samples"};
+      "edoxa_date_from_days", "edoxa_samples", "edoxa_random_samples",
+      "edoxa_table_forget"};
   return Others.count(F) != 0;
 }
 
+namespace {
+
 // What P mentions
 struct Uses {
+  Uses() = default;
   std::vector<PredDecl *> Out;
   void term(const TermP &T) {
     if (!T) {
@@ -120,6 +126,17 @@ struct Uses {
     }
   }
 };
+
+} // namespace
+
+std::vector<PredDecl *> mentioned(const PredDecl *P) { return Uses(P).Out; }
+std::vector<PredDecl *> mentioned(const GoalP &G) {
+  Uses U;
+  U.goal(G);
+  return U.Out;
+}
+
+namespace {
 
 std::string readFile(const std::string &Path) {
   auto B = llvm::MemoryBuffer::getFile(Path);

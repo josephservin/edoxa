@@ -74,6 +74,7 @@ edoxac [options] main.edoxa [-- program arguments]
   --expand       print what the macros for declarations make (§14.11)
   --no-checks    do not run the checks of the program (check, never: §14.9)
   --check-seconds <n>  stop the checks after <n> seconds (default: 10)
+  --warn-cases   warn of constructors that no clause of a predicate has (§13.2)
   --dump         print the inferred procedures (modes and determinism)
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
@@ -985,8 +986,9 @@ mode lookup (out, out) nondet.        -- given nothing: a search
 - A mode gives `in` or `out` for each argument (for a function, the result is
   the last argument). `in` means ground at the call.
 - The determinism is `semidet` (at most one solution) or `nondet` (any
-  number). `det` and `multi` also say that a call succeeds, which is not
-  inferred; they are refused.
+  number). `det` (exactly one) and `multi` (at least one) also say that a call
+  succeeds. The compiler accepts them only where it can prove it: a clause for
+  every constructor, whose body cannot fail.
 - `semidet` must be inferred `semidet`. `nondet` allows either, since a
   procedure with at most one solution keeps that promise too.
 - Each declared mode is compiled and checked, even if no call uses it: a
@@ -1046,6 +1048,38 @@ agree on every argument. Then either the predicate is a search, or one clause
 is redundant, or a test in a body keeps them apart, such as
 `not(X = position(_, _, _, _, _))`. The analysis does not look at such tests,
 so the predicate stays `nondet`.
+
+**Forgotten cases.** A goal without a clause for its arguments fails, silently. The
+compiler tells of it where it is likely to be a mistake:
+
+| Written as | A missing case is |
+|---|---|
+| a function | a warning, always: a function should have a value |
+| a predicate declared `det` or `multi` | an error, which names the case |
+| another predicate | nothing, or a warning with `--warn-cases` |
+
+```prolog
+kind shape ::= dot | circle int | square int.
+func area  shape -> int.
+area dot = 0.
+area (circle R) = 3 * R * R.
+```
+
+```
+shapes.edoxa:4: warning: the function area has no equation for area (square _)
+```
+
+- The patterns are looked at below the top and in all the arguments together, so
+  `inner (both dot _) (_ :: _)` can be what is missing. For numbers and strings
+  it is `(another number)` or `(another string)`.
+- A clause with a test in its body counts as a case that is there.
+- If the omission is meant, say so with a mode, and the warning goes away:
+  `mode head (in, out) semidet.`
+- `--warn-cases` reports a predicate only if an argument that is input has a
+  constructor in every clause, at least two different ones, and one of them with
+  arguments. Most such omissions are meant, since failing is an answer too; so it
+  is not the default.
+- Modules of the standard library are not reported.
 
 **Lists and other terms.** A clause head such as `p (X :: L)` takes a bound
 argument apart without building a term. A predicate on lists or trees is fastest,
@@ -1327,6 +1361,58 @@ profile: 33.08 s, 25026 samples, about one a millisecond (0.0% outside the predi
 - `--profile` can be combined with `--trace`, which reports the same lines as
   without it.
 
+### 13.9 Tabling
+
+`table p.` makes the compiler keep the answers of `p`, a predicate or a function of
+the same module:
+
+```prolog
+type edge, path  int -> int -> o.
+table path.
+path X Y :- path X Z, edge Z Y.      -- left recursion: without the table it never ends
+path X Y :- edge X Y.
+
+func fib  int -> int.
+table fib.
+fib N = (if N < 2 then N else fib (N - 1) + fib (N - 2)).   -- one call for each number
+```
+
+- Each call is evaluated once. Two calls are the same if they differ only in the
+  names of their variables: `path 1 Y` and `path 1 Z`, but not `path 2 Y`.
+- A call ends if it has finitely many answers and leads to finitely many other
+  calls, also in graphs with cycles. `p X :- p [a | X]` leads to infinitely many.
+- **Order and repetition.** All the answers are found before the first one is
+  given, and each is given once, in no promised order. `once (p X)` costs as much
+  as all of them.
+- **Modes and determinism** are those of the clauses: `fib` has one result.
+- **The answers belong to the process** that has asked, and stay until it ends or
+  calls `forget_tables`. Another process computes them again.
+- **What a tabled predicate may do.** It must only compute, since the answer must
+  not depend on when it is asked. The compiler refuses one that reaches input or
+  output, the clock, channels, processes, or predicates that `=>` extends, and
+  names the way there. C code in `extern c` is taken at its word. An argument
+  cannot be a predicate or a function.
+- **Recursion through a condition.** `not`, `->`, `once` and `findall` must see
+  complete answers. If the call in the condition depends on the one that is being
+  evaluated, the program stops with an error, and never gives a wrong answer:
+
+  ```prolog
+  table win.
+  win X :- move X Y, not (win Y).    -- right for a game without cycles
+  ```
+
+  ```
+  Edoxa runtime error: a condition (not, ->, once, findall) in the evaluation of the
+  tabled game.win/1 depends on that call itself, whose answers are not complete yet: ...
+  ```
+
+  A goal of the recursion cannot be passed to another predicate, such as `filter`;
+  collect its solutions with `findall`.
+- An explanation (§14.7) does not look into a tabled predicate.
+- **Cost.** A recursive call is evaluated again until a pass finds nothing new. A
+  path along a chain of N edges by left recursion takes N passes, in all a time
+  that grows with N² (0.4 s for 2,000 edges).
+
 ## 14. Standard library
 
 The modules are in `edoxac/lib`, written in Edoxa. `builtin`, `processes`, `maps`,
@@ -1346,6 +1432,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `proofs` | the proof of a goal, or why it fails, as a term, to print or search (§14.7) |
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
 | `samples` | values of any kind, for tests (§14.10) |
+| `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2182,6 +2269,60 @@ contract sale {
 An error in what a macro makes is reported at the line of its use, with the place of the macro. A predicate is often enough,
 and simpler for readers: a macro is for what a predicate cannot do, such as making declarations.
 
+### 14.12 Constraints
+
+`X + Y =< 10` as a goal needs the values of `X` and `Y`. With `accumulate constraints`,
+`constrain` says it of variables that have none yet:
+
+```prolog
+main :- constrain (X >= 1, Y >= 1, X + 2 * Y =< 6, X \= Y), label [X, Y],
+        print (pr X Y), nl.
+```
+
+Each variable has a domain, the values that it can still have. A constraint takes
+away those that it rules out, at once and whenever a domain changes; a variable
+with one value left gets it, and with none left the goal fails. Backtracking
+restores the domains. Unification takes part: after `constrain (Y = X + 1)`, `X = 4`
+makes `Y` 5.
+
+| Goal | Meaning |
+|---|---|
+| `constrain (C1, C2, ...)` | comparisons (`=` `\=` `<` `>` `=<` `>=`) of `int` expressions with `+` `-` `*` `abs` `min` `max`; another function in them is evaluated first |
+| `domain Xs Lo Hi` | each of `Xs` is one of `Lo`, ..., `Hi` |
+| `all_different Xs` | no two are equal |
+| `cumulative Starts Durations Uses Limit` | tasks that run at the same time use at most `Limit` together: beds, nurses, vehicles. Durations, uses and the limit are known numbers |
+| `label Xs` | give `Xs` values, in every way that the constraints allow |
+| `minimize P C S`, `maximize P C S` | a solution `P C S` with the least (greatest) `C`; `P` must give `C` a value |
+| `bounds X Lo Hi` | the least and the greatest value that `X` can still have; fails if one is missing |
+| `variables N Xs` | a list of `N` new variables |
+
+```prolog
+-- four treatments that need nurses, of whom there are three
+clinic End Ss :-
+    Ss = [A, B, C, D], domain Ss 0 20,
+    cumulative Ss [3, 4, 2, 2] [2, 1, 2, 1] 3,
+    constrain (D >= A + 3, End = max (max (A + 3) (B + 4)) (max (C + 2) (D + 2))),
+    label (End :: Ss).
+
+main :- minimize clinic End Plan, print End, print Plan, nl.      -- 6[0, 0, 3, 4]
+```
+
+- **Success is not yet a solution.** The constraints may be impossible together
+  without this being found; `label` finds out. So a condition (`not`, `->`), a
+  solution of `findall` or the end of the program that depends on a constraint
+  whose variables have no value is an error, which shows the constraint.
+- `label` needs a least and a greatest value for each variable. It takes the
+  variable with the fewest values first, and its least value first.
+- Constraints compute exactly and do not wrap around; a number beyond 2^62 is an
+  error.
+- The constraints are written in the call: `constrain G` with a variable `G` is an
+  error of compilation. For more of them, call `constrain` several times, for
+  example in a recursive predicate.
+- Only `int`. There are no constraints over `real`, nor "either ... or" as a
+  constraint: write two clauses, or `;`.
+- After `label` in a loop that never backtracks, old domains stay in memory. Put
+  each search in a `findall`, or in a process of its own.
+
 ## 15. Diagnostics
 
 `edoxac` reports errors with the file and the line. The main classes:
@@ -2194,7 +2335,12 @@ and simpler for readers: a macro is for what a predicate cannot do, such as maki
 | undefined predicate | a declared predicate without clauses |
 | a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
+| a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |
+| a constraint | `constrain` with something else than comparisons of `int` (§14.12) |
 | blocks | an unknown template; a world not in its state; a nominal not in every state |
+
+A **warning** does not stop the compiler: a function without an equation for some
+case (§13.2), `foreign`.
 
 At run time:
 
@@ -2203,6 +2349,8 @@ At run time:
   its result matters (§5);
 - **an error in a process**: a message or a goal for a new process that is not
   ground, or sending on a closed channel (§8);
+- **a condition that sees incomplete answers** of a tabled predicate (§13.9);
+- **a constraint that is still open** where its result matters (§14.12);
 - **failure of `main`**;
 - **failure of a process** that nobody watches (§8.2);
 - **deadlock**.

@@ -1,0 +1,47 @@
+-- Forgotten cases: warnings for functions, and with --warn-cases (tests/run.sh)
+-- for predicates. The program runs all the same.
+module cases.
+
+kind shape ::= dot | circle int | square int | both shape shape.
+
+func area  shape -> int.                    -- a constructor is missing
+area dot = 0.
+area (circle R) = 3 * R * R.
+area (square S) = S * S.
+
+func first  list A -> A.                    -- nil
+first (X :: _) = X.
+
+func inner  shape -> list shape -> int.     -- below the top, in two arguments
+inner (both dot _) nil = 1.
+inner (both (circle _) _) _ = 2.
+inner dot _ = 3.
+
+func letter  string -> string.              -- any other string
+letter "a" = "A".
+letter "b" = "B".
+
+func code  int -> int.                      -- complete
+code 0 = 1.
+code N = N.
+
+func join2  shape -> shape -> int.          -- complete, over two arguments
+join2 dot _ = 0.
+join2 (circle _) dot = 1.
+join2 (circle _) (circle _) = 2.
+join2 (circle _) (square _) = 3.
+join2 (circle _) (both _ _) = 4.
+join2 (square _) _ = 5.
+join2 (both A _) B = join2 A B.
+
+func head  list A -> A.                     -- meant: no warning
+mode head (in, out) semidet.
+head (X :: _) = X.
+
+type name  shape -> string -> o.            -- a predicate: only with --warn-cases
+name dot "dot".
+name (circle _) "circle".
+
+type main  o.
+main :- X is area dot + first [1] + inner dot nil + code 2 + join2 dot dot + head [1], print X,
+        print (letter "a"), name dot N, print N, nl.

@@ -1,0 +1,77 @@
+-- table p.: each call is evaluated once, and left recursion ends (reference §13.9)
+module tabling.
+accumulate lists, proofs.
+
+-- a graph with cycles, by left recursion
+type edge, path  int -> int -> o.
+table path.
+edge 1 2. edge 2 1. edge 2 3. edge 3 4. edge 5 5.
+path X Y :- path X Z, edge Z Y.
+path X Y :- edge X Y.
+
+-- a function: a call for each number, not two to the power of N
+func fib  int -> int.
+table fib.
+fib N = (if N < 2 then N else fib (N - 1) + fib (N - 2)).
+
+-- two that need each other, and a predicate between them that is not tabled
+kind sym ::= a | b.
+type as_, bs  list sym -> list sym -> o.
+type between  list sym -> list sym -> o.
+table as_, bs.
+as_ L R :- bs L M, M = [a | R].               -- S -> B a. (bs L [a | R] would be another, longer call each time)
+as_ [a | R] R.
+bs L R :- between L R.                        -- B -> S b
+between L R :- as_ L M, M = [b | R].
+
+-- answers with variables, and calls that differ only in their names
+type same  A -> A -> o.
+type like  pair A B -> pair A B -> o.
+table like.
+same X X.
+like P Q :- like Q P.
+like (pr X Y) (pr X Z).
+
+-- a condition in the recursion sees complete answers: a game without cycles
+kind mv ::= mv int int.
+type win  list mv -> int -> o.
+table win.
+win G X :- member (mv X Y) G, not (win G Y).
+
+-- the longest way, with the solutions of the recursion collected
+type longest  list mv -> int -> int -> o.
+table longest.
+mode longest (in, in, out) semidet.
+longest G X N :-
+    findall (M\ sigma Y\ sigma K\ (member (mv X Y) G, longest G Y K, M = K + 1)) Ms,
+    foldl (A\ B\ C\ C is max A B) Ms 0 N.
+
+-- without arguments; one that loops has no answer
+type loop, yes_  o.
+table loop, yes_.
+loop :- loop.
+yes_ :- yes_.
+yes_.
+
+check "a tabled predicate in a check" :- path 1 4, not (path 4 1), fib 90 = 2880067194370816120.
+
+type say  string -> o -> o.
+say S G :- print S, print ": ", (G -> print "yes" ; print "no"), nl.
+
+type main  o.
+main :-
+    findall (Y\ path 1 Y) L, print L, nl,
+    solutions (P\ sigma X\ sigma Y\ (path X Y, P = pr X Y)) Ps, print Ps, nl,
+    say "1 to 4" (path 1 4), say "4 to 1" (path 4 1), say "5 to 5" (path 5 5),
+    print (fib 90), nl,
+    say "aba" (as_ [a, b, a] nil), say "abb" (as_ [a, b, b] nil), say "a" (as_ [a] nil),
+    findall (Q\ like (pr 1 2) Q) Qs, length Qs N, print N, nl,
+    (like (pr 1 2) (pr U 7) -> print U, nl ; true),
+    G = [mv 1 2, mv 2 3, mv 3 4, mv 1 3, mv 4 5],
+    findall (X\ (member X [1, 2, 3, 4, 5], win G X)) Ws, print Ws, nl,
+    longest G 1 Long, print Long, nl,
+    say "loop" loop, say "yes_" yes_,
+    explain (path 1 4) Pr, print_proof Pr,
+    forget_tables, say "again" (path 2 2),
+    -- a process has tables of its own
+    new_channel C, spawn (path 1 4, C ! 1), C ? One, print One, nl.

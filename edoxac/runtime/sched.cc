@@ -134,6 +134,7 @@ struct Proc {
   edoxaDirect mainProc = nullptr;
   // the clauses assumed with =>, newest first
   CtxNode *ctx = nullptr;
+  void *tables = nullptr; // of tabled predicates (table.cc)
   // a pending last call (edoxa_tail)
   edoxaTailFn tailFn = nullptr;
   edoxaTerm **tailArgs = nullptr;
@@ -387,6 +388,8 @@ static void checkCancelled() {
 // that may unify with anything. The index is a hash trie with one node for each
 // clause: the newest is the root, and adding a clause allocates only its own
 // node. The keys of the other arguments serve to skip clauses that do not match.
+
+void *&processTables() { return self()->tables; }
 
 extern "C" void *edoxa_ctx_get(void) { return self()->ctx; }
 extern "C" void edoxa_ctx_set(void *c) { self()->ctx = (CtxNode *)c; }
@@ -897,8 +900,8 @@ static void collect(std::unique_lock<std::mutex> &L) {
       return;
     }
     Proc *P = All[i];
-    for (void *R : {(void *)P->closure, (void *)P->ctx, (void *)P->tailArgs, (void *)P->trace.top, (void *)P->received,
-                    (void *)P->offers, (void *)P->scope, (void *)P->info, (void *)P->trail.delayed}) {
+    for (void *R : {(void *)P->closure, (void *)P->ctx, P->tables, (void *)P->tailArgs, (void *)P->trace.top, (void *)P->received,
+                    (void *)P->offers, (void *)P->scope, (void *)P->info, (void *)P->trail.delayed, (void *)P->trail.store}) {
       heapMarkRoot(M, R);
     }
     if (P->sp) {
@@ -1196,7 +1199,9 @@ static bool endSettled() {
   }
   std::string s = unsolved(0, false);
   if (!s.empty()) {
-    edoxa_fatal("equations outside the higher-order pattern fragment are still open at the end:" + s);
+    const std::string One = "an equation outside the higher-order pattern fragment, which is still open:";
+    edoxa_fatal(s.rfind(One, 0) == 0 ? "equations outside the higher-order pattern fragment are still open at the end:" + s.substr(One.size())
+                                   : "the end is reached, but it depends on " + s);
   }
   return true;
 }
@@ -1390,6 +1395,9 @@ static void joinChild(Proc *P) {
   if (P->trail.delayed && P->outcome == Outcome::Finished) {
     joinDelayed(P->trail);
   }
+  if (P->outcome == Outcome::Finished && !joinStore(P->trail)) {
+    Me->childFailed = true;
+  }
   removeProc(P);
 }
 
@@ -1409,7 +1417,7 @@ extern "C" int32_t edoxa_par_join(void *handle) {
     edoxa_fatal(error);
   }
   // also its own: the conjuncts may have bound their variables
-  Me->trail.wake |= Me->trail.delayed != nullptr;
+  Me->trail.wake |= Me->trail.delayed || Me->trail.store;
   return ok && (!edoxa_delayed || resumeDelayed());
 }
 
@@ -1475,10 +1483,12 @@ static void finishProc(Proc *P) {
   freeStack(P->stack);
   P->closure = nullptr;
   P->ctx = nullptr;
+  P->tables = nullptr;
   P->tailArgs = nullptr;
   P->trace.top = nullptr;
   if (!P->parent) {
     P->trail.delayed = nullptr;
+    P->trail.store = nullptr;
   }
   P->offers = nullptr;
   P->received = nullptr;

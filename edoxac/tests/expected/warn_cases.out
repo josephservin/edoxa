@@ -1,0 +1,5 @@
+cases.edoxa:8: warning: the function area has no equation for area (both _ _)
+cases.edoxa:13: warning: the function first has no equation for first nil
+cases.edoxa:16: warning: the function inner has no equation for inner (circle _) _, inner (square _) _, inner (both dot _) (_ :: _), ...
+cases.edoxa:21: warning: the function letter has no equation for letter (another string)
+cases.edoxa:42: warning: name has no clause for (square _), (both _ _) (argument 1)

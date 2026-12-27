@@ -1,0 +1,13 @@
+-- det promises a solution: a forgotten case is an error, which names it.
+module cases_det.
+
+kind shape ::= dot | circle int | square int | both shape shape.
+
+type side  shape -> int -> o.               -- promised to succeed
+mode side (in, out) det.
+side dot 0.
+side (circle R) R.
+side (square S) S.
+
+type main  o.
+main :- side dot S, print S, nl.

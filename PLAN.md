@@ -63,6 +63,9 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | `check "..." :- G.` and `never "..." [X] :- G.`: goals that the compiler runs, such as that no two norms are opposed | done 2026-12-26 (`edoxac/src/check/checks.cc`, `edoxac/lib/check__runner.edoxa`; `edoxac/tests/checks_test.edoxa`, `edoxac/tests/errors/check_*.edoxa`; reference §14.9) |
 | Values of any kind for tests (module `samples`) | done 2026-12-26 (`edoxac/runtime/codec.cc`; `edoxac/tests/samples_test.edoxa`; reference §14.10) |
 | Macros: patterns, declarations, blocks, operators, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cc`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
+| Warnings for forgotten cases: functions always, predicates with `--warn-cases`; under `det` an error that names the case | done 2026-12-27 (`edoxac/src/check/cases.cc`; `edoxac/tests/errors/cases.edoxa`, `cases_det.edoxa`; reference §13.2) |
+| Tabling: `table p.` for predicates and functions; left recursion ends, each call is evaluated once | done 2026-12-27 (`edoxac/src/check/table.cc`, `edoxac/runtime/table.cc`; `edoxac/tests/tabling.edoxa`; reference §13.9) |
+| Constraints over `int`: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` | done 2026-12-27 (`edoxac/lib/constraints.edoxa`, `edoxac/runtime/constraints.cc`; `edoxac/tests/constraints_test.edoxa`; reference §14.12) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -72,10 +75,9 @@ The previous version of Edoxa is archived in
 
 - **Planning and norms**, what the language and its libraries still lack:
   - durations in the syntax of actions (`lasting 60`);
-  - quantities (people, litres of water), which real norms need;
-  - in `schedules`: equal teams that start in the same place are not treated as
-    interchangeable, so the search grows fast with their number; an action that two
-    teams do together;
+  - quantities (people, litres of water), which real norms need: `constraints` can
+    now say them, but the syntax of norms and `schedules` do not use it yet;
+  - in `schedules`: an action that two teams do together;
   - in `choose`, independent parts of a problem multiply the states: plan each part
     by itself.
 - **Speed for text, CSV and HTTP: closed (2026-12-23).** The measure was a CSV
@@ -242,6 +244,80 @@ In `schedules`, each team more multiplies the time of the exact search by about 
 Done (2026-12-27): a search with a limit of time or of states (`choose_teams_within` and
 others), which gives the best plan found so far and says how much better one may be.
 Open: a limit for `choose_or_break`; a way to stop in the middle of one long step.
+
+### What other languages have and Edoxa lacks
+
+*Status: listed 2026-12-27, each checked with a small program or in the reference;
+1–3 are done.* In the order in which they seem worth it:
+
+1. **Warnings for forgotten cases** (Rust, Haskell, OCaml): *done*, below.
+2. **Tabling** (XSB, SWI-Prolog, Datalog): *done*, below.
+3. **Constraints over numbers** (CLP(FD) in Prolog, MiniZinc): *done* for `int`, below.
+4. **Private names in modules.** `accumulate` makes everything visible, transitively:
+   two modules with a `secret` of the same type give an "ambiguous call".
+5. **Records with named fields.** The arguments of a constructor have only places, so
+   a new one changes every pattern. JSON objects would use the names too.
+6. **Type classes or traits**: "any type that has an order". Now the predicate is
+   passed by hand. Last, because of what it does to inference and overloading.
+7. **Errors as values.** `io_error` gives the reason apart from the failure, and to
+   catch an error takes a process. A `result` type, and cleanup that is certain
+   (D, idea 2).
+8. **Tests beside the code**, run by `edoxa test` (D, idea 1).
+
+Smaller gaps:
+
+- **Numbers:** `int` wraps around in silence when it overflows; there are no big
+  integers and no exact decimals, which money needs.
+- **Editor:** no "rename" and no "find all references".
+- **REPL:** `edoxa repl` compiles again for every query (see "From the LLVM toolkit").
+- **Platforms:** neither Windows nor the browser (WebAssembly).
+- **HTTP client:** no keep-alive, compression or proxies.
+
+**Design of the warnings (1).** A goal without a clause fails, and in a logic language
+that may be meant. The first rule, to warn of any predicate written by cases, was
+tried on the 232 programs at hand: all the reports on functions were real gaps
+(`best nil _ _`), while those on predicates that were looked at were all meant (a
+finished process has no step). So:
+
+- a function is always checked, by the usual algorithm on the matrix of patterns, also
+  below the top and over several arguments;
+- a predicate is checked if it promises `det` or `multi`, and then a missing case is an
+  error; others only with `--warn-cases`;
+- a `mode` declaration silences the warning: it says that failing is meant;
+- a clause with a test in its body counts as a case that is there.
+
+Not yet: tests in bodies (`X > 0` and `X < 0` without `X = 0`), and an option to make
+warnings errors.
+
+**Design of tabling (2).** Linear tabling: a call that comes up again while it is
+evaluated gets the answers found so far, and the outermost such call is evaluated again
+until nothing is new. It needs no copies of stacks, so it goes with compiled code, the
+trail and processes as they are. The decisions:
+
+- the tables belong to a process: no locks, and they go with it;
+- a tabled predicate must only compute, and reach no predicate that `=>` extends: the
+  answers would depend on the assumptions. The compiler checks both;
+- a condition in the recursion must see complete answers: checked at run time, where it
+  depends on the data (`win` on a graph without cycles is right), and an error otherwise;
+- the call is evaluated with new variables, so that constraints of the caller do not
+  narrow the answers kept for others.
+
+Checked against a bottom-up evaluation in Python on 1,200 random systems of rules. Not yet:
+new answers only in each pass (semi-naive), which would make long chains linear; keeping
+only the best answer (the shortest path); tables shared by processes; closures as
+arguments; well-founded negation.
+
+**Design of constraints (3).** The variables are ordinary `int` variables, and the
+constraints stand on the trail beside the delayed equations, so backtracking removes
+them and binding a variable wakes them. The compiler hands `constrain (X + Y =< 10)` to
+the runtime as a term. The state is copied when it changes, not changed in place: simple,
+and fast enough for hundreds of variables. What is still open in a condition, a collected
+solution or at the end is an error, as for equations.
+
+Checked against brute force on 1,650 random problems. Not yet: `real` (litres; linear
+constraints with the simplex method); "either ... or" and "if ... then" as constraints;
+other orders for `label`; constraints in norms, and `schedules` with limits on shared
+resources by way of `cumulative`; memory of old domains in a loop that never backtracks.
 
 ### Ideas from the D language
 

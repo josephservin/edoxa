@@ -57,6 +57,7 @@ struct Options {
   int ExplainMain = 0;
   int CheckSeconds = 10;                    // for check and never, together
   bool Expand = false; // show what macros make
+  bool WarnCases = false; // of predicates too
   bool NoChecks = false, CompileChecks = false; // CompileChecks: see check/checks.cc
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
@@ -78,6 +79,7 @@ static void usage() {
           "  --expand       print what the macros for declarations make\n"
           "  --no-checks    do not run the checks of the program (check, never)\n"
           "  --check-seconds <n>  stop the checks after <n> seconds (default: 10)\n"
+          "  --warn-cases   warn of constructors that no clause of a predicate has\n"
           "  --dump         print the inferred procedures\n"
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
@@ -124,6 +126,8 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.ExplainMain = A.back() == 'l' ? 2 : 1; // for tests/explain.sh
     } else if (A == "--expand") {
       O.Expand = true;
+    } else if (A == "--warn-cases") {
+      O.WarnCases = true;
     } else if (A == "--no-checks") {
       O.NoChecks = true;
     } else if (A == "--check-seconds" && I + 1 < argc && atoi(argv[I + 1]) > 0) {
@@ -370,7 +374,10 @@ int main(int argc, char **argv) {
   if (O.CompileChecks) {
     checksMain(Prog);
   }
-  if (!rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || (O.CompileChecks && !checksPure(Prog))) {
+  if (!tabledProgram(Prog) || !rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || (O.CompileChecks && !checksPure(Prog))) {
+    return 1;
+  }
+  if (!tableProgram(Prog)) {
     return 1;
   }
   auto Checked = [&] {
@@ -380,7 +387,12 @@ int main(int argc, char **argv) {
   };
   // a module without main cannot be compiled alone, but its checks can be run
   bool HasMain = Prog.Main->findPred("main", 0, false);
-  if ((!HasMain && !Checked()) || !inferProgram(Prog) || (HasMain && !Checked())) {
+  if (!HasMain && !Checked()) {
+    return 1;
+  }
+  bool Inferred = inferProgram(Prog);
+  warnCases(Prog, O.WarnCases); // also of a program with errors, and of a module without main
+  if (!Inferred || (HasMain && !Checked())) {
     return 1;
   }
   ExternGlue Glue;

@@ -414,10 +414,23 @@ public:
       return;
     }
     case Goal::Call: {
+      PredDecl *P = G->Pred;
       for (auto &A : G->Args) {
+        if (A->K == Term::Functor && A->R == Term::RClosure && A->Fn->TableGoal) {
+          if (!Current->Shadow) {
+            // called by the runtime for this call only: what is ground stays known
+            A = std::make_shared<Term>(*A); // the other modes share the term
+            Pattern In;
+            for (auto &C : A->Args) {
+              In.push_back(ground(C, S));
+            }
+            In.push_back(false);
+            A->ProcIx = get(A->Fn, In)->Ix;
+          }
+          continue;
+        }
         closures(A);
       }
-      PredDecl *P = G->Pred;
       if (!P) {
         return;
       }
@@ -591,6 +604,9 @@ public:
       for (size_t I = 0; I < Cl.Head.size(); ++I) {
         Out[I] = Out[I] && ground(Cl.Head[I], S);
       }
+    }
+    if (D.Table) { // the answers are those of its clauses
+      Out = get(D.Table, P->In)->Out;
     }
     for (size_t I = 0; I < Out.size(); ++I) {
       Out[I] = P->In[I] || (Out[I] && P->Out[I]);
@@ -990,8 +1006,14 @@ public:
     return false;
   }
 
+  // For a tabled predicate, the procedure of its clauses; else P
+  Proc *clausesOf(Proc *P) { return P->P->Table ? get(P->P->Table, P->In, P->Shadow) : P; }
+
   bool procAMO(Proc *P, bool Cond = false) {
     PredDecl &D = *P->P;
+    if (D.Table) {
+      return Cond ? clausesOf(P)->AMOIf : clausesOf(P)->AMO;
+    }
     if (D.Dynamic) {
       return false;
     }
@@ -1207,6 +1229,7 @@ public:
 
   bool procAlwaysFails(Proc *P) {
     if (!P || !P->P || P->P->Dynamic || !P->P->Foreign.empty()) return false;
+    P = clausesOf(P);
     for (size_t I = 0; I < P->Bodies.size(); ++I) {
       if (!goalAlwaysFails(P->Bodies[I])) return false;
     }
@@ -1239,6 +1262,7 @@ public:
 
   bool procALO(Proc *P) {
     if (!P || !P->P || !P->P->Foreign.empty()) return false;
+    if (P->P->Table) return clausesOf(P)->ALO;
     PredDecl &D = *P->P;
     for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
       if (clauseUnconditional(*D.Clauses[I], P->In) && goalALO(P->Bodies[I])) {
@@ -1273,6 +1297,7 @@ public:
 
   // Why the procedure P, inferred nondet, may have several solutions
   std::string whyProc(Proc *P) {
+    P = clausesOf(P);
     PredDecl &D = *P->P;
     if (D.Dynamic) {
       return "=> may add clauses to it";
@@ -1339,6 +1364,7 @@ public:
   // that tell the clauses apart ("" when the clauses do not overlap). Only the
   // clause heads are looked at: the bodies may still have several solutions.
   std::string hintProc(Proc *P) {
+    P = clausesOf(P);
     PredDecl &D = *P->P;
     size_t N = D.arity();
     if (D.Dynamic || N == 0) {
@@ -1556,6 +1582,13 @@ public:
         }
       }
     }
+    for (auto &P : All) {
+      if (P->P->Table && P->AMO) { // the one answer
+        GoalP G = Goal::make(Goal::ITE, P->P->Line);
+        G->Sub = {P->Bodies[0], Goal::make(Goal::True, G->Line), Goal::make(Goal::Fail, G->Line)};
+        P->Bodies[0] = G;
+      }
+    }
     std::map<Proc *, std::vector<std::pair<Proc *, const Goal *>>> Sites;
     for (auto &P : All) {
       for (auto &B : P->Bodies) {
@@ -1605,6 +1638,10 @@ public:
       } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi || D.MD->D == Det::CcMulti) && !D.P->ALO) {
         std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +
                           ") it is not proven to always succeed (try semidet/nondet)";
+        std::string Missing = D.P->P->Dynamic ? "" : missingCases(*D.P->P, D.MD->In);
+        if (!Missing.empty()) {
+          Msg += ":\n  because it has no clause for " + Missing;
+        }
         LogErrorAt(D.M->File, D.MD->Line, Msg);
       } else if ((D.MD->D == Det::Failure || D.MD->D == Det::Erroneous) && !procAlwaysFails(D.P)) {
         std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +

@@ -48,6 +48,18 @@ bool runChecks(const Program &P, const std::string &Edoxac, const std::string &I
                const std::vector<std::string> &Includes, int Seconds);
 void checksMain(Program &P);
 bool checksPure(const Program &P);
+// table p (table.cc): tabledProgram marks the predicates; tableProgram gives them
+// their new clauses, when nothing needs the old ones any more
+bool tabledProgram(Program &P);
+bool tableProgram(Program &P);
+std::vector<PredDecl *> mentioned(const PredDecl *P); // in its clauses (checks.cc)
+std::vector<PredDecl *> mentioned(const GoalP &G);
+bool computes(const std::string &Foreign);           // this function of the runtime does nothing else
 bool inferProgram(Program &P);     // procedures, groundness, determinism (no declarations needed)
+// Warnings for forgotten cases of functions, and of predicates if asked (cases.cc),
+// after inferProgram; and
+// the first few patterns of the arguments In that no clause of P matches, or ""
+void warnCases(const Program &P, bool Predicates);
+std::string missingCases(const PredDecl &P, const std::vector<bool> &In);
 
 #endif

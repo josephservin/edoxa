@@ -1,0 +1,7 @@
+module table_filter.
+accumulate lists.
+table every.
+type every  int -> o.
+every X :- all (Y\ every Y) [X].
+type main  o.
+main :- every 1.

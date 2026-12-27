@@ -228,10 +228,12 @@ struct Delayed {
   int32_t n;
   edoxaTerm **vars; // binding one of them may make it solvable
 };
+struct Store; // of constraints (constraints.cc)
 struct Trail {
   std::vector<TrailEntry> entries;
   int64_t top = 0;
   Delayed *delayed = nullptr; // the newest one
+  Store *store = nullptr;     // the constraints that hold now
   bool wake = false;          // a variable of one of them has been bound
   size_t fresh = 0;           // entries from here on were made since the last collection
   void push(edoxaTerm *v) { entries.push_back({top++, v}); }
@@ -241,7 +243,11 @@ Trail &currentTrail();
 void bindRaw(edoxaTerm *v, edoxaTerm *t); // bind and trail, without a scope check
 int32_t resumeDelayed();                // try the delayed equations again whose variables are bound
 void joinDelayed(const Trail &child);   // take over those of a parallel conjunct
-std::string unsolved(int64_t mark, bool all); // see edoxa_settled; "" if there are none
+std::string unsolved(int64_t mark, bool all); // see edoxa_settled; "" if there are none. What is open, for a message
+int32_t propagateStore();                     // the constraints of the process, after bindings; 0: no solution
+std::string openConstraints(int64_t mark);
+int32_t joinStore(const Trail &child);
+void dropStores(Trail &T, int64_t mark); // on backtracking
 bool isGround(edoxaTerm *t);
 // Copies t with new variables; copies made with one map share them
 using VarMap = std::vector<edoxaTerm *, HeapAllocator<edoxaTerm *>>; // old, new, old, new, ...
@@ -251,6 +257,7 @@ int compareTerms(edoxaTerm *a, edoxaTerm *b);
 std::string showTerm(edoxaTerm *t, bool quoteStrings = true);
 
 edoxaTerm *edoxa_list(const edoxaVec &elems);
+edoxaVec allSolutions(edoxaTerm *closure, int64_t limit = -1); // copies of the X with closure X (builtins.cc)
 edoxaTerm *stringTerm(const std::string &s);
 bool listToVector(edoxaTerm *l, edoxaVec &out);
 
@@ -286,6 +293,7 @@ void blockingCall(const std::function<void()> &f);
 // do not wait if it is set; whoever sets it closes fd with closeFd.
 bool waitFd(int fd, bool write, std::atomic<bool> *closed);
 void closeFd(int fd);
+void *&processTables(); // of the running process: its tables (table.cc)
 void gcRoot(void *p); // a heap object that is never collected
 
 edoxaTerm *newHandle(HandleKind kind, int64_t id, void *object);

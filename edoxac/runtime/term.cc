@@ -394,6 +394,9 @@ extern "C" void edoxa_undo(int64_t mark) {
   while (T.delayed && T.delayed->pos >= mark) {
     T.delayed = T.delayed->next;
   }
+  if (T.store) {
+    dropStores(T, mark);
+  }
 }
 
 extern "C" int64_t edoxa_barrier(void) { return (int64_t)nextBarrier(); }
@@ -1283,8 +1286,12 @@ int32_t resumeDelayed() {
   Trail *T = &currentTrail();
   // In the middle of a unification that solves for a variable (which evaluates
   // functions, and those unify) it is too early: the next one does it
-  while (T->wake && T->delayed && !inCritical()) {
+  while (T->wake && (T->delayed || T->store) && !inCritical()) {
     T->wake = false;
+    if (T->store && !propagateStore()) {
+      T->wake = true;
+      return 0;
+    }
     for (Delayed *D = T->delayed; D; D = D->open) {
       bool bound = D->n == 0;
       for (int32_t i = 0; i < D->n && !bound; ++i) {
@@ -1311,7 +1318,7 @@ void joinDelayed(const Trail &child) {
     }
   }
   Trail &T = currentTrail();
-  T.wake |= T.delayed != nullptr; // the conjuncts have bound variables
+  T.wake |= T.delayed || T.store; // the conjuncts have bound variables
 }
 
 // Is t an application of an unbound function?
@@ -1327,7 +1334,11 @@ std::string unsolved(int64_t mark, bool all) {
       s = "\n  " + showTerm(D->a) + " = " + showTerm(D->b) + s;
     }
   }
-  return s;
+  if (!s.empty()) {
+    return "an equation outside the higher-order pattern fragment, which is still open:" + s;
+  }
+  s = openConstraints(mark);
+  return s.empty() ? s : "a constraint on variables that have no value yet (label gives them one):" + s;
 }
 
 extern "C" int32_t edoxa_settled(int64_t mark) {
@@ -1336,7 +1347,7 @@ extern "C" int32_t edoxa_settled(int64_t mark) {
   }
   std::string s = unsolved(mark, false);
   if (!s.empty()) {
-    edoxa_fatal("a condition depends on an equation outside the higher-order pattern fragment, which is still open:" + s);
+    edoxa_fatal("a condition depends on " + s);
   }
   return 1;
 }
@@ -1345,8 +1356,7 @@ extern "C" void edoxa_needed(edoxaTerm *t) {
   t = deref(t);
   if (t->tag == T_REF || t->tag == T_APP) {
     std::string s = unsolved(0, true);
-    edoxa_fatal("the value of " + showTerm(t) + " is needed, but it depends on an equation outside the higher-order " +
-               "pattern fragment, which is still open:" + s);
+    edoxa_fatal("the value of " + showTerm(t) + " is needed, but it depends on " + s);
   }
 }
 
