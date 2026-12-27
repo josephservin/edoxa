@@ -213,12 +213,15 @@
           "comment": "kind tree A ::= leaf | node (tree A) A (tree A).   kind fact type."
         },
         {
-          "begin": "^\\s*(type|func)\\s+((?:[a-z][A-Za-z0-9_']*|'[^'\\n]*'|[-+*/\\\\^<>=~:.?@#&$]+)(?:\\s*,\\s*(?:[a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+))*)",
+          "begin": "^\\s*(?:(private)\\s+)?(type|func)\\s+((?:[a-z][A-Za-z0-9_']*|'[^'\\n]*'|[-+*/\\\\^<>=~:.?@#&$]+)(?:\\s*,\\s*(?:[a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+))*)",
           "beginCaptures": {
             "1": {
-              "name": "keyword.other.declaration.edoxa"
+              "name": "storage.modifier.private.edoxa"
             },
             "2": {
+              "name": "keyword.other.declaration.edoxa"
+            },
+            "3": {
               "name": "entity.name.function.edoxa"
             }
           },
@@ -283,12 +286,15 @@
                   }
                 },
                 {
-                  "match": "(?<![A-Za-z0-9_'])(type|func)\\s+((?:[a-z][A-Za-z0-9_']*|'[^'\\n]*'|[-+*/\\\\^<>=~:.?@#&$]+)(?:\\s*,\\s*(?:[a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+))*|[-+*/\\\\^<>=~:.?@#&$]+)",
+                  "match": "(?<![A-Za-z0-9_'])(?:(private)\\s+)?(type|func)\\s+((?:[a-z][A-Za-z0-9_']*|'[^'\\n]*'|[-+*/\\\\^<>=~:.?@#&$]+)(?:\\s*,\\s*(?:[a-z][A-Za-z0-9_']*|[-+*/\\\\^<>=~:.?@#&$]+))*|[-+*/\\\\^<>=~:.?@#&$]+)",
                   "captures": {
                     "1": {
-                      "name": "keyword.other.declaration.edoxa"
+                      "name": "storage.modifier.private.edoxa"
                     },
                     "2": {
+                      "name": "keyword.other.declaration.edoxa"
+                    },
+                    "3": {
                       "name": "entity.name.function.edoxa"
                     }
                   }

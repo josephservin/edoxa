@@ -4,7 +4,7 @@
 // with a type whose result is a kind is a constructor of that kind
 // (type node tree A -> A -> tree A -> tree A). Kinds have one global
 // namespace. A module sees its own declarations and those of every module it
-// accumulates, transitively (lambdaProlog's accumulate).
+// accumulates, transitively (lambdaProlog's accumulate), except the private ones.
 #include "check/check.h"
 #include "logger/logger.h"
 
@@ -51,13 +51,24 @@ static std::vector<T *> lookupIn(const std::map<std::string, std::vector<T *>> &
   return Out;
 }
 
-std::string Scope::missing(const std::string &Name) const {
-  std::string Mod, Plain;
-  if (!splitName(Name, Mod, Plain)) {
-    return "";
+std::string Scope::missing(const std::string &What, const std::string &Name, size_t Arity) const {
+  std::string Mod, Plain = Name;
+  bool Split = splitName(Name, Mod, Plain);
+  if (auto It = Hidden.find(Plain); It != Hidden.end()) {
+    for (PredDecl *P : It->second) {
+      size_t A = P->arity() - (P->IsFunc ? 1 : 0);
+      if (A >= Arity && (!Split || P->Module == Mod)) { // with fewer arguments: a closure
+        return Plain + " is private in " + P->Module + " (" + P->File.substr(P->File.rfind('/') + 1) + ":" +
+               std::to_string(P->Line) + ")";
+      }
+    }
   }
-  return Modules.count(Mod) ? " (the module " + Mod + " has none that fits)"
-                            : " (the module " + Mod + " is not accumulated here)";
+  std::string Msg = "undefined " + What + " " + Name + "/" + std::to_string(Arity);
+  if (Split) {
+    Msg += Modules.count(Mod) ? " (the module " + Mod + " has none that fits)"
+                              : " (the module " + Mod + " is not accumulated here)";
+  }
+  return Msg;
 }
 
 std::vector<PredDecl *> Scope::preds(const std::string &Name, size_t Arity) const {
@@ -307,7 +318,9 @@ public:
       std::vector<Module *> Seen = closure(M.get());
       for (Module *X : Seen) {
         for (auto &Pd : X->Preds) {
-          if (Pd->IsFunc) {
+          if (Pd->Private && X != M.get()) {
+            S.Hidden[Pd->Name].push_back(Pd.get());
+          } else if (Pd->IsFunc) {
             S.Funcs[key(Pd->Name, Pd->arity() - 1)].push_back(Pd.get());
           } else {
             S.Preds[key(Pd->Name, Pd->arity())].push_back(Pd.get());

@@ -1,0 +1,29 @@
+-- private: names of near_c that are not known here, so that the same names are free
+module private.
+accumulate near_c, near_a.
+
+type helper int -> o.
+helper(10).
+func twice int -> int.
+twice N = 2 * N + 1.
+type show_it string -> int -> o.
+show_it(S, N) :- printf("%s %d\n", [s(S), i(N)]).
+
+-- private is a name like others
+type private int -> o.
+private(7).
+private X :- X = 8.
+
+private type mine int -> o.
+mine(X) :- private(X).
+
+main :-
+    findall(X\ helper(X), L), print(L), print("\n"),
+    findall(X\ of_c(X), M), print(M), print("\n"),
+    A is twice 5, B is six_times 1, print([A, B]), print("\n"),
+    show_it("mine", 3), show_it("theirs\n"),
+    (helper(11) => (findall(X\ of_c(X), N), print(N), print("\n"))),
+    grown(3, G), print(G), print("\n"),
+    around(1, R), print(R), print("\n"),
+    C is size(0 - 5), print(C), print("\n"),
+    findall(X\ mine(X), P), print(P), print("\n").

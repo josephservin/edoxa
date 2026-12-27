@@ -16,14 +16,14 @@ const path = require('path');
 const { fileURLToPath, pathToFileURL } = require('url');
 
 const KEYWORDS = [
-  'module', 'accumulate', 'kind', 'type', 'func', 'mode', 'table', 'foreign', 'macro', 'extern',
+  'module', 'accumulate', 'private', 'kind', 'type', 'func', 'mode', 'table', 'foreign', 'macro', 'extern',
   'agent', 'template', 'system', 'model', 'norm', 'precedence', 'desire',
   'believe', 'unknown', 'action', 'goal', 'value', 'prefer', 'intend',
   'if', 'then', 'else', 'once', 'not', 'pi', 'sigma', 'spawn', 'bang', 'nu',
   'in', 'out', 'det', 'semidet', 'nondet', 'multi', 'failure', 'o', 'int', 'real', 'string', 'list',
 ];
 
-const DECL_RE = /^\s*(module|kind|type|func|mode|foreign|macro|agent|template|system|model)\s+(?:(?:native)\s+)?(?:"[^"]*"\s+)?([a-zA-Z_][a-zA-Z0-9_]*)/;
+const DECL_RE = /^\s*(?:private\s+)?(module|kind|type|func|mode|foreign|macro|agent|template|system|model)\s+(?:(?:native)\s+)?(?:"[^"]*"\s+)?([a-zA-Z_][a-zA-Z0-9_]*)/;
 const ERROR_RE = /^(.*\.(?:edoxa|k)):(\d+): (error|warning): (.*)$/;
 
 const docs = new Map(); // uri -> text
@@ -117,6 +117,7 @@ function indexFile(text, filePath) {
       col: col >= 0 ? col : 0,
       endCol: (col >= 0 ? col : 0) + name.length,
       signature: line.trim(),
+      hidden: /^\s*private\s/.test(line), // known in its file only
       doc: comments.join('\n').trim(),
     });
   }
@@ -164,7 +165,7 @@ function collectSymbols(uri) {
         seen.add(p);
         try {
           const mText = fs.readFileSync(p, 'utf8');
-          all.push(...indexFile(mText, p).symbols);
+          all.push(...indexFile(mText, p).symbols.filter(s => !s.hidden));
         } catch {}
         break;
       }

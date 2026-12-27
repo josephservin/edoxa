@@ -453,7 +453,7 @@ public:
     bool Apply = T->Name == "call" && N >= 1;
     if (Cs.empty() && Fs.empty() && Closures.empty() && !Apply) {
       if (!Reported) {
-        LogErrorAt(File, T->Line, "undefined symbol " + T->Name + "/" + std::to_string(N) + S.missing(T->Name));
+        LogErrorAt(File, T->Line, S.missing("symbol", T->Name, N));
         Reported = true;
       }
       return {};
@@ -695,11 +695,9 @@ public:
       }
       if (Ps.empty()) {
         if (!Reported) {
-          std::string Msg = "undefined predicate " + G->Name + "/" + std::to_string(G->Args.size());
+          std::string Msg = S.missing("predicate", G->Name, G->Args.size());
           if (!S.funcs(G->Name, G->Args.size() - (G->Args.empty() ? 0 : 1)).empty()) {
             Msg += " (" + G->Name + " is a function; use it in an expression)";
-          } else {
-            Msg += S.missing(G->Name);
           }
           LogErrorAt(File, G->Line, Msg);
           Reported = true;
@@ -739,8 +737,8 @@ public:
         std::vector<PredDecl *> Ps = S.preds(A.Head->Name, A.Head->Args.size());
         if (Ps.empty()) {
           if (!Reported) {
-            LogErrorAt(File, G->Line, "assumed clause for undefined predicate " + A.Head->Name + "/" +
-                                          std::to_string(A.Head->Args.size()) + S.missing(A.Head->Name));
+            std::string Msg = S.missing("predicate", A.Head->Name, A.Head->Args.size());
+            LogErrorAt(File, G->Line, (Msg.rfind("undefined", 0) == 0 ? "assumed clause for " : "") + Msg);
             Reported = true;
           }
           return {};

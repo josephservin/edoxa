@@ -1264,6 +1264,8 @@ type repl_is_decl  string -> o.
 repl_is_decl(Line) :-
     T = trim(Line),
     ( starts_with("kind ", T)
+    ; starts_with("private type ", T)
+    ; starts_with("private func ", T)
     ; starts_with("type ", T)
     ; starts_with("func ", T)
     ; starts_with("mode ", T)

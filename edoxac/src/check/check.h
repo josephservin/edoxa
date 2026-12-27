@@ -26,8 +26,9 @@ struct Scope {
 
   // In all of them a Name such as lists.member is the one that lists declares
   std::set<std::string> Modules; // the modules that are visible
-  // Why there is no Name, if it has a module: for errors
-  std::string missing(const std::string &Name) const;
+  std::map<std::string, std::vector<PredDecl *>> Hidden; // by name: private ones of these modules
+  // The error for a Name that is not found: What it is, unless it is private somewhere
+  std::string missing(const std::string &What, const std::string &Name, size_t Arity) const;
 };
 
 // Global table of type definitions by qualified name

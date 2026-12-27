@@ -198,6 +198,7 @@ struct PredDecl {
   std::vector<ProcMode> Modes;
   std::vector<std::unique_ptr<Clause>> Clauses;
   bool Exported = false;
+  bool Private = false; // private type p: known in its module only
   std::string Foreign;   // runtime symbol of a built-in
   // There is also a function Foreign_n, which takes the numbers as numbers, not
   // as terms (every extern block has it, and some functions of the runtime):

@@ -113,8 +113,8 @@ item        ::= 'module' name '.'
             |   'import' name { ',' name } '.'
             |   'kind' name { ',' name } kindexpr '.'
             |   'kind' name { tyvar } [ ':' kindexpr ] '::=' alt { '|' alt } '.'
-            |   'type' const { ',' const } typeexpr '.'
-            |   'func' const { ',' const } typeexpr '.'
+            |   [ 'private' ] 'type' const { ',' const } typeexpr '.'
+            |   [ 'private' ] 'func' const { ',' const } typeexpr '.'
             |   'typeabbrev' name { tyvar } typeexpr '.'
             |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'      (* deprecated *)
             |   'mode' name '(' modes ')' det '.'
@@ -138,8 +138,8 @@ externblock ::= 'extern' ( 'c' | 'cpp' ) string { ',' string }
                 '{' { externitem } '}' [ '.' ]
             |   'extern' 'runtime' '{' { externitem } '}' [ '.' ]
 externitem  ::= 'kind' name '=' string [ 'free' string ] '.'
-            |   'func' const { ',' const } typeexpr [ '=' string ] '.'
-            |   'type' const { ',' const } [ '(' xmodes ')' ] [ det ] typeexpr [ '=' string ] '.'
+            |   [ 'private' ] 'func' const { ',' const } typeexpr [ '=' string ] '.'
+            |   [ 'private' ] 'type' const { ',' const } [ '(' xmodes ')' ] [ det ] typeexpr [ '=' string ] '.'
 xmodes      ::= ( mode | 'free' ) { ',' ( mode | 'free' ) }
 
 modes       ::= mode { ',' mode }

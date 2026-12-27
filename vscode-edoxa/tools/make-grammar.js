@@ -150,8 +150,8 @@ const grammar = {
           comment: 'kind tree A ::= leaf | node (tree A) A (tree A).   kind fact type.'
         },
         {
-          ...declaration(`^\\s*(type|func)\\s+(${NAMES})`,
-            ['keyword.other.declaration.edoxa', 'entity.name.function.edoxa'], inc('type-expression')),
+          ...declaration(`^\\s*(?:(private)\\s+)?(type|func)\\s+(${NAMES})`,
+            ['storage.modifier.private.edoxa', 'keyword.other.declaration.edoxa', 'entity.name.function.edoxa'], inc('type-expression')),
           comment: 'type p, q  person -> o.   func f  int -> int.'
         },
         {
@@ -170,8 +170,8 @@ const grammar = {
                   captures: caps(['keyword.other.declaration.edoxa', 'entity.name.type.edoxa'])
                 },
                 {
-                  match: `${BEFORE}(type|func)\\s+(${NAMES}|${SYM}+)`,
-                  captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa'])
+                  match: `${BEFORE}(?:(private)\\s+)?(type|func)\\s+(${NAMES}|${SYM}+)`,
+                  captures: caps(['storage.modifier.private.edoxa', 'keyword.other.declaration.edoxa', 'entity.name.function.edoxa'])
                 },
                 { name: 'storage.modifier.mode.edoxa', match: words('in out free det semidet multi nondet cc_multi cc_nondet erroneous failure'.split(' ')) },
                 { name: 'keyword.operator.definition.edoxa', match: '=' },

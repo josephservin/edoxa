@@ -207,6 +207,33 @@ the module itself, one that it accumulates, also through others, or `builtin`. T
 be declared in that very module, not in one that it accumulates. Declarations and heads of clauses have no
 module, and a macro cannot be named with its module.
 
+**Private names.** `private` before `type` or `func` keeps a predicate or function inside
+its module:
+
+```prolog
+module court.
+
+type liable  person -> o.
+liable X :- harmed X Y, not excused X Y.
+
+private type excused  person -> person -> o.
+private func weight  person -> int.
+```
+
+- Outside the module it is as if the name were not there: a module that accumulates `court` can
+  declare an `excused` of its own, and nobody can assume clauses for this one with
+  `=>`. If nothing else fits, the error is `excused is private in court (court.edoxa:6)`,
+  also for `court.excused`.
+- It is for all names of that declaration, and for that type only: `show_it` with one argument can be
+  public and `show_it` with two private.
+- In an `extern` block it hides a C function, so that only the predicate around it is
+  public.
+- Everything else is public. Kinds, constructors, macros and `accumulate` cannot be private yet.
+- It hides names, not data: a proof (`explain`) and the rules of a program (`theory_of`) still
+  show private predicates. A macro whose body uses a private name can be used only in its own
+  module.
+- `private` is a word only before a declaration; elsewhere it is a name like others.
+
 ## 4. Kinds and types
 
 ### Declarations

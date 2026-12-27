@@ -1,0 +1,37 @@
+-- Accumulated by private and private_wrong
+module near_c.
+accumulate lists.
+private type helper int -> o.
+helper(1).
+helper(2).
+type of_c int -> o.
+of_c(X) :- helper(X).
+private func twice, thrice int -> int.
+twice N = N + N.
+thrice N = N + twice N.
+func six_times int -> int.
+six_times N = twice(thrice N).
+
+-- one name with two types, of which one is private
+type show_it string -> o.
+show_it(S) :- show_it(S, 1).
+private type show_it string -> int -> o.
+show_it(_, 0).
+show_it(S, N) :- N > 0, print(S), show_it(S, N - 1).
+
+-- recursion, assumption and tabling of a private predicate
+type grown int -> list int -> o.
+grown(N, L) :- (near_c.helper(N) => findall(X\ helper(X), L)).
+private type link, linked int -> int -> o.
+link(1, 2). link(2, 3). link(3, 1).
+table linked.
+linked(X, Y) :- linked(X, Z), link(Z, Y).
+linked(X, Y) :- link(X, Y).
+type around int -> list int -> o.
+around(X, S) :- findall(Y\ linked(X, Y), L), sort(L, S).
+
+extern c "stdlib.h" {
+    private func c_abs int -> int = "llabs($1)".
+}
+func size int -> int.
+size N = c_abs N.

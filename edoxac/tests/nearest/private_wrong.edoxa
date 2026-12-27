@@ -1,0 +1,12 @@
+module private_wrong.
+accumulate near_c.
+type p int -> o.
+p(X) :- helper(X).
+p(X) :- near_c.helper(X).
+p(X) :- X is twice 3.
+p(X) :- map(near_c.link, [X], _).
+p(X) :- helper(5) => of_c(X).
+p(X) :- show_it("a", X).
+p(X) :- X is c_abs 3.
+p(X) :- helper(X, X).            -- not the private one: another number of arguments
+main :- p(1).

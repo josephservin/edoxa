@@ -1,0 +1,8 @@
+private_wrong.edoxa:4: error: helper is private in near_c (near_c.edoxa:4)
+private_wrong.edoxa:5: error: helper is private in near_c (near_c.edoxa:4)
+private_wrong.edoxa:6: error: twice is private in near_c (near_c.edoxa:9)
+private_wrong.edoxa:7: error: link is private in near_c (near_c.edoxa:25)
+private_wrong.edoxa:8: error: helper is private in near_c (near_c.edoxa:4)
+private_wrong.edoxa:9: error: show_it is private in near_c (near_c.edoxa:18)
+private_wrong.edoxa:10: error: c_abs is private in near_c (near_c.edoxa:34)
+private_wrong.edoxa:11: error: undefined predicate helper/2

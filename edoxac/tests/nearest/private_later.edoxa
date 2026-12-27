@@ -1,0 +1,7 @@
+-- What cannot be private yet
+module private_later.
+private kind k type.
+private accumulate lists.
+kind shade type.
+private type grey shade.
+main :- true.

@@ -666,6 +666,24 @@ public:
 
   void error(int Line, const std::string &Msg) { LogErrorAt(File, Line, Msg); }
 
+  // private type p ...   private func f ...   Only in this module. True: it was read
+  bool Private = false; // the declaration that is being read
+  bool privateWord() {
+    static const std::set<std::string> Later = {"kind", "typeabbrev", "macro", "accumulate", "import"};
+    const Token &N = R.peek(1);
+    if (!R.isName("private") || N.Kind != tok_name || (N.Text != "type" && N.Text != "func" && !Later.count(N.Text)) ||
+        R.peek(2).Kind == tok_end) { // (private(X) :- ... stays a clause)
+      return false;
+    }
+    if (Later.count(N.Text)) {
+      error(R.cur().Line, "private " + N.Text + ": only predicates and functions can be private so far");
+    } else {
+      Private = true;
+    }
+    R.advance();
+    return true;
+  }
+
   // A module declares its own names only
   bool unqualified(const std::string &N, bool Qualified, int Line) {
     if (Qualified) {
@@ -848,6 +866,7 @@ public:
     P->IsFunc = Ty->K == Type::Func;
     P->ArgTypes = Ty->Args;
     P->Exported = true;
+    P->Private = Private;
     P->File = File;
     P->Line = Line;
     P->Foreign = Foreign;
@@ -905,6 +924,9 @@ public:
       if (Ty->K == Type::Pred) {
         addPred(N, Ty, Line, "", {}, Det::Det, false);
       } else {
+        if (Private) {
+          error(Line, "private type " + N + ": only predicates and functions can be private so far, not constructors");
+        }
         M->Constants.push_back({N, Ty, File, Line});
       }
     }
@@ -1228,6 +1250,13 @@ public:
   }
 
   void externItem(int Block) {
+    Private = false;
+    privateWord();
+    externItem1(Block);
+    Private = false;
+  }
+
+  void externItem1(int Block) {
     int Line = R.cur().Line;
     std::string K = R.cur().Text, Code;
     if (R.cur().Kind != tok_name || (K != "kind" && K != "type" && K != "func")) {
@@ -2517,6 +2546,13 @@ public:
   // ---- items -----------------------------------------------------------------
 
   void item() {
+    Private = false;
+    privateWord();
+    item1();
+    Private = false;
+  }
+
+  void item1() {
     const Token &T = R.cur();
     int Line = T.Line;
     if (T.Kind == tok_name) {
