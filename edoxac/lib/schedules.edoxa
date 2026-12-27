@@ -399,7 +399,7 @@ faded(Gs, Fs, Ds0, Ds1, T, Paid0, Paid) :-
 -- ever undone and a team could do all its actions at the same time (after the one it is at)
 type could_get  problem P -> list fades -> int -> list (crew P) -> int -> int -> course_to P -> list (busy P) -> int -> int -> o.
 could_get(problem(_, _, _, Gs, _, _, _, _), Fs, Most, Cs, H, T, course_to(W, Ds, _, Ps, Paid, _), Bs, U, E) :-
-    findall(X\ sigma P\ sigma C\ (member(belief(P, C), W), X = soon(P, C, 0)), Ks0),
+    empty_map(K00), foldl(X\ L0\ L\ sigma P\ sigma C\ (X = belief(P, C), add_soon(P, C, 0, L0, L)), W, K00, Ks0),
     foldl(B\ L0\ L\ sigma N\ sigma A\ sigma Pre\ sigma Post\ sigma D\ (B = busy(N, action(A, Pre, Post), D), comes(Post, D, L0, L)), Bs, Ks0, Ks1),
     findall(X\ sigma N\ sigma Ts\ sigma A\ sigma D\ sigma L\ sigma F\
                 (member(crew(N, Ts), Cs), (if (once(member(busy(N, _, F0), Bs))) then F = F0 else F = 0),
@@ -416,40 +416,46 @@ could_get(problem(_, _, _, Gs, _, _, _, _), Fs, Most, Cs, H, T, course_to(W, Ds,
               (P = running(M, A, Left, Co), (if (M = obliged, too_late(Ks, Xs, A, Left)) then L is L0 + Co else L = L0)), Ps, Lost, Lost1),
     U is Most - Lost1.
 
--- soon(P, C, T): the fact P may have the certainty C from the time T on (counted from now);
+-- soon(P, C, T): the fact P may have the certainty C from the time T on (counted from now).
+-- They are kept in a map from P: most of the time of a search goes into looking for them;
 -- early(Act, D, F): an action that lasts D, of a team that is free from F on
 kind soon P ::= soon P real int.
 kind early P ::= early (action P) int int.
 -- comes(Post, T, Ks0, Ks): the effects Post may come at the time T
-type comes  list (effect P) -> int -> list (soon P) -> list (soon P) -> o.
+type comes  list (effect P) -> int -> map P (list (soon P)) -> map P (list (soon P)) -> o.
+-- add_soon(P, C, T, Ks0, Ks): P may have the certainty C from T on, if not from before
+type add_soon  P -> real -> int -> map P (list (soon P)) -> map P (list (soon P)) -> o.
+add_soon(P, C, T, L0, L) :-
+    (if (get_map(P, L0, Vs0)) then Vs = Vs0 else Vs = []),
+    (if (member(soon(P, C, T0), Vs), T0 =< T) then L = L0 else put_map(P, [soon(P, C, T) | Vs], L0, L)).
 comes(Post, T, Ks0, Ks) :-
-    foldl(X\ L0\ L\ sigma P\ sigma C\ sigma T0\
-              (X = effect(P, C), (if (member(soon(P, C, T0), L0), T0 =< T) then L = L0 else L = [soon(P, C, T) | L0])), Post, Ks0, Ks).
+    foldl(X\ L0\ L\ sigma P\ sigma C\ (X = effect(P, C), add_soon(P, C, T, L0, L)), Post, Ks0, Ks).
 -- settle(Xs, Left, Ks0, Ks): until nothing can come sooner
-type settle  list (early P) -> int -> list (soon P) -> list (soon P) -> o.
+type settle  list (early P) -> int -> map P (list (soon P)) -> map P (list (soon P)) -> o.
 settle(Xs, H, Ks0, Ks) :-
     foldl(X\ L0\ L\ sigma A\ sigma Pre\ sigma Post\ sigma D\ sigma F\ sigma B\ sigma E\
               (X = early(action(A, Pre, Post), D, F), start_of(L0, Pre, F, B), E is B + D,
                (if (B < 0 ; E > H) then L = L0 else comes(Post, E, L0, L))), Xs, Ks0, Ks1),
     (if (Ks1 = Ks0) then Ks = Ks0 else settle(Xs, H, Ks1, Ks)).
 -- start_of(Ks, Pre, F, B): the conditions may all hold from B on, not before F; -1 if never
-type start_of    list (soon P) -> list (cond P) -> int -> int -> o.
-type first_time  list (soon P) -> formula P -> int -> o.
+type start_of    map P (list (soon P)) -> list (cond P) -> int -> int -> o.
+type first_time  map P (list (soon P)) -> formula P -> int -> o.
 start_of(Ks, Pre, F, B) :- foldl(C\ B0\ B1\ sigma P\ sigma X\ sigma T\ (C = cond(P, X), first_time(Ks, lit(P, X), T), later(B0, T, B1)), Pre, F, B).
 type later  int -> int -> int -> o.
 later(A, B, C) :- (if (A < 0 ; B < 0) then C = -1 else C is max A B).
 -- first_time(Ks, F, T): the formula may hold from T on; -1 if never
 first_time(Ks, F, T) :-
     ( F = lit(P, X) ->
+        (if (get_map(P, Ks, Vs0)) then Vs = Vs0 else Vs = []),
         foldl(K\ T0\ T1\ sigma Q\ sigma C\ sigma T2\
-                  (K = soon(Q, C, T2), (if (Q = P, (T0 < 0 ; T2 < T0), known([belief(P, C)], cond(P, X))) then T1 = T2 else T1 = T0)), Ks,
+                  (K = soon(Q, C, T2), (if ((T0 < 0 ; T2 < T0), known([belief(P, C)], cond(P, X))) then T1 = T2 else T1 = T0)), Vs,
               (if (known([], cond(P, X))) then 0 else -1), T)
     ; F = all_of(Fs) -> foldl(G\ T0\ T1\ sigma T2\ (first_time(Ks, G, T2), later(T0, T2, T1)), Fs, 0, T)
     ; F = any_of(Fs) -> foldl(G\ T0\ T1\ sigma T2\ (first_time(Ks, G, T2), (if (T2 >= 0, (T0 < 0 ; T2 < T0)) then T1 = T2 else T1 = T0)), Fs, -1, T)
     ; F = neg(G) -> G1 = dual(G), first_time(Ks, G1, T)
     ; T = 0 ).
 -- too_late(Ks, Xs, A, Left): no team can start the action A before Left (-1: no end)
-type too_late  list (soon P) -> list (early P) -> string -> int -> o.
+type too_late  map P (list (soon P)) -> list (early P) -> string -> int -> o.
 too_late(Ks, Xs, A, Left) :-
     not(( member(early(action(A, Pre, _), _, F), Xs), start_of(Ks, Pre, F, B), B >= 0, (Left < 0 ; B < Left) )).
 

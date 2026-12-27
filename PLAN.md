@@ -223,8 +223,11 @@ To look at first:
 
 - which of these a program needs. Edoxa does not need a solver to be correct: its
   search can do all of this, but it learns nothing from a failed branch. Compared
-  with clingo on plans (2026-12-24): Edoxa is better with fine steps of time and one
-  team, clingo with more teams. So a solver stays an optional module for the search
+  with clingo on plans (2026-12-27, steps of 5 minutes, after `schedules` got a map
+  of the facts for its bound): Edoxa is faster in all 14 cases, with up to four teams;
+  with six teams it takes 13 s and clingo 39 s; with eight neither proves the best
+  plan in 60 s. Limits on resources, such as beds or vehicles, were not compared: a
+  solver may be better there. So a solver stays an optional module for the search
   alone; judging and explaining stay in Edoxa;
 - how to connect the two: the solver as a library called through `extern`, or as
   a separate program;
@@ -232,6 +235,12 @@ To look at first:
   bound variables;
 - an answer set is a whole solution, not a proof: how an agent would explain
   a conclusion it got from the solver.
+
+### Planning with many teams
+
+In `schedules`, each team more multiplies the time of the search by about five. An
+idea: a search with a limit of time, as a predicate of its own, that gives the best
+plan found so far and says how far from the best it may be. `choose_teams` stays exact.
 
 ### Ideas from the D language
 
