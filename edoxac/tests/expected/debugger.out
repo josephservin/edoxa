@@ -78,3 +78,19 @@ Edoxa error: integer division by zero
 X : int = 0
 Y : int = _1
 (lldb) kill
+(lldb) edoxa vars
+X : int = 1
+(lldb) edoxa next
+main/0 at back.edoxa:8
+-> 8        big X,
+(lldb) edoxa vars
+X : int = 2
+(lldb) edoxa next
+main/0 at back.edoxa:8
+-> 8        big X,
+(lldb) edoxa vars
+X : int = 3
+(lldb) edoxa next
+main/0 at back.edoxa:9
+-> 9        print X, nl.
+(lldb) kill

@@ -1,0 +1,9 @@
+-- For tests/debugger.sh: next stops again at a line that backtracking comes back to
+module back.
+accumulate lists.
+type big int -> o.
+big X :- X > 2.
+main :-
+    member X [1, 2, 3],
+    big X,
+    print X, nl.

@@ -381,7 +381,9 @@ def step(debugger, result, into, out, library):
         result.SetError("the program is not in a clause that was compiled with -g")
         return
     here, live = stack[0], {a.frame for a in stack}
-    start_line = here.line
+    # One line may be compiled to several functions: only a place of it that was
+    # passed before means that the clause has come back to the line
+    passed = {here.c.GetPC()}
     library = library or is_library(here.function)
     was = process_of(process.GetSelectedThread())
     if out:
@@ -432,9 +434,9 @@ def step(debugger, result, into, out, library):
                     live.discard(a.frame)  # that activation has ended; its memory is used again
                     stop = into
                 else:
-                    stop = (into or a.frame in live) and (a.frame != here.frame or a.line != start_line)
+                    stop = (into or a.frame in live) and (a.frame != here.frame or a.line != here.line or pc in passed)
                     if a.frame == here.frame:
-                        start_line = 0  # when it comes back to this line, that counts
+                        passed.add(pc)
                 if stop and not found:
                     found = thread
             if found:

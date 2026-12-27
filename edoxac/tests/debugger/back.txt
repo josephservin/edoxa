@@ -1,0 +1,10 @@
+b back.edoxa:8
+run
+breakpoint disable 3
+edoxa vars
+edoxa next
+edoxa vars
+edoxa next
+edoxa vars
+edoxa next
+kill
