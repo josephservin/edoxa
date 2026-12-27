@@ -114,6 +114,23 @@ proc.stdout.on('data', chunk => {
     const defs = [].concat(await request('textDocument/definition', at(line.indexOf('append') + 2)));
     assert.ok(defs.length && defs.every(d => d.uri.endsWith('/lists.edoxa')), 'expected append of lists');
 
+    // private names: known in their file only. near_f accumulates another module for all and one privately
+    const dir = path.join(__dirname, '..', '..', 'edoxac', 'tests', 'nearest');
+    const names = async (name, t) => {
+      const u = pathToFileURL(path.join(dir, name)).href;
+      notify('textDocument/didOpen', { textDocument: { uri: u, languageId: 'edoxa', version: 1, text: t } });
+      const all = await request('textDocument/completion', { textDocument: { uri: u }, position: { line: 0, character: 0 } });
+      return all.map(c => c.label);
+    };
+    const user = await names('q1.edoxa', 'module q1.\naccumulate schedules.\nprivate type mine int -> o.\n');
+    assert.ok(user.includes('mine'), 'expected the private name of the file itself');
+    assert.ok(user.includes('choose_teams') && user.includes('append'), 'expected names of modules that schedules accumulates');
+    assert.ok(!user.includes('rev_acc') && !user.includes('melt'), 'expected no private names of other modules');
+    const hidden = await names('q2.edoxa', 'module q2.\naccumulate near_f.\n');
+    assert.ok(hidden.includes('first_two') && !hidden.includes('append'), 'expected no names that another module accumulates privately');
+    const inner = await names('q3.edoxa', 'module q3.\nprivate accumulate lists.\n');
+    assert.ok(inner.includes('append'), 'expected the names that the file accumulates privately');
+
     await request('shutdown', null);
     notify('exit', null);
     console.log(`ok    edoxa-lsp smoke test (${syms.length} symbols, 0 diagnostics, hover/def/completion ok)`);

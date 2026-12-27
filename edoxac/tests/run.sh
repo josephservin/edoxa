@@ -127,9 +127,10 @@ done
 # forgotten cases of predicates, which are reported only if asked for
 $EDOXAC tests/errors/cases.edoxa --check --warn-cases 2>&1 | sed "s|^tests/errors/||" > "$OUT/warn_cases.out"
 check warn_cases "$OUT/warn_cases.out" tests/expected/warn_cases.out
-# names that are declared in several modules
-for n in nearest nearest_macro qualified private opaque hygiene hidden hidden_both; do
-  $EDOXAC tests/nearest/$n.edoxa -o "$OUT/$n" > "$OUT/$n.out" 2>&1 && limit "$OUT/$n" > "$OUT/$n.out" 2>&1
+# names that are declared in several modules, and private ones
+for n in nearest nearest_macro qualified private opaque hygiene hidden hidden_both unused; do
+  $EDOXAC tests/nearest/$n.edoxa -o "$OUT/$n" 2>&1 | sed "s|^tests/nearest/||" > "$OUT/$n.out"
+  limit "$OUT/$n" >> "$OUT/$n.out" 2>&1
   check $n "$OUT/$n.out" tests/expected/$n.out
 done
 for n in nearest_wrong hygiene_wrong hygiene_twice qualified_wrong qualified_types qualified_names private_wrong hidden_wrong library_wrong opaque_wrong opaque_types opaque_open opaque_twice opaque_cases; do

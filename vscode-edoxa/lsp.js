@@ -5,7 +5,7 @@
 // Provides:
 //   - Diagnostics (via `edoxac --check` on open/save)
 //   - Document symbols (module, kind, type, func, mode, foreign, macro, agent, template, system, model)
-//   - Go to definition (current file + accumulated modules / edoxac/lib)
+//   - Go to definition (current file + accumulated modules, without their private names)
 //   - Hover (declared signature + leading doc comment)
 //   - Completion (keywords + in-scope declared symbols)
 'use strict';
@@ -87,14 +87,14 @@ function findLibDir(file) {
 function indexFile(text, filePath) {
   const lines = text.split('\n');
   const symbols = [];
-  const imports = [];
+  const imports = [], hides = []; // hides: private accumulate, of the imports
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const accM = /^\s*(?:private\s+)?accumulate\s+([^.]+)\./.exec(line);
+    const accM = /^\s*(private\s+)?(?:accumulate|import)\s+([^.]+)\./.exec(line);
     if (accM) {
-      for (const part of accM[1].split(',')) {
+      for (const part of accM[2].split(',')) {
         const mod = part.trim();
-        if (mod) imports.push(mod);
+        if (mod) (accM[1] ? hides : imports).push(mod);
       }
     }
     const m = DECL_RE.exec(line);
@@ -121,7 +121,7 @@ function indexFile(text, filePath) {
       doc: comments.join('\n').trim(),
     });
   }
-  return { symbols, imports };
+  return { symbols, imports, hides };
 }
 
 function wordAt(text, pos) {
@@ -158,14 +158,17 @@ function collectSymbols(uri) {
   const dirs = [path.dirname(filePath), ...includeDirs];
   if (libDir) dirs.push(libDir);
   const seen = new Set([filePath]);
-  for (const mod of idx.imports) {
+  // accumulate is transitive, except what another module accumulates privately
+  const todo = [...idx.imports, ...idx.hides];
+  for (const mod of todo) {
     for (const d of dirs) {
       const p = path.join(d, mod + '.edoxa');
       if (!seen.has(p) && fs.existsSync(p)) {
         seen.add(p);
         try {
-          const mText = fs.readFileSync(p, 'utf8');
-          all.push(...indexFile(mText, p).symbols.filter(s => !s.hidden));
+          const other = indexFile(fs.readFileSync(p, 'utf8'), p);
+          all.push(...other.symbols.filter(s => !s.hidden));
+          todo.push(...other.imports);
         } catch {}
         break;
       }

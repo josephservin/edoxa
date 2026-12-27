@@ -371,6 +371,7 @@ int main(int argc, char **argv) {
       !flattenProgram(Prog)) {
     return 1;
   }
+  warnUnused(Prog);
   if (O.CompileChecks) {
     checksMain(Prog);
   }

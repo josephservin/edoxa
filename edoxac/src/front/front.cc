@@ -559,6 +559,9 @@ public:
     if (!readMacro(R, *Mc)) {
       return;
     }
+    for (const Token &T : Mc->Body) {
+      M->InMacros.insert(T.Text.substr(T.Kind == tok_name ? T.Text.find('.') + 1 : 0)); // also of court.weight
+    }
     if (declares(Mc->Name)) {
       error(Mc->Line, Mc->Name + " is a predicate, function or kind of this module: a macro needs another name");
       return;

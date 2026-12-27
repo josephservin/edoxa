@@ -1,0 +1,51 @@
+-- unused: warnings for private predicates and functions that nothing uses
+module unused.
+accumulate lists.
+
+kind color ::= red | green.
+
+private type called       int -> o.          -- by main
+called(1).
+private type given        int -> int -> o.   -- as an argument
+given(X, Y) :- Y = X + 1.
+private type in_lambda    int -> o.
+in_lambda(X) :- X > 1.
+private func weight       color -> int.      -- in a function
+weight red = 1.
+weight green = 2.
+func twice                color -> int.
+twice C = 2 * weight C.
+private type assumed      int -> o.
+private type by_macro     int -> o.          -- by a macro, which others may use
+by_macro(7).
+macro seven X = by_macro(X).
+private type by_check     color -> o.
+by_check(red).
+check "red is there" :- by_check(red).
+private func said         int -> string.     -- in a reason
+said N = "n".
+type because_of           int -> o.
+because_of(X) :- X = 1
+    because "it is %s" [said X].
+
+private type alone        int -> o.          -- never
+alone(X) :- weight(red) = X.
+private func half         int -> int.        -- never
+half X = X div 2.
+private type itself       int -> o.          -- only by itself
+itself(X) :- X > 0, itself(X - 1).
+private type ping, pong   int -> o.          -- only by each other
+ping(X) :- pong(X).
+pong(X) :- ping(X).
+private type helper       int -> o.          -- only by one that is never used
+helper(1).
+private type top          int -> o.
+top(X) :- helper(X).
+
+type main o.
+main :-
+    called(X), print X, nl,
+    map given [1, 2] L, print L, nl,
+    filter (x\ in_lambda x) L M, print M, nl,
+    print (twice green), nl,
+    (assumed(5) => (assumed(Y), print Y, nl)).

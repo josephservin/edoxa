@@ -250,14 +250,12 @@ Open: a limit for `choose_or_break`; a way to stop in the middle of one long ste
 ### What other languages have and Edoxa lacks
 
 *Status: listed 2026-12-27, each checked with a small program or in the reference;
-1–3 are done.* In the order in which they seem worth it:
+1–4 are done.* In the order in which they seem worth it:
 
 1. **Warnings for forgotten cases** (Rust, Haskell, OCaml): *done*, below.
 2. **Tabling** (XSB, SWI-Prolog, Datalog): *done*, below.
 3. **Constraints over numbers** (CLP(FD) in Prolog, MiniZinc): *done* for `int`, below.
-4. **Private names in modules.** `accumulate` makes everything visible, transitively:
-   two modules with a `secret` of the same type give an "ambiguous call". *Designed*,
-   see "Private names in modules".
+4. **Private names in modules**: *done*, see "Private names in modules".
 5. **Records with named fields.** The arguments of a constructor have only places, so
    a new one changes every pattern. JSON objects would use the names too.
 6. **Type classes or traits**: "any type that has an order". Now the predicate is
@@ -322,9 +320,38 @@ constraints with the simplex method); "either ... or" and "if ... then" as const
 other orders for `label`; constraints in norms, and `schedules` with limits on shared
 resources by way of `cumulative`; memory of old domains in a loop that never backtracks.
 
+### Classic programs as tests
+
+*Status: noted 2026-12-27, not started.* Eight small programs that every language is tried
+with. Each shows something else, and together they show how it feels to write ordinary programs in Edoxa.
+
+| Program | What it tests | At hand |
+|---|---|---|
+| Factorial, Fibonacci | basic recursion; big integers or overflow | `edoxac/examples/fibonacci.edoxa`, `benchmarks/fib` |
+| Ackermann | deep recursion, the cost of a call | nothing |
+| Even and odd | mutual recursion: names used before their declaration, tail calls | `even` and `odd` in `edoxac/tests/memory.edoxa` |
+| Sieve of Eratosthenes | loops and arrays (`arrays`) | nothing |
+| Word count | strings, maps (`maps`) and I/O | nothing |
+| Binary trees | allocation and the collector | `benchmarks/tree` (terms, not a test of memory) |
+| N-Queens | backtracking and data structures | `benchmarks/queens` |
+| Expression evaluator | kinds, pattern matching, the overall feel | nothing |
+
+For each one:
+
+- a program in `edoxac/tests/classic/` as one would write it by the reference, with its expected
+  output, run by `edoxac/tests/run.sh` in a small size;
+- a larger size, by hand, for time, memory and depth: does a deep recursion that is not a tail call
+  end with an answer or a clear error, and does a tail call run in constant space;
+- what was awkward to write, or missing in the library, noted here: that is as much the purpose as the
+  test itself.
+
+Known before the start: `int` wraps around in silence, so the factorial of 21 is wrong without
+an error. The test should state what Edoxa is meant to do; that is a decision (an error at run time,
+big integers, or both).
+
 ### Private names in modules
 
-*Status: designed 2026-12-27; steps 1 to 7 are done, step 8 in part.*
+*Status: designed 2026-12-27; done, all 8 steps.*
 
 **What happened before** (each tried with a small program):
 
@@ -438,7 +465,10 @@ say "a value that stacks keeps private".
    Twelve modules are not described in the reference: `artifacts`, `bdi_cycle`, `check__runner` (for the
    compiler only), `crypto`, `fipa`, `http_server`, `mas_helpers`, `moise`, `regex`, `sqlite`, `toml`, `zlib`.
 8. The editor: completion and "go to definition" leave out what is private; the grammar; the
-   warning for unused private predicates; reference §3, manual chapter 4.
+   warning for unused private predicates; reference §3, manual chapter 4. *Done 2026-12-27*: `warnUnused`
+   in `checks.cc`, always on, also for functions; what only an unused one calls is reported too. The language
+   server now follows `accumulate` transitively, and stops at `private accumulate`. Not a part: a
+   warning for unused private kinds, constructors and macros.
 
 Tests: each program above, before and after; for each rule one that is an error; and all
 programs at hand must give the same output after steps 1 to 6.

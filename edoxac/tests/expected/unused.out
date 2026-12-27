@@ -1,0 +1,12 @@
+unused.edoxa:31: warning: the private predicate alone is never used
+unused.edoxa:33: warning: the private function half is never used
+unused.edoxa:35: warning: the private predicate itself is never used
+unused.edoxa:37: warning: the private predicate ping is never used
+unused.edoxa:37: warning: the private predicate pong is never used
+unused.edoxa:40: warning: the private predicate helper is never used
+unused.edoxa:42: warning: the private predicate top is never used
+1
+[2, 3]
+[2, 3]
+4
+5

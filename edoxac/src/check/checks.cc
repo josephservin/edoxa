@@ -136,6 +136,50 @@ std::vector<PredDecl *> mentioned(const GoalP &G) {
   return U.Out;
 }
 
+// A private predicate is used if something that is not private leads to it: a predicate, a
+// check or the body of a macro, which other modules may use
+void warnUnused(const Program &Prog) {
+  for (auto &M : Prog.Modules) {
+    if (M->IsLibrary) {
+      continue;
+    }
+    std::set<const PredDecl *> Used;
+    std::vector<const PredDecl *> Todo;
+    auto Use = [&](const PredDecl *P) {
+      if (P->Module == M->Name && Used.insert(P).second) {
+        Todo.push_back(P);
+      }
+    };
+    for (auto &P : M->Preds) {
+      if (!P->IsLambda && (!P->Private || M->InMacros.count(P->Name))) {
+        Use(P.get());
+      }
+    }
+    while (!Todo.empty()) {
+      const PredDecl *P = Todo.back();
+      Todo.pop_back();
+      Uses U(P);
+      for (auto &C : P->Clauses) { // because "..." [weight X]
+        for (auto &T : C->Reason) {
+          U.term(T);
+        }
+        for (auto &G : C->ReasonGoals) {
+          U.goal(G);
+        }
+      }
+      for (PredDecl *Q : U.Out) {
+        Use(Q);
+      }
+    }
+    for (auto &P : M->Preds) {
+      if (P->Private && !Used.count(P.get())) {
+        LogWarningAt(P->File, P->Line,
+                     std::string("the private ") + (P->IsFunc ? "function " : "predicate ") + P->Name + " is never used");
+      }
+    }
+  }
+}
+
 namespace {
 
 std::string readFile(const std::string &Path) {

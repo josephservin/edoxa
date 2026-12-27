@@ -234,6 +234,10 @@ private func weight  person -> int.
   `from_json`, `samples` or a term from the network can build a value that the module would
   not have built.
 - A public macro may use private names of its module in its body, also private macros (§14.11).
+- A private predicate or function that nothing uses gives a warning: "the private predicate excused is
+  never used". Used means that something public of the module leads to it, or a check, or that a macro of
+  the module names it. A helper that only itself or other unused ones call is reported too. Modules
+  of the library are not reported.
 - `private` is a word only before a declaration; elsewhere it is a name like others.
 
 `private accumulate lists.` is for what a module needs only inside: a module that accumulates this one
@@ -2447,7 +2451,7 @@ main :- minimize clinic End Plan, print End, print Plan, nl.      -- 6[0, 0, 3, 
 | blocks | an unknown template; a world not in its state; a nominal not in every state |
 
 A **warning** does not stop the compiler: a function without an equation for some
-case (§13.2), `foreign`.
+case (§13.2), a private predicate or function that is never used (§3), `foreign`.
 
 At run time:
 

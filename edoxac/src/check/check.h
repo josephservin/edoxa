@@ -69,6 +69,9 @@ std::vector<PredDecl *> mentioned(const PredDecl *P); // in its clauses (checks.
 std::vector<PredDecl *> mentioned(const GoalP &G);
 bool computes(const std::string &Foreign);           // this function of the runtime does nothing else
 bool inferProgram(Program &P);     // procedures, groundness, determinism (no declarations needed)
+// Warnings for private predicates and functions that are never used (checks.cc), after
+// flattenProgram: later passes change what a clause mentions
+void warnUnused(const Program &P);
 // Warnings for forgotten cases of functions, and of predicates if asked (cases.cc),
 // after inferProgram; and
 // the first few patterns of the arguments In that no clause of P matches, or ""

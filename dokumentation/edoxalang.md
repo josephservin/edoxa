@@ -504,7 +504,7 @@ How it works:
   `private func`, `private kind` or `private macro`. It is for the module itself, and other files can use
   the same names for something else. A kind can also be public and its constructors private: then
   others can use its values, but only the module can make them. The library hides its own helpers
-  in this way.
+  in this way. The compiler warns of a private predicate or function that nothing uses.
 - **Several at once:** `accumulate agents, lists.`
 
 Modules a program gets without writing `accumulate`:
