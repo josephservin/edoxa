@@ -23,7 +23,7 @@ extern runtime {
 type list_to_map  list (pair K V) -> map K V -> o.
 list_to_map L M :- empty_map M0, put_all L M0 M.
 
-type put_all  list (pair K V) -> map K V -> map K V -> o.
+private type put_all  list (pair K V) -> map K V -> map K V -> o.
 put_all nil M M.
 put_all (pr K V :: L) M0 M :- put_map K V M0 M1, put_all L M1 M.
 

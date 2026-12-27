@@ -139,7 +139,7 @@ set_belief([belief(Q, Y) | Bs], P, X, R) :-
     if (Q = P) then R = [belief(P, X) | Bs]
     else (set_belief(Bs, P, X, R1), R = [belief(Q, Y) | R1]).
 
-type apply_effect  effect P -> list (belief P) -> list (belief P) -> o.
+private type apply_effect  effect P -> list (belief P) -> list (belief P) -> o.
 apply_effect(effect(P, X), W0, W) :- set_belief(W0, P, X, W).
 
 -- after(W, A, Wa): the beliefs Wa after the action A (W^a)
@@ -213,7 +213,7 @@ drop(D, K, K1) :-
 -- agent's actions (at most 6) whose preconditions are known to hold when
 -- they are done, after which the goal F is known to hold
 type plan  agent P -> formula P -> list string -> o.
-type plan_n  agent P -> list (belief P) -> formula P -> int -> list string -> o.
+private type plan_n  agent P -> list (belief P) -> formula P -> int -> list string -> o.
 plan(K, F, Plan) :-
     world(K, W),
     once((member(N, [0, 1, 2, 3, 4, 5, 6]), plan_n(K, W, F, N, Plan)))
@@ -228,7 +228,7 @@ plan_n(K, W, F, N, [A | Plan]) :-
     plan_n(K, W1, F, N - 1, Plan).
 
 -- value_rank(Order, V): how many values V is preferred to (transitively)
-func value_rank  list (list string) -> string -> int.
+private func value_rank  list (list string) -> string -> int.
 value_rank(Order, V) = N :-
     solutions(X\ below(Order, V, X, 8), Xs), length(Xs, N).
 type below  list (list string) -> string -> string -> int -> o.
@@ -300,7 +300,7 @@ pursue_n(N, K, K1, Es) :-
 -- no handler accepts leaves the agent unchanged.
 
 type serve_agent  (M -> agent P -> agent P -> o) -> agent P -> channel M -> o.
-type agent_loop   (M -> agent P -> agent P -> o) -> agent P -> channel M -> o.
+private type agent_loop   (M -> agent P -> agent P -> o) -> agent P -> channel M -> o.
 serve_agent(H, K, Inbox) :- spawn(agent_loop(H, K, Inbox)).
 agent_loop(H, K, Inbox) :-
     Inbox ? Msg,

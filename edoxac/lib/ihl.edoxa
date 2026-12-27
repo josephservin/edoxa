@@ -74,13 +74,13 @@ type worlds_at  ihl_model -> string -> list string -> o.
 worlds_at(M, S, Ws) :- kst(M, S, K), K = kstate(_, Ws, _, _, _).
 worlds_at(M, S, Ws) :- kst(M, S, K), K = mkstate(_, Ws, _, _, _, _).
 
-type ontic_sim  ihl_model -> string -> list (pair string string) -> o.
+private type ontic_sim  ihl_model -> string -> list (pair string string) -> o.
 ontic_sim(M, S, Sim) :- kst(M, S, K), K = kstate(_, _, Sim, _, _).
 ontic_sim(M, S, Sim) :- kst(M, S, K), K = mkstate(_, _, Sim, _, _, _).
 
 -- s ≤ t
 type ile      ihl_model -> string -> string -> o.
-type le_path  ihl_model -> string -> string -> list string -> o.
+private type le_path  ihl_model -> string -> string -> list string -> o.
 ile(M, S, T) :- once((S = T ; le_path(M, S, T, [S]))).
 le_path(ihl(O, _, _), S, T, _) :- memb(pr(S, T), O).
 le_path(M, S, T, Seen) :-
@@ -113,7 +113,7 @@ acc_act(M, S, Ag, Act, D, E) :-
     kst(M, S, mkstate(_, _, _, Es, _, _)), member(iedge(D, Ag, Act, E), Es).
 
 -- Epistemic indistinguishability d ≈_{s, Ag} e (closed with ∼_s to an equivalence)
-type ep_links  ihl_model -> string -> string -> list (pair string string) -> o.
+private type ep_links  ihl_model -> string -> string -> list (pair string string) -> o.
 ep_links(M, S, Ag, Pairs) :-
     kst(M, S, K), K = kstate(_, _, Sim, _, _), Pairs = Sim, _ = Ag.
 ep_links(M, S, Ag, Pairs) :-
@@ -126,7 +126,7 @@ ep_same(M, S, Ag, D, E) :-
     ep_links(M, S, Ag, Pairs),
     once((D = E ; same_path(Pairs, D, E, [D]))).
 
-type ep_agents_at  ihl_model -> string -> list string -> o.
+private type ep_agents_at  ihl_model -> string -> list string -> o.
 ep_agents_at(M, S, Ags) :-
     ( kst(M, S, mkstate(_, _, _, _, Eqs, _)) ->
         solutions(Ag\ sigma D\ sigma E\ member(ieq(Ag, D, E), Eqs), Ags)
@@ -136,7 +136,7 @@ type val  ihl_model -> string -> string -> string -> o.
 val(M, S, P, D) :- kst(M, S, K), K = kstate(_, _, _, _, V), memb(pr(P, D), V).
 val(M, S, P, D) :- kst(M, S, K), K = mkstate(_, _, _, _, _, V), memb(pr(P, D), V).
 
-type assign  ihl_model -> string -> string -> o.
+private type assign  ihl_model -> string -> string -> o.
 assign(ihl(_, _, G), A, D) :- memb(pr(A, D), G).
 
 -- ---------------------------------------------------------------------------
@@ -175,7 +175,7 @@ isat(M, S, D, iep_dia(Ag, A)) :-
     once((worlds_at(M, S, Ws), member(E, Ws), ep_same(M, S, Ag, D, E), isat(M, S, E, A))).
 
 -- At the state S, the worlds where P holds are one ∼-class (and not none)
-type one_class  ihl_model -> string -> string -> o.
+private type one_class  ihl_model -> string -> string -> o.
 one_class(M, S, P) :-
     worlds_at(M, S, Ws), filter(D\ val(M, S, P, D), Ws, [D | Ds]),
     all(E\ same(M, S, D, E), Ds).
@@ -212,7 +212,7 @@ persistent(M, A) :-
 -- Sender knew. If Sender knows Prop in no world there is no such model:
 -- comm_ihl_model fails, and comm_problems says why.
 
-type agree_on_props  list (pair string string) -> list string -> string -> string -> o.
+private type agree_on_props  list (pair string string) -> list string -> string -> string -> o.
 agree_on_props(_, [], _, _).
 agree_on_props(Val, [P | Ps], D, E) :-
     ( (memb(pr(P, D), Val), memb(pr(P, E), Val))
@@ -228,7 +228,7 @@ build_ieqs(Worlds, Val, ObsMap, Eqs) :-
          Eq = ieq(Ag, D, E)),
         Eqs).
 
-type add_obs_prop  string -> string -> list (pair string (list string)) -> list (pair string (list string)) -> o.
+private type add_obs_prop  string -> string -> list (pair string (list string)) -> list (pair string (list string)) -> o.
 add_obs_prop(Ag, Prop, [], [pr(Ag, [Prop])]).
 add_obs_prop(Ag, Prop, [pr(A, Ps) | Rest], Out) :-
     (if (A = Ag) then
@@ -241,11 +241,11 @@ add_obs_prop(Ag, Prop, [pr(A, Ps) | Rest], Out) :-
          Out = [pr(A, Ps) | Rest1])).
 
 -- what Ag observes
-type comm_observed  list (pair string (list string)) -> string -> list string -> o.
+private type comm_observed  list (pair string (list string)) -> string -> list string -> o.
 comm_observed(Obs, Ag, Ps) :- (memb(pr(Ag, Ps0), Obs) -> Ps = Ps0 ; Ps = []).
 
 -- comm_known(Worlds, Val, Obs, Ag, P, Ds): the worlds Ds where Ag knows P
-type comm_known
+private type comm_known
     list string -> list (pair string string) -> list (pair string (list string)) ->
     string -> string -> list string -> o.
 comm_known(Worlds, Val, Obs, Ag, P, Ds) :-
@@ -255,9 +255,9 @@ comm_known(Worlds, Val, Obs, Ag, P, Ds) :-
 
 -- Everyone who speaks or hears has an entry in Obs: an agent without one
 -- observes nothing (it would otherwise tell all worlds apart)
-type comm_participants
+private type comm_participants
     list comm_step -> list (pair string (list string)) -> list (pair string (list string)) -> o.
-type comm_participant
+private type comm_participant
     string -> list (pair string (list string)) -> list (pair string (list string)) -> o.
 comm_participants([], Obs, Obs).
 comm_participants([comm_step(_, A, B, _) | Steps], Obs, Obs2) :-
@@ -269,7 +269,7 @@ comm_participant(Ag, Obs, Obs1) :-
 -- comm_hear(Step, Ds, Val, Obs, Val1, Obs1): Receiver hears Step, which Sender
 -- can say in the worlds Ds. The message is a new proposition, true in Ds, that
 -- Receiver observes; it is used to compute ≈ and is not in the model
-type comm_hear
+private type comm_hear
     comm_step -> list string -> list (pair string string) -> list (pair string (list string)) ->
     list (pair string string) -> list (pair string (list string)) -> o.
 comm_hear(comm_step(Next, Sender, Receiver, Prop), Ds, Val, Obs, Val1, Obs1) :-
@@ -280,7 +280,7 @@ comm_hear(comm_step(Next, Sender, Receiver, Prop), Ds, Val, Obs, Val1, Obs1) :-
 
 -- build_comm_states(S, Worlds, Edges, Val, OVal, Obs, Steps, Order, States):
 -- OVal is Val with the messages heard so far
-type build_comm_states
+private type build_comm_states
     string -> list string -> list iedge -> list (pair string string) -> list (pair string string) ->
     list (pair string (list string)) -> list comm_step ->
     list (pair string string) -> list kstate -> o.
@@ -314,7 +314,7 @@ comm_ihl_model(InitS, Worlds, Edges, Val, InitObs, Steps, Noms,
 type comm_problems
     string -> list string -> list (pair string string) -> list (pair string (list string)) ->
     list comm_step -> list string -> o.
-type comm_problems_from
+private type comm_problems_from
     string -> list string -> list (pair string string) -> list (pair string (list string)) ->
     list comm_step -> list string -> o.
 comm_problems(D, Worlds, Val, InitObs, Steps, Ps) :-

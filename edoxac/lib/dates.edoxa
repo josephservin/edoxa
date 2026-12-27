@@ -11,8 +11,8 @@ extern runtime {
     type stopwatch (out) det  int -> o = "edoxa_time_clock".
     -- local_offset T M: at the time T, local time is M minutes ahead of UTC
     type local_offset (in, out) det     int -> int -> o               = "edoxa_time_offset".
-    type days_of (in, in, in, out)      int -> int -> int -> int -> o = "edoxa_days_from_date".
-    type of_days (in, out, out, out) det  int -> int -> int -> int -> o = "edoxa_date_from_days".
+    private type days_of (in, in, in, out)      int -> int -> int -> int -> o = "edoxa_days_from_date".
+    private type of_days (in, out, out, out) det  int -> int -> int -> int -> o = "edoxa_date_from_days".
 }
 
 -- date_to_days D N: N days since 1970-01-01; fails if there is no such date

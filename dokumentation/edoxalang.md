@@ -503,7 +503,8 @@ How it works:
 - **What does not become visible:** what is declared with `private type`,
   `private func`, `private kind` or `private macro`. It is for the module itself, and other files can use
   the same names for something else. A kind can also be public and its constructors private: then
-  others can use its values, but only the module can make them.
+  others can use its values, but only the module can make them. The library hides its own helpers
+  in this way.
 - **Several at once:** `accumulate agents, lists.`
 
 Modules a program gets without writing `accumulate`:

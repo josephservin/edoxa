@@ -18,7 +18,7 @@ kind heard ::= heard string string string.      -- heard(Sender, Receiver, Prop)
 kind note ::= note heard | notes (channel (list heard)).
 
 type recorder       channel note -> o.
-type recorder_loop  channel note -> list heard -> o.   -- the newest first
+private type recorder_loop  channel note -> list heard -> o.   -- the newest first
 recorder(Rec) :- spawn(recorder_loop(Rec, [])).
 recorder_loop(Rec, Hs) :-
     Rec ? N,
@@ -39,7 +39,7 @@ serve_recorded(Rec, Reads, H, K, Inbox) :-
     agent_name(K, Me),
     serve_agent(Msg\ K0\ K1\ (note_claim(Rec, Reads, Me, Msg), H(Msg, K0, K1)), K, Inbox).
 
-type note_claim  channel note -> (M -> string -> string -> o) -> string -> M -> o.
+private type note_claim  channel note -> (M -> string -> string -> o) -> string -> M -> o.
 note_claim(Rec, Reads, Me, Msg) :-
     if (Reads(Msg, Sender, Prop)) then Rec ! note(heard(Sender, Me, Prop)) else true.
 
@@ -51,7 +51,7 @@ claim(P, C, Prop) :-
 
 -- comm_steps(Hs, Steps): the state after the n-th message is "message n"
 type comm_steps       list heard -> list comm_step -> o.
-type comm_steps_from  int -> list heard -> list comm_step -> o.
+private type comm_steps_from  int -> list heard -> list comm_step -> o.
 comm_steps(Hs, Steps) :- comm_steps_from(1, Hs, Steps).
 comm_steps_from(_, [], []).
 comm_steps_from(N, [heard(A, B, P) | Hs], [comm_step("message " ^ int_to_string(N), A, B, P) | Steps]) :-

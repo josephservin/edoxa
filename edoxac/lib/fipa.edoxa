@@ -37,7 +37,7 @@ ont_total M [X | Xs] :-
 type ont_injective  ont_map A B -> o.
 ont_injective (ont_map _ _ Pairs) :- no_dup_targets Pairs [].
 
-type no_dup_targets  list (pair A B) -> list B -> o.
+private type no_dup_targets  list (pair A B) -> list B -> o.
 no_dup_targets [] _.
 no_dup_targets [pr _ T | Rest] Seen :-
     not(memb T Seen),

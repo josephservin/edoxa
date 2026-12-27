@@ -24,22 +24,22 @@ kind ws_cmd ::= ws_register string (channel art_cmd)
 -- ---------------------------------------------------------------------------
 -- Property & subscriber helpers
 
-type prop_get  string -> list obs_prop -> string -> o.
+private type prop_get  string -> list obs_prop -> string -> o.
 prop_get K [obs_prop K V | _] V.
 prop_get K [_ | Rest] V :- prop_get K Rest V.
 
-type prop_set  string -> string -> list obs_prop -> list obs_prop -> o.
+private type prop_set  string -> string -> list obs_prop -> list obs_prop -> o.
 prop_set K V [] [obs_prop K V].
 prop_set K V [obs_prop K _ | Rest] [obs_prop K V | Rest].
 prop_set K V [P | Rest] [P | Out] :- P = obs_prop K2 _, not(K = K2), prop_set K V Rest Out.
 
-type broadcast_sig  art_signal -> list (channel art_signal) -> o.
+private type broadcast_sig  art_signal -> list (channel art_signal) -> o.
 broadcast_sig _ [].
 broadcast_sig Sig [Sub | Rest] :-
     Sub ! Sig,
     broadcast_sig Sig Rest.
 
-type remove_sub  channel art_signal -> list (channel art_signal) -> list (channel art_signal) -> o.
+private type remove_sub  channel art_signal -> list (channel art_signal) -> list (channel art_signal) -> o.
 remove_sub _ [] [].
 remove_sub S [S | Rest] Out :- remove_sub S Rest Out.
 remove_sub S [X | Rest] [X | Out] :- not(S = X), remove_sub S Rest Out.
@@ -47,7 +47,7 @@ remove_sub S [X | Rest] [X | Out] :- not(S = X), remove_sub S Rest Out.
 -- ---------------------------------------------------------------------------
 -- Artifact server process
 
-type artifact_loop  string -> channel art_cmd -> list obs_prop -> list (channel art_signal) -> o.
+private type artifact_loop  string -> channel art_cmd -> list obs_prop -> list (channel art_signal) -> o.
 artifact_loop Name Ch Props Subs :-
     Ch ? Cmd,
     ( Cmd = art_focus Sub,
@@ -103,11 +103,11 @@ stop_artifact Art :- Art ! art_stop.
 -- ---------------------------------------------------------------------------
 -- Workspace registry process
 
-type ws_lookup_entry  string -> list (pair string (channel art_cmd)) -> channel art_cmd -> o.
+private type ws_lookup_entry  string -> list (pair string (channel art_cmd)) -> channel art_cmd -> o.
 ws_lookup_entry Name [pr Name Ch | _] Ch.
 ws_lookup_entry Name [_ | Rest] Ch :- ws_lookup_entry Name Rest Ch.
 
-type ws_loop  channel ws_cmd -> list (pair string (channel art_cmd)) -> o.
+private type ws_loop  channel ws_cmd -> list (pair string (channel art_cmd)) -> o.
 ws_loop Ws Entries :-
     Ws ? Cmd,
     ( Cmd = ws_register Name Ch,

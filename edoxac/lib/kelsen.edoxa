@@ -85,7 +85,7 @@ chain_from(O, N, Acc, C) :-
 -- grounds(O, N, Ms): the valid norm N and every valid norm its validity derives
 -- from. (A norm may derive from several; one that is not valid lends no validity)
 type grounds       lorder P -> string -> list string -> o.
-type grounds_from  lorder P -> list string -> list string -> list string -> o.   -- to visit, seen
+private type grounds_from  lorder P -> list string -> list string -> list string -> o.   -- to visit, seen
 grounds(O, N, Ms) :- valid(O, N), grounds_from(O, [N], [], Rs), rev(Rs, Ms).
 grounds_from(_, [], Seen, Seen).
 grounds_from(O, [N | Ns], Seen, Ms) :-
@@ -132,7 +132,7 @@ strictly_precedes(O, A, B) :- precedes(O, A, B), not(precedes(O, B, A))
 -- satisfiable(Fs): the formulas Fs can all be true together
 type satisfiable  list (formula P) -> o.
 type sat          list (formula P) -> list (pair P real) -> o.   -- extending the values given
-type assign_atom  P -> real -> list (pair P real) -> list (pair P real) -> o.
+private type assign_atom  P -> real -> list (pair P real) -> list (pair P real) -> o.
 satisfiable(Fs) :- once(sat(Fs, [])).
 sat([], _).
 sat([lit(P, T) | Fs], M) :- V = (if (T > 0.0) then 1.0 else 0.0), assign_atom(P, V, M, M1), sat(Fs, M1).
@@ -146,20 +146,20 @@ sat([neg(neg(G)) | Fs], M) :- sat([G | Fs], M).
 sat([neg(check(_)) | Fs], M) :- sat(Fs, M).
 assign_atom(P, V, M, M1) :-
     if (value_of_atom(P, M, V0)) then (V0 = V, M1 = M) else M1 = [pr(P, V) | M].
-type value_of_atom  P -> list (pair P real) -> real -> o.
+private type value_of_atom  P -> list (pair P real) -> real -> o.
 value_of_atom(P, [pr(Q, V0) | M], V) :- if (identical(P, Q)) then V = V0 else value_of_atom(P, M, V).
 
 extern runtime {
     -- identical(A, B): the same term (nothing is bound); closed_term(A): no variables
-    type std_le (in, in)  A -> A -> o = "edoxa_std_le".
+    private type std_le (in, in)  A -> A -> o = "edoxa_std_le".
 }
-type identical    A -> A -> o.
-type closed_term  A -> o.
+private type identical    A -> A -> o.
+private type closed_term  A -> o.
 identical(A, B) :- std_le(A, B), std_le(B, A).
 closed_term(A) :- findall(X\ X = A, [B]), identical(A, B).
 
-type literals_of  formula P -> list P -> o.
-type literals_in  list (formula P) -> list P -> o.
+private type literals_of  formula P -> list P -> o.
+private type literals_in  list (formula P) -> list P -> o.
 literals_of(lit(P, _), [P]).
 literals_of(neg(F), Ps) :- literals_of(F, Ps).
 literals_of(all_of(Fs), Ps) :- literals_in(Fs, Ps).
@@ -170,8 +170,8 @@ literals_in([F | Fs], Ps) :- literals_of(F, P1), literals_in(Fs, P2), append(P1,
 
 -- instances_of(Gs, Ps, Hs): the formulas Gs, those with variables replaced by
 -- their instances for the propositions Ps
-type instances_of  list (formula P) -> list P -> list (formula P) -> o.
-type instantiate   list P -> list P -> o.
+private type instances_of  list (formula P) -> list P -> list (formula P) -> o.
+private type instantiate   list P -> list P -> o.
 instances_of(Gs, Ps, Hs) :-
     if (closed_term(Gs)) then Hs = Gs
     else findall(H\ sigma Qs\ (member(H, Gs), literals_of(H, Qs), instantiate(Qs, Ps)), Hs).
@@ -192,8 +192,8 @@ equivalent(F, G) :- entails([F], [G]), entails([G], [F]).
 
 -- unifiable_states(F, G): F and G can be made the same formula. (Checks are left
 -- out: to compare two different ones is an error.)
-type unifiable_states  formula P -> formula P -> o.
-type without_check     formula P -> o.
+private type unifiable_states  formula P -> formula P -> o.
+private type without_check     formula P -> o.
 unifiable_states(F, G) :- without_check(F), without_check(G), not(not(F = G)).
 without_check(lit(_, _)).
 without_check(neg(F)) :- without_check(F).
@@ -207,12 +207,12 @@ without_check(any_of(Fs)) :- all(without_check, Fs).
 -- state_form is for norms about states, act_form for norms about actions. In a
 -- formula of actions, "hunt" is true when the agent does hunt, in the time the
 -- norm is about; to_do("hunt") is the same as to_act(lit("hunt", 1.0))
-type state_form  norm P -> deontic -> formula P -> o.
-type act_form    norm P -> deontic -> formula string -> o.
+private type state_form  norm P -> deontic -> formula P -> o.
+private type act_form    norm P -> deontic -> formula string -> o.
 state_form(norm(_, _, _, M, to_be(F), _, _), M1, F1) :- as_ban(M, F, M1, F1).
 act_form(norm(_, _, _, M, to_do(A), _, _), M1, F1) :- as_ban(M, lit(A, 1.0), M1, F1).
 act_form(norm(_, _, _, M, to_act(F), _, _), M1, F1) :- as_ban(M, F, M1, F1).
-type as_ban  deontic -> formula Q -> deontic -> formula Q -> o.
+private type as_ban  deontic -> formula Q -> deontic -> formula Q -> o.
 as_ban(obliged, F, forbidden, dual(F)).
 as_ban(forbidden, F, forbidden, F).
 as_ban(permitted, F, permitted, F).
@@ -231,7 +231,7 @@ applicable(O, Ag, W, X) :-
 --   whatever is the case, one of two things forbidden by them is (as when one
 --   obliges p and the other not p)
 type opposed        norm P -> norm P -> o.
-type opposed_forms  deontic -> formula Q -> deontic -> formula Q -> o.
+private type opposed_forms  deontic -> formula Q -> deontic -> formula Q -> o.
 opposed(X, Y) :-
     once(( state_form(X, M1, F1), state_form(Y, M2, F2), opposed_forms(M1, F1, M2, F2)
          ; act_form(X, N1, G1), act_form(Y, N2, G2), opposed_forms(N1, G1, N2, G2) )).
@@ -243,7 +243,7 @@ opposed_forms(forbidden, F, forbidden, G) :-
 
 -- excepts(E, G): to permit E is an exception to the prohibition of G (E is a
 -- way for G to be the case). covers(E, G): the exception leaves nothing of G
-type excepts, covers  formula P -> formula P -> o.
+private type excepts, covers  formula P -> formula P -> o.
 excepts(E, G) :- unifiable_states(E, G).
 excepts(E, G) :-
     literals_of(G, Ps), instances_of([E], Ps, Es),
@@ -254,7 +254,7 @@ covers(E, G) :- unifiable_states(E, G), (not(closed_term(E)) ; closed_term(G)).
 -- defeats(X, Y): the norm X, opposed to Y and above it, leaves nothing of Y. (A
 -- permission may leave a part of a prohibition: see exceptions)
 type defeats       norm P -> norm P -> o.
-type leaves_a_part  deontic -> formula Q -> deontic -> formula Q -> o.
+private type leaves_a_part  deontic -> formula Q -> deontic -> formula Q -> o.
 defeats(X, Y) :-
     opposed(X, Y),
     not((state_form(X, M1, F1), state_form(Y, M2, F2), leaves_a_part(M1, F1, M2, F2))),
@@ -287,9 +287,9 @@ antinomy(O, Ag, W, I, J) :-
 kind ban Q ::= ban string (formula Q) (list (formula Q)).
 
 -- ban_on: the bans on states; act_ban_on: on actions
-type ban_on      lorder P -> string -> list (belief P) -> ban P -> o.
-type act_ban_on  lorder P -> string -> list (belief P) -> ban string -> o.
-type ban_by      (norm P -> deontic -> formula Q -> o) ->
+private type ban_on      lorder P -> string -> list (belief P) -> ban P -> o.
+private type act_ban_on  lorder P -> string -> list (belief P) -> ban string -> o.
+private type ban_by      (norm P -> deontic -> formula Q -> o) ->
                  lorder P -> string -> list (belief P) -> ban Q -> o.
 ban_on(O, Ag, W, B) :- ban_by(state_form, O, Ag, W, B)
     because "a prohibition of a state".
@@ -303,17 +303,17 @@ ban_by(Form, O, Ag, W, ban(I, G, Es)) :-
     because "the norm %s forbids %s to %s%s" [I, G, Ag, except_for(Es)].
 
 -- for the reasons
-func except_for  list (formula Q) -> string.
+private func except_for  list (formula Q) -> string.
 except_for(Es) = (if (Es = []) then "" else ", except " ^ term_to_string(Es)).
-func ids_in  list (ban Q) -> list string.
+private func ids_in  list (ban Q) -> list string.
 ids_in(Cs) = Ids :- ids_of_bans(Cs, Ids).
 -- covering(F, Bs): norms among the bans Bs that forbid F and can be complied with together
-func covering  formula Q -> list (ban Q) -> list string.
+private func covering  formula Q -> list (ban Q) -> list string.
 covering(F, Bs) = Ids :-
     real_bans(Bs, Bs1), once((least_cover([F], Bs1, Cs), not(covered_by([], Cs)))), ids_of_bans(Cs, Ids).
 
 -- the state, or the formula of actions, that a ban forbids
-func banned_state  ban Q -> formula Q.
+private func banned_state  ban Q -> formula Q.
 banned_state(ban(_, G, Es)) = (if (Es = []) then G else all_of([G | Ns])) :- map(E\ N\ N = neg(E), Es, Ns).
 
 -- infringed(W, B): the forbidden state is known to hold, and no exception is
@@ -328,16 +328,16 @@ forbidden_state(O, Ag, W, F) :- ban_on(O, Ag, W, B), F = banned_state(B)
     because "%s is forbidden to %s" [F, Ag].
 
 -- The norms as bans that bear on something: a ban on the impossible is none
-type real_bans  list (ban Q) -> list (ban Q) -> o.
+private type real_bans  list (ban Q) -> list (ban Q) -> o.
 real_bans(Bs, Cs) :- filter(B\ satisfiable([banned_state(B)]), Bs, Cs).
 
 -- covered_by(Fs, Bs): whenever Fs are the case, so is something that Bs forbid;
 -- covered_by([], Bs): the bans Bs cannot all be complied with
-type covered_by  list (formula Q) -> list (ban Q) -> o.
+private type covered_by  list (formula Q) -> list (ban Q) -> o.
 covered_by(Fs, Bs) :- map(B\ G\ G = banned_state(B), Bs, Gs), entails(Fs, Gs).
 
 -- least_cover(Fs, Bs, Cs): Cs are bans of Bs that cover Fs, and none can be left out
-type least_cover  list (formula Q) -> list (ban Q) -> list (ban Q) -> o.
+private type least_cover  list (formula Q) -> list (ban Q) -> list (ban Q) -> o.
 least_cover(Fs, Bs, Cs) :-
     covered_by(Fs, Bs), sublist(Bs, Cs), covered_by(Fs, Cs),
     not(sigma C\ sigma Ds\ (select(C, Cs, Ds), covered_by(Fs, Ds))).
@@ -345,7 +345,7 @@ least_cover(Fs, Bs, Cs) :-
 -- banned(F, Bs): F is forbidden by the bans Bs: some of them, which can all
 -- be complied with, cover F. So a conflict among norms forbids nothing that does
 -- not concern it. (Without a conflict: the bans together cover F)
-type banned  formula Q -> list (ban Q) -> o.
+private type banned  formula Q -> list (ban Q) -> o.
 banned(F, Bs0) :-
     real_bans(Bs0, Bs), not(Bs = []), covered_by([F], Bs),
     (if (covered_by([], Bs)) then
@@ -377,7 +377,7 @@ is_forbidden(O, Ag, W, T) :-
                not(T0 = upon(_, _)),
                ( M = forbidden, T = T0 ; M = obliged, T0 = to_be(F), T = to_be(dual(F)) )))
     because "%s is forbidden to %s" [T, Ag].
-type forbidden_target  target P -> lorder P -> string -> list (belief P) -> o.
+private type forbidden_target  target P -> lorder P -> string -> list (belief P) -> o.
 forbidden_target(to_be(F), O, Ag, W) :- findall(B\ ban_on(O, Ag, W, B), Bs), banned(F, Bs)
     because "the norms %s forbid it" [covering(F, Bs)].
 forbidden_target(to_act(F), O, Ag, W) :- findall(B\ act_ban_on(O, Ag, W, B), Bs), banned(F, Bs)
@@ -405,7 +405,7 @@ coherent(O, Ag, W) :-
 -- with, but any of them can be when one is left out. An antinomy is a conflict
 -- of two norms; there are conflicts of three that contain none
 type conflicting  lorder P -> string -> list (belief P) -> list string -> o.
-type ids_of_bans  list (ban Q) -> list string -> o.
+private type ids_of_bans  list (ban Q) -> list string -> o.
 conflicting(O, Ag, W, Ids) :-
     findall(B\ ban_on(O, Ag, W, B), Bs), least_cover([], Bs, Cs), ids_of_bans(Cs, Ids)
     because "%s cannot comply with all of the norms %s" [Ag, Ids].
@@ -495,7 +495,7 @@ type done_in  list event -> list string -> o.
 done_in([], []).
 done_in([E | Es], Done) :- done_in(Es, Done1), (if (E = acted(A)) then Done = [A | Done1] else Done = Done1).
 
-type done_formulas  list string -> list (formula string) -> o.
+private type done_formulas  list string -> list (formula string) -> o.
 done_formulas(Done, Fs) :- map(D\ F\ F = lit(D, 1.0), Done, Fs).
 
 -- stands_against_after(O, N, C, A): after the conduct C, the norm N stands against
@@ -561,9 +561,9 @@ kind instance ::= instance string deontic string int deadline standing.
 -- instances(O, Ag, W, Done, Is): the instances of the norms with a deadline that
 -- apply to Ag in the beliefs W, after the actions Done, in order of time
 type instances  lorder P -> string -> list (belief P) -> list string -> list instance -> o.
-type triggered  string -> list string -> int -> o.
+private type triggered  string -> list string -> int -> o.
 type status_of  deontic -> string -> list string -> int -> deadline -> standing -> o.
-type done_from  string -> list string -> int -> int -> int -> o.
+private type done_from  string -> list string -> int -> int -> int -> o.
 instances(O, Ag, W, Done, Is) :-
     norms_of(O, Ns),
     if (not(some(X\ sigma T\ (X = norm(_, _, _, _, T, _, _), T = timed(_, _, _)), Ns))) then Is = []
@@ -592,7 +592,7 @@ done_from(A, [B | Bs], T, From, Until) :-
 -- timed_broken: the norms with an instance that is violated for good;
 -- timed_breaches: those that would be broken if the period ended now (a pending
 -- obligation as well)
-type timed_broken, timed_breaches  lorder P -> string -> list (belief P) -> list string -> list string -> o.
+private type timed_broken, timed_breaches  lorder P -> string -> list (belief P) -> list string -> list string -> o.
 timed_broken(O, Ag, W, Done, Ids) :-
     instances(O, Ag, W, Done, Is), solutions(I\ member(instance(I, _, _, _, _, violated), Is), Ids).
 timed_breaches(O, Ag, W, Done, Ids) :-
@@ -641,7 +641,7 @@ delicts(O, C, Ids) :-
 -- sanctions(O, Cs, O1, Ds): O1 is the order O with the sanctions that the
 -- conducts Cs call for in force, and Ds says who incurred them, by which delict
 type sanctions  lorder P -> list (conduct P) -> lorder P -> list due -> o.
-type due_now    lorder P -> list (conduct P) -> list due -> o.
+private type due_now    lorder P -> list (conduct P) -> list due -> o.
 sanctions(O, Cs, O1, Ds) :-
     due_now(O, Cs, Ds0),
     if (Ds0 = []) then (O1 = O, Ds = [])
@@ -701,7 +701,7 @@ times_broken(O, Ag, W, Done, N, T) :-
 -- reached(K, Plan, Ds): the active desires of K whose goal holds before or after
 -- one of the actions of Plan
 type reached       agent P -> list string -> list string -> o.
-type worlds_along  agent P -> list (belief P) -> list string -> list (list (belief P)) -> o.
+private type worlds_along  agent P -> list (belief P) -> list string -> list (list (belief P)) -> o.
 reached(K, Plan, Ds) :-
     world(K, W), worlds_along(K, W, Plan, Ws), desires(K, All),
     findall(D\ sigma F\ sigma V\ (member(desire(D, F, active, V), All), some(X\ true_in(X, F), Ws)), Ds).
@@ -729,7 +729,7 @@ weigh_after(O, conduct(K, Done), Plan, outcome(Plan, Rs, Bs, U)) :-
 
 -- course(K, W, N, Plan): Plan is a course of at most N actions of K, from the
 -- beliefs W, whose preconditions hold when they are done
-type course  agent P -> list (belief P) -> int -> list string -> o.
+private type course  agent P -> list (belief P) -> int -> list string -> o.
 course(_, _, _, []).
 course(K, W, N, [A | Plan]) :-
     N > 0, actions(K, As), member(action(A, Pre, Post), As), sat_s(W, Pre),
@@ -753,7 +753,7 @@ plans_after(O, C, N, Os) :-
 -- C: what the agent should do next, in the middle of its period
 type best_plans        lorder P -> agent P -> int -> list outcome -> o.
 type best_plans_after  lorder P -> conduct P -> int -> list outcome -> o.
-type best_of           list outcome -> list outcome -> o.
+private type best_of           list outcome -> list outcome -> o.
 best_plans(O, K, N, Best) :- best_plans_after(O, conduct(K, []), N, Best).
 best_plans_after(O, C, N, Best) :- plans_after(O, C, N, Os), best_of(Os, Best).
 best_of(Os, Best) :-
@@ -830,7 +830,7 @@ reached_by([goal(D, F, _) | Gs], W, Ds0, Ds) :-
 
 -- step(Pb, K, A, S, S1): the action named A of the agent K; do_step: an action as a value
 type step     problem P -> agent P -> string -> course_to P -> course_to P -> o.
-type do_step  problem P -> action P -> course_to P -> course_to P -> o.
+private type do_step  problem P -> action P -> course_to P -> course_to P -> o.
 step(Pb, K, A, S, S1) :- (if (has_action(K, A, Act)) then X = Act else X = action(A, [], [])), do_step(Pb, X, S, S1).
 do_step(problem(_, _, _, Gs, _, Watched, Rs, _), Act, course_to(W, Ds, Ws, Ps, Paid, Rev),
         course_to(W1, Ds1, Ws1, Ps2, Paid1, [A | Rev])) :-
@@ -841,7 +841,7 @@ do_step(problem(_, _, _, Gs, _, Watched, Rs, _), Act, course_to(W, Ds, Ws, Ps, P
 
 -- pass(A, Ps, Paid, Ps1, Paid1): the pending instances after one more action, A, and
 -- what has been paid for those that are now broken
-type pass  string -> list running -> int -> list running -> int -> o.
+private type pass  string -> list running -> int -> list running -> int -> o.
 pass(_, [], Paid, [], Paid).
 pass(A, [running(M, B, L, Co) | Ps], Paid0, Ps1, Paid) :-
     pass(A, Ps, Paid0, Ps0, Paid1),
@@ -866,7 +866,7 @@ utility_of(problem(O, Ag, _, Gs, Bs, _, _, OnStates), course_to(W, Ds, Ws, Ps, P
     U is Gain - L3.
 
 -- better(Pb, S, B0, B): B is the course to S if it reaches a desire and is better than B0
-type better  problem P -> course_to P -> best -> best -> o.
+private type better  problem P -> course_to P -> best -> best -> o.
 better(Pb, S, B0, B) :-
     S = course_to(_, Ds, _, _, _, Rev),
     ( Ds = [] -> B = B0
@@ -874,7 +874,7 @@ better(Pb, S, B0, B) :-
 
 -- new_state(S, Seen, Seen1, IsNew): yes, unless the state of S has been seen, reached by a
 -- course that had paid no more
-type new_state  course_to P -> map (state P) int -> map (state P) int -> yes_no -> o.
+private type new_state  course_to P -> map (state P) int -> map (state P) int -> yes_no -> o.
 new_state(S, Seen, Seen1, IsNew) :-
     S = course_to(W, Ds, Ws, Ps, Paid, _), sort(W, SW), sort(Ps, SPs), Key = state(SW, Ds, Ws, SPs),
     ( get_map(Key, Seen, Paid0), Paid0 =< Paid -> Seen1 = Seen, IsNew = no
@@ -883,9 +883,9 @@ new_state(S, Seen, Seen1, IsNew) :-
 -- search(Pb, Most, N, Ss, Seen, B0, B): at most N more actions from each of the courses Ss,
 -- all of one length. Most: what all the desires are worth
 type search     problem P -> int -> int -> list (course_to P) -> map (state P) int -> best -> best -> o.
-type go_on      problem P -> int -> list (course_to P) -> map (state P) int -> list (course_to P) -> best ->
+private type go_on      problem P -> int -> list (course_to P) -> map (state P) int -> list (course_to P) -> best ->
                 map (state P) int -> list (course_to P) -> best -> o.
-type try_each   problem P -> course_to P -> list (action P) -> map (state P) int -> list (course_to P) -> best ->
+private type try_each   problem P -> course_to P -> list (action P) -> map (state P) int -> list (course_to P) -> best ->
                 map (state P) int -> list (course_to P) -> best -> o.
 search(Pb, Most, N, Ss, Seen, B0, B) :-
     ( N =< 0 -> B = B0
@@ -896,7 +896,7 @@ search(Pb, Most, N, Ss, Seen, B0, B) :-
 -- loops over all the states, so they must use no stack. They are written with
 -- if-then-else, and with `once`, to have one solution in every mode: the compiler
 -- does not always know that their arguments are bound
-type turned  list A -> list A -> list A -> o.
+private type turned  list A -> list A -> list A -> o.
 turned(L, R0, R) :- ( L = [X | Xs] -> turned(Xs, [X | R0], R) ; R = R0 ).
 go_on(Pb, Most, Ss0, Seen0, New0, B0, Seen, New, B) :-
     ( Ss0 = [S | Ss] ->
@@ -941,7 +941,7 @@ allows(O, N, K, A) :-
     because "the norm %s does not stand against %s doing %s" [N, Ag, A].
 
 -- against(X, A, W, Act): the norm X forbids the action A, or a state it brings about
-type against  norm P -> string -> list (belief P) -> action P -> o.
+private type against  norm P -> string -> list (belief P) -> action P -> o.
 against(X, A, _, _) :- act_form(X, forbidden, G), entails([lit(A, 1.0)], [G]).
 against(X, _, W, Act) :- state_form(X, forbidden, F), brings_about(W, Act, F).
 
@@ -989,7 +989,7 @@ norm_relation(O, N, Ks, Ts) :-
 kind kframe ::= cumulative | separate | resolved.
 
 -- frame_states(O, F, Ids, Order): the states of the model and their order, pr(Lower, Higher)
-type frame_states  lorder P -> kframe -> list string -> list (pair string string) -> o.
+private type frame_states  lorder P -> kframe -> list string -> list (pair string string) -> o.
 frame_states(O, F, Ids, Order) :-
     O = lorder(Ns, _, Ls, Bs),
     map(X\ I\ sigma S\ sigma Ad\ sigma Mo\ sigma T\ sigma C\ X = norm(I, S, Ad, Mo, T, C, _), Ns, Ids0),
@@ -1007,11 +1007,11 @@ lawful_transition(M, D, E) :-
     all(T\ once((acc(M, T, D, E1), E1 = E)), Ss).
 
 -- The name of an agent's world: "agent:now", or "agent:action" after the action
-func world_name  agent P -> string -> string.
+private func world_name  agent P -> string -> string.
 world_name(K, A) = N ^ ":" ^ A :- agent_name(K, N).
 
 -- The agent K has the opportunity to do A; W1 are its beliefs afterwards
-type kstep  agent P -> string -> list (belief P) -> o.
+private type kstep  agent P -> string -> list (belief P) -> o.
 kstep(K, A, W1) :-
     actions(K, As), member(action(A, Pre, Post), As), world(K, W), sat_s(W, Pre),
     after(W, action(A, Pre, Post), W1).
@@ -1058,10 +1058,10 @@ kelsen_model(O, Ks, F, ihl(Order, States, Noms)) :-
 --      R^n_{a,g} = U_{Ag,Act} <_{n,Ag,Act} and indexed modalities `idia_ag`,
 --      `ibox_ag`, `idia_act`, `ibox_act`.
 
-kind jnode P ::= jnode string (list (belief P)).
-kind jstep P ::= jstep string (list (belief P)) string string (action P) string.
+private kind jnode P ::= jnode string (list (belief P)).
+private kind jstep P ::= jstep string (list (belief P)) string string (action P) string.
 
-type allows_in  lorder P -> string -> string -> list (belief P) -> string -> action P -> o.
+private type allows_in  lorder P -> string -> string -> list (belief P) -> string -> action P -> o.
 allows_in(O, N, Ag, W, A, Act) :-
     not(sigma X\
             (norms_of(O, Ns), member(X, Ns), X = norm(N, _, _, _, _, _, _),
@@ -1075,14 +1075,14 @@ allowed_in(O, separate, N, Ag, W, A, Act) :-
 allowed_in(O, resolved, N, Ag, W, A, Act) :-
     grounds(O, N, Ms), not(sigma M\ (stands_against(O, M, Ag, W, A, Act), memb(M, Ms))).
 
-func joint_next_name  string -> string -> string -> string.
+private func joint_next_name  string -> string -> string -> string.
 joint_next_name(WName, Ag, Act) =
     (if (WName = "now") then
         Ag ^ ":" ^ Act
     else
         WName ^ ">" ^ Ag ^ ":" ^ Act).
 
-type expand_jnode  list (agent P) -> jnode P -> list (pair (jnode P) (jstep P)) -> o.
+private type expand_jnode  list (agent P) -> jnode P -> list (pair (jnode P) (jstep P)) -> o.
 expand_jnode(Ks, jnode(WName, W), Pairs) :-
     findall(Pr\ sigma K\ sigma Ag\ sigma As\ sigma A\ sigma Pre\ sigma Post\ sigma Act\ sigma W1\ sigma Next\
         (member(K, Ks), agent_name(K, Ag), actions(K, As),
@@ -1092,7 +1092,7 @@ expand_jnode(Ks, jnode(WName, W), Pairs) :-
          Pr = pr(jnode(Next, W1), jstep(WName, W, Ag, A, Act, Next))),
         Pairs).
 
-type expand_jfrontier  list (agent P) -> list (jnode P) -> list (jnode P) -> list (jstep P) -> o.
+private type expand_jfrontier  list (agent P) -> list (jnode P) -> list (jnode P) -> list (jstep P) -> o.
 expand_jfrontier(_, [], [], []).
 expand_jfrontier(Ks, [Nd | Nds], NextNodes, Steps) :-
     expand_jnode(Ks, Nd, Pairs),
@@ -1102,7 +1102,7 @@ expand_jfrontier(Ks, [Nd | Nds], NextNodes, Steps) :-
     append(NdChildren, RestNodes, NextNodes),
     append(NdSteps, RestSteps, Steps).
 
-type unroll_joint
+private type unroll_joint
     list (agent P) -> int -> list (jnode P) ->
     list (jnode P) -> list (jstep P) ->
     list (jnode P) -> list (jstep P) -> o.

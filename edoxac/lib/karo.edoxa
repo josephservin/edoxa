@@ -86,14 +86,14 @@ karo_step(K, uncommit(Plan), K1) :-
 
 -- α*: zero or more steps, never revisiting a mental state (the state space
 -- of an agent is finite, so this terminates)
-type star_from  agent P -> act P -> list (agent P) -> agent P -> o.
+private type star_from  agent P -> act P -> list (agent P) -> agent P -> o.
 star_from(K, _, _, K).
 star_from(K, X, Seen, K2) :-
     karo_step(K, X, K1), not(memb(K1, Seen)),
     star_from(K1, X, [K1 | Seen], K2).
 
 -- Doing the first action of a committed plan leaves the rest on the agenda
-type advance  string -> agent P -> agent P -> o.
+private type advance  string -> agent P -> agent P -> o.
 advance(A, K, K1) :-
     intentions(K, Is),
     map(X\ Y\ sigma D\ sigma Rest\

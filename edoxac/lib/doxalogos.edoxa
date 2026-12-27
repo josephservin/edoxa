@@ -71,7 +71,7 @@ from_ihl_state(M, S, Plaus, dmodel(Ws, Val, [], Plaus)) :-
 -- Epistemic cells and plausibility order
 
 -- Agents mentioned in either EpEqs or Plaus
-type dox_agents  dmodel -> list string -> o.
+private type dox_agents  dmodel -> list string -> o.
 dox_agents(dmodel(_, _, Eqs, Ps), Ags) :-
     solutions(Ag\ ( sigma U\ sigma V\ member(ieq(Ag, U, V), Eqs)
                   ; sigma U\ sigma V\ member(plaus(Ag, U, V), Ps) ),
@@ -91,7 +91,7 @@ ep_cell(M, Ag, D, Cell) :-
 
 -- W1 <=_Ag W2 (reflexive-transitive closure of Plaus for Ag)
 type more_plaus  dmodel -> string -> string -> string -> o.
-type plaus_path  list plaus -> string -> string -> string -> list string -> o.
+private type plaus_path  list plaus -> string -> string -> string -> list string -> o.
 more_plaus(dmodel(_, _, _, Ps), Ag, W1, W2) :-
     once((W1 = W2 ; plaus_path(Ps, Ag, W1, W2, [W1]))).
 plaus_path(Ps, Ag, W1, W2, _) :- memb(plaus(Ag, W1, W2), Ps).
@@ -153,7 +153,7 @@ dvalid(M, F) :- M = dmodel(Ws, _, _, _), forall(member(D, Ws), dsat(M, D, F)).
 type dox_problems  dmodel -> list string -> o.
 dox_problems(M, Ps) :- solutions(P\ dox_problem(M, P), Ps).
 
-type dox_problem  dmodel -> string -> o.
+private type dox_problem  dmodel -> string -> o.
 dox_problem(dmodel(Ws, _, _, Ps), P) :-
     member(plaus(Ag, U, V), Ps),
     ( (not(memb(U, Ws)), Bad = U) ; (not(memb(V, Ws)), Bad = V) ),
@@ -234,7 +234,7 @@ dox_speech_status(M, D, Sender, Prop, Status) :-
     ; Status = ungrounded ).
 
 -- Apply an upgrade according to upgrade_mode
-type apply_upgrade  upgrade_mode -> dmodel -> string -> df -> dmodel -> o.
+private type apply_upgrade  upgrade_mode -> dmodel -> string -> df -> dmodel -> o.
 apply_upgrade(radical, M, Ag, Phi, M1) :- radical_upgrade(M, Ag, Phi, M1).
 apply_upgrade(conservative, M, Ag, Phi, M1) :- conservative_upgrade(M, Ag, Phi, M1).
 
@@ -256,7 +256,7 @@ dox_comm_run(M, D, Mode, [comm_step(Lbl, A, B, P) | Steps], MOut,
 -- Honest mistakes (`mistaken`) are permitted by FIPA inform and not flagged.
 type dox_comm_problems
     dmodel -> string -> upgrade_mode -> list comm_step -> list string -> o.
-type speech_note_problems  list speech_note -> list string -> o.
+private type speech_note_problems  list speech_note -> list string -> o.
 dox_comm_problems(M, D, Mode, Steps, Ps) :-
     dox_comm_run(M, D, Mode, Steps, _, Notes),
     speech_note_problems(Notes, Ps).
@@ -277,7 +277,7 @@ speech_note_problems([speech_note(Lbl, A, B, P, St) | Ns], Ps) :-
 -- Each belief(P, C) adds +C if W satisfies P (by term_to_string(P)) and -C
 -- otherwise. Higher score = better match with the agent's beliefs = more
 -- plausible.
-type world_score  list (belief P) -> list (pair string string) -> string -> real -> o.
+private type world_score  list (belief P) -> list (pair string string) -> string -> real -> o.
 world_score([], _, _, 0.0).
 world_score([belief(P, C) | Bs], Val, W, Score) :-
     world_score(Bs, Val, W, Rest),

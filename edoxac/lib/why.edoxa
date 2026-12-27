@@ -32,7 +32,7 @@ kind why_msg Q ::= why string Q (channel answer)
 kind hearer ::= hearer string (list call).
 
 type serve_why  (Q -> answer -> o) -> channel (why_msg Q) -> o.
-type why_loop   (Q -> answer -> o) -> channel (why_msg Q) -> list hearer -> o.
+private type why_loop   (Q -> answer -> o) -> channel (why_msg Q) -> list hearer -> o.
 serve_why Answers Inbox :- spawn (why_loop Answers Inbox []).
 why_loop Answers Inbox Hs :-
     Inbox ? M,
@@ -42,12 +42,12 @@ why_loop Answers Inbox Hs :-
     ; M = already_knows From Cs, hearer_knows From Hs Ds, join_calls Cs Ds Es, set_hearer From Es Hs Hs1 ),
     why_loop Answers Inbox Hs1.
 
-type answer_to  (Q -> answer -> o) -> Q -> answer -> o.
+private type answer_to  (Q -> answer -> o) -> Q -> answer -> o.
 answer_to Answers Q A :- if Answers Q B then A = B else A = no_answer.
 
 -- tell A From Hs B Hs1: B is the answer A for From, by what it knows in Hs
 type tell     answer -> string -> list hearer -> answer -> list hearer -> o.
-type in_full  answer -> answer -> o.
+private type in_full  answer -> answer -> o.
 tell (since P0) From Hs (since Q) Hs1 :-
     P = settled P0, hearer_knows From Hs Cs, cut_proof Cs P Q,
     proof_goals P Ds, join_calls Ds Cs Es, set_hearer From Es Hs Hs1.
@@ -57,14 +57,14 @@ in_full (since P) (since (settled P)).
 in_full (since_not R) (since_not (settled_refusal R)).
 in_full no_answer no_answer.
 
-type hearer_knows  string -> list hearer -> list call -> o.
+private type hearer_knows  string -> list hearer -> list call -> o.
 hearer_knows _ [] [].
 hearer_knows N [hearer M Cs | Hs] Ds :- if N = M then Ds = Cs else hearer_knows N Hs Ds.
-type set_hearer  string -> list call -> list hearer -> list hearer -> o.
+private type set_hearer  string -> list call -> list hearer -> list hearer -> o.
 set_hearer N Cs [] [hearer N Cs].
 set_hearer N Cs [hearer M Ds | Hs] Gs :-
     if N = M then Gs = [hearer N Cs | Hs] else (set_hearer N Cs Hs Hs1, Gs = [hearer M Ds | Hs1]).
-type join_calls  list call -> list call -> list call -> o.
+private type join_calls  list call -> list call -> list call -> o.
 join_calls [] Ds Ds.
 join_calls [C | Cs] Ds Es :- if is_known C Ds then join_calls Cs Ds Es else join_calls Cs [C | Ds] Es.
 
@@ -73,14 +73,14 @@ join_calls [C | Cs] Ds Es :- if is_known C Ds then join_calls Cs Ds Es else join
 
 -- is_known C Cs: C matches one of Cs, whose variables stand for anything. Nothing
 -- is bound
-type is_known  call -> list call -> o.
+private type is_known  call -> list call -> o.
 is_known C [D | Ds] :- if not (C = D) then is_known C Ds else true.
 
 -- cut_proof Cs P Q: Q is P with known for each step below the first whose goal is among
 -- Cs. The goal of P itself stays: who asks why it holds knows that it does.
 -- What an assumption proves, and what was not found, stay too
 type cut_proof   list call -> proof -> proof -> o.
-type cut_proofs  list call -> list proof -> list proof -> o.
+private type cut_proofs  list call -> list proof -> list proof -> o.
 cut_proof Cs (step C Pl Ps) (step C Pl Qs) :- cut_proofs Cs Ps Qs.
 cut_proof Cs (assumed C Pl Ps) (assumed C Pl Qs) :- cut_proofs Cs Ps Qs.
 cut_proof Cs (reason Ts P) (reason Ts Q) :- cut_proof Cs P Q.
@@ -102,8 +102,8 @@ states (reason Ts P) C Ts :- states P C _.
 -- proof_goals P Cs: the goals that P proves, without those that rest on an assumption
 -- of =>, which hold only under it
 type proof_goals  proof -> list call -> o.
-type goals_of     proof -> list call -> list call -> int -> o.   -- the last: 1 if it assumes
-type goals_in     list proof -> list call -> list call -> int -> o.
+private type goals_of     proof -> list call -> list call -> int -> o.   -- the last: 1 if it assumes
+private type goals_in     list proof -> list call -> list call -> int -> o.
 proof_goals P Cs :- goals_of P Cs [] _.
 goals_of (step C _ Ps) Cs Rest N :- goals_in Ps Ds Rest N, (if N = 0 then Cs = [C | Ds] else Cs = Ds).
 goals_of (assumed _ _ Ps) Cs Rest 1 :- goals_in Ps Cs Rest _.
@@ -122,14 +122,14 @@ goals_in [P | Ps] Cs Rest N :- goals_of P Cs Ds N1, goals_in Ps Ds Rest N2, N = 
 -- program; an account also over the network (send_term, module net) or to a file
 kind account ::= account string string (list account).
 type proof_account   proof -> account -> o.
-type proof_accounts  list proof -> list account -> o.
+private type proof_accounts  list proof -> list account -> o.
 proof_account P (account (goal_text P) (proof_note P) As) :- below P Ps, proof_accounts Ps As.
 proof_accounts [] [].
 proof_accounts [P | Ps] [A | As] :- proof_account P A, proof_accounts Ps As.
 
 type below  proof -> list proof -> o.
 below P Ps :- if parts P Qs then Ps = Qs else Ps = [].
-func goal_text  proof -> string.
+private func goal_text  proof -> string.
 goal_text (step C _ _) = term_to_string C.
 goal_text (fact C _) = term_to_string C.
 goal_text (assumed C _ _) = term_to_string C.
@@ -137,7 +137,7 @@ goal_text (given C) = term_to_string C.
 goal_text (absent C) = "not (" ^ term_to_string C ^ ")".
 goal_text (reason Ts _) = reason_text Ts.
 goal_text (known C Ts) = (if Ts = [] then term_to_string C else reason_text Ts).
-func proof_note  proof -> string.
+private func proof_note  proof -> string.
 proof_note (step _ Pl _) = Pl.
 proof_note (fact _ Pl) = Pl ^ "  (fact)".
 proof_note (assumed _ Pl _) = Pl ^ "  (assumed)".
@@ -147,7 +147,7 @@ proof_note (reason _ P) = proof_note P.
 proof_note (known _ _) = "(known)".
 
 type print_account    account -> o.
-type print_accounts   list account -> string -> o.
+private type print_accounts   list account -> string -> o.
 print_account A :- print_accounts [A] "".
 print_accounts [] _.
 print_accounts [account G N As | Bs] In :-

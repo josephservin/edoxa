@@ -43,7 +43,7 @@ agent carol : fact {
     third promotes v.
 }
 
-type print_arg  argument fact -> o.
+private type print_arg  argument fact -> o.
 print_arg(X) :- printf("  %s\n", [s(describe(X))]).
 
 type show  string -> agent fact -> list (argument fact) -> o.

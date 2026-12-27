@@ -47,7 +47,7 @@ bounds X Lo Hi :- bounds__ [X] Lo Hi.
 -- minimize P C S: P C S has a solution with the least C, and this is the first one.
 -- P must give C a value. Each solution found is a bound for the next search
 type minimize, maximize  (int -> A -> o) -> int -> A -> o.
-type better__  int -> (int -> A -> o) -> int -> A -> int -> A -> o.
+private type better__  int -> (int -> A -> o) -> int -> A -> int -> A -> o.
 minimize P C S :- once (P C0 S0), better__ (0 - 1) P C0 S0 C S.
 maximize P C S :- once (P C0 S0), better__ 1 P C0 S0 C S.
 better__ Way P C0 S0 C S :-

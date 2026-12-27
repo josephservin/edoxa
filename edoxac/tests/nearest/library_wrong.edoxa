@@ -1,0 +1,9 @@
+-- library_wrong: the helpers of the library are private: not known here, and their names are free
+module library_wrong.
+accumulate lists.
+accumulate toml.
+
+type split_kv int -> o.
+split_kv(1).
+
+main :- split_kv(X), print X, nl, rev_acc [1, 2] [] L, print L, nl.

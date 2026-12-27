@@ -26,7 +26,7 @@ obs_from_beliefs [pr Ag Props | Rest] [pr Ag Unique | Out] :-
 -- shared_event Timestamp Agent Action
 kind shared_event ::= shared_event int string string.
 
-type insert_shared_event  shared_event -> list shared_event -> list shared_event -> o.
+private type insert_shared_event  shared_event -> list shared_event -> list shared_event -> o.
 insert_shared_event E [] [E].
 insert_shared_event (shared_event T1 A1 Act1) [shared_event T2 A2 Act2 | Rest] Out :-
     ( T1 =< T2 ->
@@ -34,7 +34,7 @@ insert_shared_event (shared_event T1 A1 Act1) [shared_event T2 A2 Act2 | Rest] O
     ; insert_shared_event (shared_event T1 A1 Act1) Rest Rest1,
       Out = [shared_event T2 A2 Act2 | Rest1] ).
 
-type sort_shared_events  list shared_event -> list shared_event -> o.
+private type sort_shared_events  list shared_event -> list shared_event -> o.
 sort_shared_events [] [].
 sort_shared_events [E | Es] Out :-
     sort_shared_events Es Sorted,
@@ -46,7 +46,7 @@ shared_timeline Lists Merged :-
     flatten_events Lists Flat,
     sort_shared_events Flat Merged.
 
-type flatten_events  list (list shared_event) -> list shared_event -> o.
+private type flatten_events  list (list shared_event) -> list shared_event -> o.
 flatten_events [] [].
 flatten_events [L | Ls] Out :-
     flatten_events Ls Rest,
@@ -68,7 +68,7 @@ record_action Act (conduct_log Ag Acts) (conduct_log Ag Out) :-
 -- scored_option PlanName Value NormCost NetUtility
 kind norm_option ::= norm_option string int int.   -- name, value, violation_cost
 
-type option_utility  norm_option -> int -> o.
+private type option_utility  norm_option -> int -> o.
 option_utility (norm_option _ Val Cost) Util :-
     Util is Val - Cost.
 
@@ -86,7 +86,7 @@ best_norm_option [Opt | Rest] Best BestU :-
 -- targeted_sanction NormId Organ Action Recipient Cost
 kind targeted_sanction ::= targeted_sanction string string string string int.
 
-type sanction_recipient  targeted_sanction -> string -> o.
+private type sanction_recipient  targeted_sanction -> string -> o.
 sanction_recipient (targeted_sanction _ _ _ Recip _) Recip.
 
 type sanctions_for  string -> list targeted_sanction -> list targeted_sanction -> o.

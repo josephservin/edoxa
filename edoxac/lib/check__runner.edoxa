@@ -19,7 +19,7 @@ check__text Ss = concat Ss.
 
 type check__true  string -> o -> o.
 type check__none  string -> (string -> o) -> o.
-type check__said  string -> list string -> o.
+private type check__said  string -> list string -> o.
 check__true Id P :- print "B ", print Id, nl, flush, (if P then true else print "F ", print Id, nl), flush.
 check__none Id P :- print "B ", print Id, nl, flush, first_solutions 11 P Ts, check__said Id Ts, flush.
 check__said _ [].

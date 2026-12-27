@@ -324,7 +324,7 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Private names in modules
 
-*Status: designed 2026-12-27; steps 1 to 6 are done, the others are not started.*
+*Status: designed 2026-12-27; steps 1 to 7 are done, step 8 in part.*
 
 **What happened before** (each tried with a small program):
 
@@ -431,16 +431,21 @@ say "a value that stacks keeps private".
    module are there for others as `m:p`, as private ones are. Kinds are not hidden.
 7. The helpers of the library become private, one module after the other. The blocks
    (`agent`, `system`, `model`) write names of the library into the user's module: what they use
-   stays public, or is written with its module.
+   stays public, or is written with its module. *Done 2026-12-27*, all modules at once: 315 declarations.
+   Public stayed what is in the reference, what another module or a program at hand uses, what the compiler
+   writes, kinds that a public type mentions, and what a program may well ask though the
+   reference does not list it (`choose_aats`, `forbidden_state`, `ep_cell`). All programs compile to the same as before.
+   Twelve modules are not described in the reference: `artifacts`, `bdi_cycle`, `check__runner` (for the
+   compiler only), `crypto`, `fipa`, `http_server`, `mas_helpers`, `moise`, `regex`, `sqlite`, `toml`, `zlib`.
 8. The editor: completion and "go to definition" leave out what is private; the grammar; the
    warning for unused private predicates; reference §3, manual chapter 4.
 
 Tests: each program above, before and after; for each rule one that is an error; and all
 programs at hand must give the same output after steps 1 to 6.
 
-**To decide:** whether the helpers of the library may become private at once (step 7): a program
-that uses one of them would stop compiling. The proposal: yes, for those that are not in
-the reference, noted in the release.
+**Decided:** the helpers of the library became private at once (step 7). A program that uses one of them
+stops compiling. For the notes of the next release: "The helpers of the library are private; a
+program that used one needs a copy of it."
 
 ### Ideas from the D language
 

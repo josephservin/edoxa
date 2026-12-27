@@ -4,12 +4,12 @@
 module asp.
 accumulate lists.
 
-type asp_starts_with  string -> string -> o.
+private type asp_starts_with  string -> string -> o.
 asp_starts_with Prefix S :-
     PL = size Prefix, size S >= PL, substring S 0 PL = Prefix.
 
 -- Parse atoms from one `clingo --outf=0` answer line (space-separated tokens)
-type asp_extract_models  list string -> list (list string) -> list (list string) -> o.
+private type asp_extract_models  list string -> list (list string) -> list (list string) -> o.
 asp_extract_models [] Acc Out :- rev Acc Out.
 asp_extract_models [Line | Rest] Acc Out :-
     T = trim Line,

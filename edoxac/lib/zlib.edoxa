@@ -3,9 +3,9 @@
 module zlib.
 
 extern cpp "zlib_ext.h" link "z" {
-    func zlib_version_text  string            = "zlibVersion".
-    func zlib_pack          string -> string  = "edoxa_zlib::pack($1.data(), $1.size())".
-    func zlib_unpack        string -> string  = "edoxa_zlib::unpack($1.data(), $1.size())".
+    private func zlib_version_text  string            = "zlibVersion".
+    private func zlib_pack          string -> string  = "edoxa_zlib::pack($1.data(), $1.size())".
+    private func zlib_unpack        string -> string  = "edoxa_zlib::unpack($1.data(), $1.size())".
 }
 
 type zlib_version  string -> o.

@@ -45,7 +45,7 @@ extern runtime {
     -- the proof with a constant for each unbound variable, so that it can be sent
     func settled    proof -> proof = "edoxa_term_settled".
     func settled_refusal  refusal -> refusal = "edoxa_term_settled".
-    func shown      piece -> string = "edoxa_term_shown".
+    private func shown      piece -> string = "edoxa_term_shown".
     -- the first N solutions, in the order found
     type first_solutions (in, in, out) det  int -> (A -> o) -> list A -> o = "edoxa_first_solutions".
 }
@@ -81,7 +81,7 @@ type gather    (attempt -> o) -> list attempt -> o.
 type some_of   (attempt -> o) -> attempt -> o.
 type pick      int -> list attempt -> attempt -> o.
 type furthest  (int -> int -> refusal -> o) -> int -> o.
-type further   (int -> int -> refusal -> o) -> int -> int -> o.
+private type further   (int -> int -> refusal -> o) -> int -> int -> o.
 dive D D1 :- D > 0, D1 is D - 1.
 gather P L :- findall P L.
 some_of P A :- first_solutions 6 P L, pick 5 L A.
@@ -104,7 +104,7 @@ parts (reason _ P) Ps :- parts P Ps.
 func reason_text  list piece -> string.
 reason_text Ps = concat Ss :- shown_all Ps Ss.
 
-type shown_all  list piece -> list string -> o.
+private type shown_all  list piece -> list string -> o.
 shown_all [] [].
 shown_all [P | Ps] [S | Ss] :- S = shown P, shown_all Ps Ss.
 
@@ -116,7 +116,7 @@ print_proof P :- print (proof_to_string P).
 func proof_to_string  proof -> string.
 proof_to_string P = concat Ls :- proof_lines P "" Ls [].
 
-type proof_lines  proof -> string -> list string -> list string -> o.
+private type proof_lines  proof -> string -> list string -> list string -> o.
 proof_lines (step C Pl Ps) In Ls Rest :- step_lines (term_to_string C) (step C Pl Ps) In Ls Rest.
 proof_lines (fact C Pl) In Ls Rest :- step_lines (term_to_string C) (fact C Pl) In Ls Rest.
 proof_lines (assumed C Pl Ps) In [L | Ls] Rest :-
@@ -127,7 +127,7 @@ proof_lines (given C) In [L | Rest] Rest :- L = proof_line (In ^ term_to_string 
 proof_lines (absent C) In [L | Rest] Rest :-
     L = proof_line (In ^ "not (" ^ term_to_string C ^ ")") "no proof was found".
 
-type step_lines  string -> proof -> string -> list string -> list string -> o.
+private type step_lines  string -> proof -> string -> list string -> list string -> o.
 step_lines T (step _ Pl Ps) In [L | Ls] Rest :- L = proof_line (In ^ T) Pl, all_lines Ps (In ^ "  ") Ls Rest.
 step_lines T (fact _ Pl) In [L | Rest] Rest :- L = proof_line (In ^ T) (Pl ^ "  (fact)").
 
@@ -139,7 +139,7 @@ func refusal_to_string  refusal -> string.
 refusal_to_string R = concat Ls :- refusal_lines R "" "" Ls [].
 
 -- refusal_lines R In Place Ls Rest: R is why the clause at Place fails
-type refusal_lines  refusal -> string -> string -> list string -> list string -> o.
+private type refusal_lines  refusal -> string -> string -> list string -> list string -> o.
 refusal_lines (unproved C As) In Pl Ls Rest :-
     if As = [] then Ls = [proof_line (In ^ term_to_string C) (note Pl "(no clause matches)") | Rest]
     else if As = [attempt _ [_ | _] _] then attempt_lines As In Ls Rest
@@ -154,7 +154,7 @@ refusal_lines untold _ _ Ls Ls.
 func note  string -> string -> string.
 note Pl N = (if Pl = "" then N else Pl ^ "  " ^ N).
 
-type attempt_lines  list attempt -> string -> list string -> list string -> o.
+private type attempt_lines  list attempt -> string -> list string -> list string -> o.
 attempt_lines [] _ Ls Ls.
 attempt_lines [others | As] In [L | Ls] Rest :- L = In ^ "... and in other ways\n", attempt_lines As In Ls Rest.
 attempt_lines [attempt Pl Ts R | As] In Ls Rest :-
@@ -162,7 +162,7 @@ attempt_lines [attempt Pl Ts R | As] In Ls Rest :-
      else (Ls = [proof_line (In ^ "not: " ^ reason_text Ts) Pl | Ls2], refusal_lines R (In ^ "  ") "" Ls2 Ls1)),
     attempt_lines As In Ls1 Rest.
 
-type all_lines  list proof -> string -> list string -> list string -> o.
+private type all_lines  list proof -> string -> list string -> list string -> o.
 all_lines [] _ Ls Ls.
 all_lines [P | Ps] In Ls Rest :- proof_lines P In Ls Ls1, all_lines Ps In Ls1 Rest.
 
@@ -183,7 +183,7 @@ leaves (known C Ts) [known C Ts | Rest] Rest.
 leaves (given C) [given C | Rest] Rest.
 leaves (absent C) [absent C | Rest] Rest.
 
-type all_leaves  list proof -> list proof -> list proof -> o.
+private type all_leaves  list proof -> list proof -> list proof -> o.
 all_leaves [] Ls Ls.
 all_leaves [P | Ps] Ls Rest :- leaves P Ls Ls1, all_leaves Ps Ls1 Rest.
 
@@ -196,5 +196,5 @@ proof_uses (reason _ P) N :- proof_uses P N.
 proof_uses (known C _) N :- call_name C = N.
 proof_uses (given C) N :- call_name C = N.
 
-type proofs_use  list proof -> string -> o.
+private type proofs_use  list proof -> string -> o.
 proofs_use [P | Ps] N :- if proof_uses P N then true else proofs_use Ps N.

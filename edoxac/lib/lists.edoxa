@@ -30,17 +30,17 @@ memb X L :- once (member X L).
 append nil L L.
 append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
 
-type length_acc list A -> int -> int -> o.
+private type length_acc list A -> int -> int -> o.
 length L N :- length_acc L 0 N.
 length_acc nil N N.
 length_acc (_ :: L) N0 N :- N1 is N0 + 1, length_acc L N1 N.
 
-type rev_acc list A -> list A -> list A -> o.
+private type rev_acc list A -> list A -> list A -> o.
 rev L R :- rev_acc L nil R.
 rev_acc nil R R.
 rev_acc (X :: L) A R :- rev_acc L (X :: A) R.
 
-type nth_from    int -> list A -> int -> A -> o.
+private type nth_from    int -> list A -> int -> A -> o.
 nth N L X :- nth_from 1 L N X.
 nth_from I (X :: _) I X.
 nth_from I (_ :: L) N X :- nth_from (I + 1) L N X.
@@ -74,7 +74,7 @@ some P L :- once (member X L, P X).
 condense nil nil.
 condense (L :: Ls) R :- condense Ls R1, append L R1 R.
 
-type rd list A -> list A -> list A -> o.
+private type rd list A -> list A -> list A -> o.
 remove_dups L R :- rd L nil R.
 rd nil _ nil.
 rd (X :: L) Seen R :- if (memb X Seen) then rd L Seen R else (rd L (X :: Seen) R1, R = X :: R1).

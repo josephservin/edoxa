@@ -32,7 +32,7 @@ sub_role Subs R1 R2 :-
     member (role_sub R1 Mid) Subs,
     sub_role Subs Mid R2.
 
-type count_role  string -> list role_assign -> int -> o.
+private type count_role  string -> list role_assign -> int -> o.
 count_role _ [] 0.
 count_role R [role_assign _ R | Rest] N :- count_role R Rest N0, N is N0 + 1.
 count_role R [role_assign _ R2 | Rest] N :- not(R = R2), count_role R Rest N.
@@ -42,12 +42,12 @@ roles_of_agent _ [] [].
 roles_of_agent Ag [role_assign Ag R | Rest] [R | Out] :- roles_of_agent Ag Rest Out.
 roles_of_agent Ag [role_assign Ag2 _ | Rest] Out :- not(Ag = Ag2), roles_of_agent Ag Rest Out.
 
-type pair_compatible  list role_compat -> string -> string -> o.
+private type pair_compatible  list role_compat -> string -> string -> o.
 pair_compatible _ R R.
 pair_compatible Comp R1 R2 :- once(member (role_compat R1 R2) Comp).
 pair_compatible Comp R1 R2 :- once(member (role_compat R2 R1) Comp).
 
-type compat_with_all  list role_compat -> string -> list string -> o.
+private type compat_with_all  list role_compat -> string -> list string -> o.
 compat_with_all _ _ [].
 compat_with_all Comp R [R2 | Rest] :-
     pair_compatible Comp R R2,

@@ -26,7 +26,7 @@ extern runtime {
 type member_json  string -> json -> json -> o.
 member_json N (jobj Ms) V :- find_member N Ms V.
 
-type find_member  string -> list (pair string json) -> json -> o.
+private type find_member  string -> list (pair string json) -> json -> o.
 find_member N (pr K X :: L) V :- (K = N -> V = X ; find_member N L V).
 
 -- at_json Path J V: follows member names, e.g. at_json ["user", "name"] J V

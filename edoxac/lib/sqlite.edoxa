@@ -48,7 +48,7 @@ sqlite_query_scalar(DB, Sql, V) :-
     ; sqlite_finalize(Stmt), fail ).
 
 -- Helper: bind a list of text parameters starting at index 1
-type sqlite_bind_texts  sqlite_stmt -> int -> list string -> o.
+private type sqlite_bind_texts  sqlite_stmt -> int -> list string -> o.
 sqlite_bind_texts(_, _, []).
 sqlite_bind_texts(Stmt, Idx, [P | Rest]) :-
     sqlite_bind_text(Stmt, Idx, P),
@@ -64,7 +64,7 @@ sqlite_exec_params(DB, Sql, Params) :-
     ; sqlite_finalize(Stmt), fail ).
 
 -- Collect one row as list string
-type sqlite_read_row  sqlite_stmt -> int -> int -> list string -> o.
+private type sqlite_read_row  sqlite_stmt -> int -> int -> list string -> o.
 sqlite_read_row(_, Col, N, []) :- Col >= N.
 sqlite_read_row(Stmt, Col, N, [V | Rest]) :-
     Col < N,
@@ -73,7 +73,7 @@ sqlite_read_row(Stmt, Col, N, [V | Rest]) :-
     sqlite_read_row(Stmt, Col1, N, Rest).
 
 -- Collect all rows as list (list string)
-type sqlite_collect_rows  sqlite_stmt -> int -> list (list string) -> o.
+private type sqlite_collect_rows  sqlite_stmt -> int -> list (list string) -> o.
 sqlite_collect_rows(Stmt, NCols, Rows) :-
     ( sqlite_step_row(Stmt) ->
         sqlite_read_row(Stmt, 0, NCols, Row),

@@ -14,10 +14,10 @@ kind response ::= response int (list (pair string string)) string.
 
 extern runtime {
     -- http_exchange Method Url Headers Body Ca Redirects Status RHeaders RBody
-    type http_exchange (in, in, in, in, in, in, out, out, out)
+    private type http_exchange (in, in, in, in, in, in, out, out, out)
         string -> string -> list (pair string string) -> string -> string -> int ->
         int -> list (pair string string) -> string -> o = "edoxa_http".
-    type io_fail (in) failure  string -> o = "edoxa_io_fail".
+    private type io_fail (in) failure  string -> o = "edoxa_io_fail".
 }
 
 -- http_get Url R: GET; any status (404 too) is a response

@@ -266,6 +266,10 @@ declaration cannot mention it, since nobody else could use it: "paint is public,
 its type mentions the kind color, which is private". A private `typeabbrev` hides only the
 abbreviation; what it stands for may be public.
 
+**The library** keeps its helpers private (since 2026-12-27), so their names are free for a program:
+`rev_acc` of `lists` or `split_kv` of `toml` is an error outside: "rev_acc is private in lists". A
+program that used such a helper needs a copy of it.
+
 ## 4. Kinds and types
 
 ### Declarations

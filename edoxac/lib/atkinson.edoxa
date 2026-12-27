@@ -96,7 +96,7 @@ objection_type("14",  [], "", "c").
 objection_type("15",  [], "", "c").
 objection_type("16",  [], "", "c").
 
-type param  string -> list string -> list string -> string -> o.
+private type param  string -> list string -> list string -> string -> o.
 param(P, Params, Cands, X) :- if (memb(P, Params)) then member(X, Cands) else X = "".
 
 -- objection_to(K, Debated, X, Y): Y is an objection K can make to the position X; the
@@ -115,19 +115,19 @@ objection_to(K, Debated, X, objection(T, X, B, E, W)) :-
     holds(T, K, X, B, E, W).
 
 -- The effects that change something, read as conditions
-func as_conds  list (effect P) -> list (cond P).
+private func as_conds  list (effect P) -> list (cond P).
 as_conds(Es) = Cs :-
     filter(E\ sigma P\ sigma X\ (E = effect(P, X), not(X = 0.0)), Es, Es1),
     map(E\ C\ sigma P\ sigma X\ (E = effect(P, X), C = cond(P, X)), Es1, Cs).
 
 -- The consequences J claims for A cannot be assumed in K's view of A
-type consequences_fail  agent P -> string -> list (effect P) -> list (belief P) -> o.
+private type consequences_fail  agent P -> string -> list (effect P) -> list (belief P) -> o.
 consequences_fail(K, A, PostJ, WKa) :-
     has_action(K, A, AK), world(K, W), after(W, AK, WKa),
     not(sat_a(WKa, as_conds(PostJ))).
 
 -- A does not realise D for K, but realises another desire E
-type realises_instead  agent P -> string -> string -> string -> o.
+private type realises_instead  agent P -> string -> string -> string -> o.
 realises_instead(K, A, D, E) :-
     has_action(K, A, AK), has_desire(K, D, desire(_, DC, _, _)), world(K, W),
     after(W, AK, WKa), not(possible_in(WKa, DC)),
@@ -135,7 +135,7 @@ realises_instead(K, A, D, E) :-
     brings_about(W, AK, EC).
 
 -- A has the side effect of realising another desire E
-type side_effect  agent P -> string -> string -> string -> o.
+private type side_effect  agent P -> string -> string -> string -> o.
 side_effect(K, A, D, E) :-
     has_action(K, A, AK), not(E = D),
     has_desire(K, E, desire(_, EC, _, _)), world(K, W), brings_about(W, AK, EC).
@@ -144,24 +144,24 @@ side_effect(K, A, D, E) :-
 -- has_desire and prom (memb) return only the first match for an unbound name.
 
 -- Some goal of K can be assumed in the state W
-type goal_possible  agent P -> list (belief P) -> o.
+private type goal_possible  agent P -> list (belief P) -> o.
 goal_possible(K, W) :- desires(K, Ds), member(desire(_, C, active, _), Ds), possible_in(W, C).
 
 -- K has a goal which promotes a value other than V
-type other_value_goal  agent P -> string -> o.
+private type other_value_goal  agent P -> string -> o.
 other_value_goal(K, V) :-
     desires(K, Ds), values(K, Vs),
     member(desire(E, _, active, _), Ds), member(vlink(W, E, P), Vs), P > 0.0, not(W = V).
 
 -- ... and it can be assumed in the state Wa
-type other_value_goal_possible  agent P -> string -> list (belief P) -> o.
+private type other_value_goal_possible  agent P -> string -> list (belief P) -> o.
 other_value_goal_possible(K, V, Wa) :-
     desires(K, Ds), values(K, Vs),
     member(desire(E, C, active, _), Ds), member(vlink(W, E, P), Vs), P > 0.0, not(W = V),
     possible_in(Wa, C).
 
 -- A does not realise D for K, but realises some other desire
-type realises_some_other  agent P -> string -> string -> o.
+private type realises_some_other  agent P -> string -> string -> o.
 realises_some_other(K, A, D) :-
     has_action(K, A, AK), has_desire(K, D, desire(_, DC, _, _)), world(K, W),
     after(W, AK, WKa), not(possible_in(WKa, DC)),
@@ -301,13 +301,13 @@ stance(cq(_, _, A, _, Pro, _)) = (if (Pro = yes) then pro(A) else con(A)).
 -- ---------------------------------------------------------------------------
 -- Reading arguments in natural language
 
-func cond_text  cond P -> string.
+private func cond_text  cond P -> string.
 cond_text(cond(P, T)) = (if (T < 0.0) then "not " ^ term_to_string(P) else term_to_string(P)).
 
-func conds_text  list (cond P) -> string.
+private func conds_text  list (cond P) -> string.
 conds_text(Cs) = "{" ^ join(", ", Ss) ^ "}" :- map(C\ S\ S = cond_text(C), Cs, Ss).
 
-func effects_text  list (effect P) -> string.
+private func effects_text  list (effect P) -> string.
 effects_text(Es) = conds_text(as_conds(Es)).
 
 func describe  argument P -> string.
@@ -324,7 +324,7 @@ describe(reason(I, Q, J, A, Qy, V, Sign)) =
         ", which demotes " ^ V).
 describe(cq(T, _, _, _, _, Text)) = T ^ ": " ^ Text.
 
-func objection_text  string -> argument P -> string -> string -> string -> string.
+private func objection_text  string -> argument P -> string -> string -> string -> string.
 objection_text(T, position(A, D, V, Pre, Post), B, E, W) = S :-
     R = conds_text(Pre), C = effects_text(Post),
     ( T = "1a" -> S = "the circumstances " ^ R ^ " may not be true"
@@ -378,7 +378,7 @@ kind evaluation P ::= evaluation (list (argument P)) (list (argument P))
                                  (list (pair (argument P) (argument P))) int.
 
 -- Positions are identified by their action, desire and value
-type same_arg  argument P -> argument P -> o.
+private type same_arg  argument P -> argument P -> o.
 same_arg(X, Y) :-
     ( X = position(A, D, V, _, _) -> Y = position(A, D, V, _, _)
     ; X = objection(T, Tx, B, E, W) -> Y = objection(T, Ty, B, E, W), same_arg(Tx, Ty)
@@ -393,7 +393,7 @@ post(X, By, [entry(Y, Bs) | Es]) = F :-
 
 -- prefers(Order, V1, V2): the audience strictly prefers V1 to V2
 type prefers    list (list string) -> string -> string -> o.
-type prefers_n  list (list string) -> string -> string -> int -> o.
+private type prefers_n  list (list string) -> string -> string -> int -> o.
 prefers(Order, A, B) :- length(Order, L), prefers_n(Order, A, B, L * 8).
 prefers_n(Order, A, B, N) :-
     N > 0,
@@ -408,7 +408,7 @@ rank(Order, V) = R :-
     else (condense(Order, All0), sort_unique(All0, All),
           filter(W\ prefers(Order, V, W), All, Below), length(Below, R)).
 
-type is_aats_arg  argument P -> o.
+private type is_aats_arg  argument P -> o.
 is_aats_arg(reason(_, _, _, _, _, _, _)).
 is_aats_arg(cq(_, _, _, _, _, _)).
 
@@ -533,13 +533,13 @@ score(evaluation(_, Acc, _, _), Order, A) = pr(Best, N) :-
     foldl(X\ M0\ M\ M = max(M0, rank(Order, value_of(X))), Supports, -2, Best).
 
 -- The same for the accepted AS2 arguments against A
-func cons  evaluation P -> list (list string) -> string -> pair int int.
+private func cons  evaluation P -> list (list string) -> string -> pair int int.
 cons(evaluation(_, Acc, _, _), Order, A) = pr(Worst, N) :-
     filter(X\ (X = reason(_, _, _, _, _, _, _), stance(X) = con(A)), Acc, Against),
     length(Against, N),
     foldl(X\ M0\ M\ M = max(M0, rank(Order, value_of(X))), Against, -2, Worst).
 
-func choose_from  evaluation P -> list (list string) -> bool -> list string -> string.
+private func choose_from  evaluation P -> list (list string) -> bool -> list string -> string.
 choose_from(E, Order, AATS, Options) = Choice :-
     filter(A\ (score(E, Order, A) = pr(_, N), N > 0, cons(E, Order, A) = pr(_, 0)), Options, Supported),
     ( Supported = [_ | _] -> Choice = best(Supported, E, Order)
@@ -548,7 +548,7 @@ choose_from(E, Order, AATS, Options) = Choice :-
     ; Options = [_ | _] -> Choice = least_bad(Options, E, Order)
     ; Choice = "none" ).
 
-type better  pair int int -> pair int int -> o.
+private type better  pair int int -> pair int int -> o.
 better(pr(R1, N1), pr(R2, N2)) :- R1 > R2 ; R1 = R2, N1 > N2.
 
 -- The option with the highest-ranked support (then the most support)
@@ -558,7 +558,7 @@ best([O | Os], E, Order) = Choice :-
           [O | Os], O, Choice).
 
 -- The option whose worst objection is ranked lowest
-func least_bad  list string -> evaluation P -> list (list string) -> string.
+private func least_bad  list string -> evaluation P -> list (list string) -> string.
 least_bad([O | Os], E, Order) = Choice :-
     foldl(A\ B\ C\ (if (better(cons(E, Order, B), cons(E, Order, A))) then C = A else C = B),
           [O | Os], O, Choice).
@@ -567,15 +567,15 @@ least_bad([O | Os], E, Order) = Choice :-
 -- Explanation
 
 -- The position of X in F, from 1
-func index_of  framework P -> argument P -> int.
+private func index_of  framework P -> argument P -> int.
 index_of(F, X) = index_from(F, X, 1).
 
-func index_from  framework P -> argument P -> int -> int.
+private func index_from  framework P -> argument P -> int -> int.
 index_from([], _, _) = 0.
 index_from([entry(Y, _) | Es], X, N) =
     (if (same_arg(X, Y)) then N else index_from(Es, X, N + 1)).
 
-func heading  framework P -> entry P -> string.
+private func heading  framework P -> entry P -> string.
 heading(F, entry(X, By)) = H :-
     Who = join(",", By),
     ( X = position(_, _, _, _, _) -> H = "AS1 by " ^ Who
@@ -589,7 +589,7 @@ heading(F, entry(X, By)) = H :-
 type explain  list (agent P) -> string -> framework P -> agent P -> o.
 explain(Agents, Title, F, Aud) :- explain_with(Agents, Title, F, Aud, choose(Agents, F, Aud)).
 
-type explain_with  list (agent P) -> string -> framework P -> agent P -> string -> o.
+private type explain_with  list (agent P) -> string -> framework P -> agent P -> string -> o.
 explain_with(Agents, Title, F, Aud, C) :-
     E = evaluate(Agents, F, Aud),
     audience(Aud, Order), agent_name(Aud, Name),
@@ -601,7 +601,7 @@ explain_with(Agents, Title, F, Aud, C) :-
     (NExt > 1 -> printf("  (%d preferred extensions; IN = sceptically accepted)\n", [i(NExt)]) ; true),
     (C = "none" -> print("  => no action is justified\n") ; printf("  => choose %s\n", [s(C)])).
 
-type explain_entry  framework P -> evaluation P -> entry P -> o.
+private type explain_entry  framework P -> evaluation P -> entry P -> o.
 explain_entry(F, evaluation(Inc, Acc, Defs, _), entry(X, By)) :-
     ( not(member(X, Inc)) -> St = " -- "
     ; member(X, Acc) -> St = " IN "
@@ -613,7 +613,7 @@ explain_entry(F, evaluation(Inc, Acc, Defs, _), entry(X, By)) :-
            [s(St), i(index_of(F, X)), s(pad_right(heading(F, entry(X, By)), 28)), s(VS),
             s(describe(X)), s(DS)]).
 
-func defeaters_text  framework P -> argument P -> list (pair (argument P) (argument P)) -> string.
+private func defeaters_text  framework P -> argument P -> list (pair (argument P) (argument P)) -> string.
 defeaters_text(F, X, Ds) = join(",", Ss) :-
     findall(Y\ member(pr(Y, X), Ds), Ys),
     map(Y\ S\ S = "A" ^ int_to_string(index_of(F, Y)), Ys, Ss).
@@ -658,7 +658,7 @@ delta(aats(_, _, _, _, _, _, _, Ts, _), Q, Q2, V) = S :-
     ; member(trans(Q, _, Q2, Ds2), Ts), memb(lower(V), Ds2) -> S = -1
     ; S = 0 ).
 
-type part  aats -> string -> list string -> string -> o.
+private type part  aats -> string -> list string -> string -> o.
 part(M, I, Acts, A) :- member(A, Acts), agent_of(M, A, I).
 
 func agent_values  aats -> string -> list string.
