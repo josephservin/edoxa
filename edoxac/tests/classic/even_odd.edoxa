@@ -1,0 +1,24 @@
+-- Even and odd: two predicates that call each other, one before its declaration, by last
+-- calls: any depth in constant space. An argument is the number (default 1000000).
+module even_odd.
+
+type even  int -> o.
+even N :- (N = 0 -> true ; odd (N - 1)).
+
+type odd  int -> o.
+odd N :- (N = 0 -> fail ; even (N - 1)).
+
+-- as functions
+kind parity ::= is_even | is_odd.
+func parity  int -> parity.
+parity N = (if N = 0 then is_even else other_parity (N - 1)).
+func other_parity  int -> parity.
+other_parity N = (if N = 0 then is_odd else parity (N - 1)).
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [A], string_to_int A N -> true ; N = 1000000),
+    (even N -> printf "%d is even\n" [i N] ; printf "%d is not even\n" [i N]),
+    (odd N -> printf "%d is odd\n" [i N] ; printf "%d is not odd\n" [i N]),
+    print (parity (N + 1)), nl.

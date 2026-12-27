@@ -1,0 +1,26 @@
+-- N queens: backtracking over a list. An argument is the size of the board (default 8).
+module n_queens.
+accumulate lists.                           -- select X L R: R is L without one X
+
+-- no queen of the columns to the left, the nearest first, is on a diagonal of Q
+type safe  int -> int -> list int -> o.
+safe _ _ [].
+safe Q D [P | Ps] :- not (Q = P + D), not (Q = P - D), safe Q (D + 1) Ps.
+
+type place  list int -> list int -> list int -> o.
+place [] Qs Qs.
+place [R | Rs] Placed Qs :- select Q [R | Rs] Rest, safe Q 1 Placed, place Rest [Q | Placed] Qs.
+
+func numbers  int -> int -> list int.
+numbers A B = (if A > B then [] else [A | numbers (A + 1) B]).
+
+type show_row  int -> int -> o.
+show_row N Q :- forall (member K (numbers 1 N)) (K = Q -> print "Q " ; print ". "), nl.
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [A], string_to_int A N -> true ; N = 8),
+    (place (numbers 1 N) [] Qs -> forall (member Q Qs) (show_row N Q) ; print "no solution\n"),
+    findall (place (numbers 1 N) []) All, length All K,
+    printf "%d queens: %d solutions\n" [i N, i K].

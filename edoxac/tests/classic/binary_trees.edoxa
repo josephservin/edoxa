@@ -1,0 +1,31 @@
+-- Binary trees: many short-lived trees beside one that stays, for the collector.
+-- An argument is the greatest depth (default 10).
+module binary_trees.
+
+kind tree ::= leaf | node tree tree.
+
+func make  int -> tree.
+make D = (if D = 0 then leaf else node (make (D - 1)) (make (D - 1))).
+
+func nodes  tree -> int.
+nodes leaf = 1.
+nodes (node L R) = nodes L + nodes R + 1.
+
+-- the nodes of N trees of the depth D, one after the other
+func rounds  int -> int -> int -> int.
+rounds N D Sum = (if N = 0 then Sum else rounds (N - 1) D (Sum + nodes (make D))).
+
+type depths  int -> int -> o.
+depths D Max :-
+    (D > Max -> true
+    ; N is 2 ^ (Max - D + 4),
+      printf "%d trees of depth %d: %d nodes\n" [i N, i D, i (rounds N D 0)],
+      depths (D + 2) Max).
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [A], string_to_int A Max -> true ; Max = 10),
+    Long = make Max,
+    depths 4 Max,
+    printf "the long-lived tree of depth %d: %d nodes\n" [i Max, i (nodes Long)].

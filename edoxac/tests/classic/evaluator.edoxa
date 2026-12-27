@@ -1,0 +1,80 @@
+-- A small evaluator of expressions: a kind, pattern matching, a grammar and errors as values.
+-- An argument is an expression to evaluate instead of the examples.
+module evaluator.
+accumulate lists.
+
+kind expr ::= num int | var string | add expr expr | sub expr expr | mul expr expr | quo expr expr
+            | let string expr expr.
+
+-- evaluation: a number, or what went wrong
+kind value ::= ok int | wrong string.
+
+func eval  list (pair string int) -> expr -> value.
+eval _ (num N) = ok N.
+eval Env (var X) = (if memb (pr X N) Env then ok N else wrong ("unknown variable " ^ X)).
+eval Env (add A B) = both (x\ y\ ok (x + y)) (eval Env A) (eval Env B).
+eval Env (sub A B) = both (x\ y\ ok (x - y)) (eval Env A) (eval Env B).
+eval Env (mul A B) = both (x\ y\ ok (x * y)) (eval Env A) (eval Env B).
+eval Env (quo A B) =
+    both (x\ y\ if y = 0 then wrong "division by zero" else ok (x div y)) (eval Env A) (eval Env B).
+eval Env (let X A B) = bind (eval Env A) (n\ eval [pr X n | Env] B).
+
+func bind  value -> (int -> value) -> value.
+bind (ok N) F = F N.
+bind (wrong E) _ = wrong E.
+
+func both  (int -> int -> value) -> value -> value -> value.
+both F A B = bind A (x\ bind B (y\ F x y)).
+
+-- characters to tokens
+kind token ::= t_num int | t_name string | t_sym string.
+
+type digit, letter, blank  int -> o.
+digit C :- C >= 48, C =< 57.
+letter C :- C >= 97, C =< 122.
+blank C :- (C = 32 ; C = 10).
+
+type span  (int -> o) -> list int -> list int -> list int -> o.   -- the longest beginning with P
+span P L As Bs :- (L = [C | Cs], P C -> As = [C | As1], span P Cs As1 Bs ; As = [], Bs = L).
+
+type tokens  list int -> list token -> o.
+tokens [] [].
+tokens [C | Cs] Ts :-
+    (blank C -> tokens Cs Ts
+    ; digit C -> span digit [C | Cs] Ds Rest, string_to_int (codes_to_string Ds) N,
+                 Ts = [t_num N | Ts1], tokens Rest Ts1
+    ; letter C -> span letter [C | Cs] Ls Rest, Ts = [t_name (codes_to_string Ls) | Ts1], tokens Rest Ts1
+    ; Ts = [t_sym (codes_to_string [C]) | Ts1], tokens Cs Ts1).
+
+-- tokens to an expression; operators group to the left
+type expression, sum_of, product, factor  expr -> list token -> list token -> o.
+type more_sum, more_product  expr -> expr -> list token -> list token -> o.
+expression (let X A B) --> [t_name "let", t_name X, t_sym "="], expression A, [t_name "in"], expression B.
+expression E --> sum_of E.
+sum_of E --> product A, more_sum A E.
+more_sum A E --> [t_sym "+"], product B, more_sum (add A B) E.
+more_sum A E --> [t_sym "-"], product B, more_sum (sub A B) E.
+more_sum E E --> [].
+product E --> factor A, more_product A E.
+more_product A E --> [t_sym "*"], factor B, more_product (mul A B) E.
+more_product A E --> [t_sym "/"], factor B, more_product (quo A B) E.
+more_product E E --> [].
+factor (num N) --> [t_num N].
+factor (var X) --> [t_name X].
+factor E --> [t_sym "("], expression E, [t_sym ")"].
+
+type run  string -> o.
+run Text :-
+    tokens (string_to_codes Text) Ts,
+    (once (phrase (expression E) Ts) -> show Text (eval [] E) ; printf "%s: not an expression\n" [s Text]).
+
+type show  string -> value -> o.
+show Text (ok N) :- printf "%s = %d\n" [s Text, i N].
+show Text (wrong E) :- printf "%s: %s\n" [s Text, s E].
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [Text] -> run Text
+    ; forall (member T ["1 + 2 * 3", "(1 + 2) * 3", "10 - 3 - 2", "let x = 4 in x * x + 1",
+                        "let x = 2 in let y = x * 3 in y / x", "1 / (2 - 2)", "2 * z", "2 * (3"]) (run T)).

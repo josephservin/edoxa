@@ -1,0 +1,36 @@
+-- Word count: strings, a map and files. An argument is the file (default: a text of its own).
+-- The most frequent words first; words of the same number in the order of the alphabet.
+module word_count.
+accumulate lists, maps.
+
+func sample  string.
+sample = "The fox ran, and Post ran after the fox.\nPierson saw the fox: Pierson took the fox!\n".
+
+-- letters in lower case, all else as a blank (ASCII)
+func plain  int -> int.
+plain C = (if (C >= 65, C =< 90) then C + 32 else if (C >= 97, C =< 122 ; C > 127) then C else 32).
+
+type words  string -> list string -> o.
+words Text Ws :-
+    map (x\ y\ y = plain x) (string_to_codes Text) Cs,
+    filter (w\ not (w = "")) (split " " (codes_to_string Cs)) Ws.
+
+type count  list string -> map string int -> map string int -> o.
+count [] M M.
+count [W | Ws] M0 M :- update_map W (n\ m\ m = n + 1) 0 M0 M1, count Ws M1 M.
+
+-- sort orders pairs by the first part: the number, negative for the greatest first
+type by_number  map string int -> list (pair int string) -> o.
+by_number M L :- map_to_list M Es, map (e\ x\ sigma w\ sigma n\ (e = pr w n, x = pr (- n) w)) Es Xs, sort Xs L.
+
+type show  int -> list (pair int string) -> o.
+show N L :- (N > 0, L = [pr K W | Rest] -> printf "%5d  %s\n" [i (- K), s W], show (N - 1) Rest ; true).
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [File] -> (read_file File Text -> true ; io_error E, error E) ; Text = sample),
+    words Text Ws, empty_map M0, count Ws M0 M, by_number M L,
+    length (lines_of Text) Lines, length Ws N,
+    printf "%d lines, %d words, %d different\n" [i Lines, i N, i (map_size M)],
+    show 10 L.

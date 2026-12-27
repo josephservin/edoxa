@@ -1,0 +1,21 @@
+-- Factorial and Fibonacci: basic recursion. An argument is the size of fib (default 25).
+-- int has 64 bits: 20! and fib 92 are the last that fit.
+module factorial.
+accumulate lists.
+
+func factorial  int -> int.
+factorial N = (if N = 0 then 1 else N * factorial (N - 1)).
+
+func fib  int -> int.                       -- as it is defined: exponential
+fib N = (if N < 2 then N else fib (N - 1) + fib (N - 2)).
+
+func fast_fib  int -> int -> int -> int.    -- linear, by a last call
+fast_fib N A B = (if N = 0 then A else fast_fib (N - 1) B (A + B)).
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [A], string_to_int A N -> true ; N = 25),
+    printf "10! = %d, 20! = %d\n" [i (factorial 10), i (factorial 20)],
+    printf "fib %d = %d\n" [i N, i (fib N)],
+    printf "fib 92 = %d\n" [i (fast_fib 92 0 1)].

@@ -1,0 +1,31 @@
+-- The sieve of Eratosthenes: loops and an array. An argument is the limit (default 1000).
+module sieve.
+accumulate arrays, lists.
+
+kind mark ::= prime | crossed.
+
+-- cross_out K Step N S S1: K, K + Step, ... up to N are crossed out
+type cross_out  int -> int -> int -> array mark -> array mark -> o.
+cross_out K Step N S0 S :-
+    (K > N -> S = S0 ; set_array K crossed S0 S1, cross_out (K + Step) Step N S1 S).
+
+type sieve  int -> int -> array mark -> array mark -> o.
+sieve P N S0 S :-
+    (P * P > N -> S = S0
+    ; get_array P S0 prime -> cross_out (P * P) P N S0 S1, sieve (P + 1) N S1 S
+    ; sieve (P + 1) N S0 S).
+
+-- the primes from K down to 2, before those that are found already
+type primes  int -> array mark -> list int -> list int -> o.
+primes K S Ps0 Ps :-
+    (K < 2 -> Ps = Ps0
+    ; get_array K S prime -> primes (K - 1) S [K | Ps0] Ps
+    ; primes (K - 1) S Ps0 Ps).
+
+type main o.
+main :-
+    program_args Args,
+    (Args = [A], string_to_int A N -> true ; N = 1000),
+    new_array (N + 1) prime S0, sieve 2 N S0 S, primes N S [] Ps, length Ps K,
+    printf "%d primes up to %d\n" [i K, i N],
+    (N < 1001 -> print Ps, nl ; true).

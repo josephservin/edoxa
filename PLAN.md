@@ -322,32 +322,39 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Classic programs as tests
 
-*Status: noted 2026-12-27, not started.* Eight small programs that every language is tried
-with. Each shows something else, and together they show how it feels to write ordinary programs in Edoxa.
+*Status: done 2026-12-27, except the decision on overflow.* Eight small programs that every language
+is tried with, in `edoxac/tests/classic/`, written as the reference suggests. `edoxac/tests/run.sh` runs each
+in a small size, and several in a larger one. An argument gives another size.
 
-| Program | What it tests | At hand |
+| Program | What it tests | Larger size, by hand (macOS arm64) |
 |---|---|---|
-| Factorial, Fibonacci | basic recursion; big integers or overflow | `edoxac/examples/fibonacci.edoxa`, `benchmarks/fib` |
-| Ackermann | deep recursion, the cost of a call | nothing |
-| Even and odd | mutual recursion: names used before their declaration, tail calls | `even` and `odd` in `edoxac/tests/memory.edoxa` |
-| Sieve of Eratosthenes | loops and arrays (`arrays`) | nothing |
-| Word count | strings, maps (`maps`) and I/O | nothing |
-| Binary trees | allocation and the collector | `benchmarks/tree` (terms, not a test of memory) |
-| N-Queens | backtracking and data structures | `benchmarks/queens` |
-| Expression evaluator | kinds, pattern matching, the overall feel | nothing |
+| `factorial` | basic recursion; factorial and Fibonacci | fib 35: 0.06 s |
+| `ackermann` | deep recursion, the cost of a call | ack 3 11: 0.9 s; ack 3 13: 14 s, 3 MB |
+| `even_odd` | mutual recursion, a name used before its declaration, last calls | 100 million steps: 0.2 s, 1 MB |
+| `sieve` | loops and arrays | up to 1 million: 0.6 s, 118 MB; 5 million: 4.1 s, 423 MB |
+| `binary_trees` | allocation and the collector | depth 18: 0.3 s, 90 MB |
+| `n_queens` | backtracking | all solutions for 11: 0.14 s |
+| `word_count` | strings, maps, files | 500,000 words (2.3 MB): 1.2 s, **1.6 GB** |
+| `evaluator` | kinds, patterns, a grammar, errors as values | 20,000 nested parentheses: 0.03 s |
 
-For each one:
+**What went well:** patterns, functions with `if`, grammars (`-->`) and names used before their
+declaration need nothing special. Recursion that is not a last call goes 10 million deep (1.1 GB in
+all); at 100 million the program stops with "stack overflow: the recursion is too deep".
 
-- a program in `edoxac/tests/classic/` as one would write it by the reference, with its expected
-  output, run by `edoxac/tests/run.sh` in a small size;
-- a larger size, by hand, for time, memory and depth: does a deep recursion that is not a tail call
-  end with an answer or a clear error, and does a tail call run in constant space;
-- what was awkward to write, or missing in the library, noted here: that is as much the purpose as the
-  test itself.
+**What was awkward or missing**, in the order in which it seems worth mending:
 
-Known before the start: `int` wraps around in silence, so the factorial of 21 is wrong without
-an error. The test should state what Edoxa is meant to do; that is a decision (an error at run time,
-big integers, or both).
+1. **Overflow.** 21! is wrong, without an error (`-4249290049419214848`). *To decide:* an error at run time
+   (proposed; measure its cost first), then big integers as a type of their own.
+2. **Memory of `map`.** A list of numbers takes about 100 bytes for an element; `map` over it adds about
+   390 more, a loop of one's own about 170. The closure in `map` is called through a variable, so `map` is
+   nondet, and probably keeps what it needs to come back. It is most of the memory of `word_count`.
+3. **An error that does not say what is wrong:** `printf "%d" [i (length L)]` gives only "type error in
+   printf(...)". It should say that `length` is a predicate and not a function: that is the first
+   mistake one makes.
+4. **Small things missing in the library:** `bool` (the sieve declares a kind of its own); `length` as a
+   function; lower case and classes of characters (letter, digit); a range of numbers `[A, ..., B]`.
+5. **Arrays** are persistent: each `set_array` copies a path. A mutable array that one
+   process owns would make the sieve faster and smaller.
 
 ### Private names in modules
 

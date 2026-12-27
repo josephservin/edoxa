@@ -1,0 +1,5 @@
+1024 trees of depth 4: 31744 nodes
+256 trees of depth 6: 32512 nodes
+64 trees of depth 8: 32704 nodes
+16 trees of depth 10: 32752 nodes
+the long-lived tree of depth 10: 2047 nodes

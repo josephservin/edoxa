@@ -1,0 +1,29 @@
+ack 2 3 = 9
+ack 3 9 = 4093
+as a relation: ack 2 3 = 9
+50000001 is not even
+50000001 is odd
+is_even
+17984 primes up to 200000
+16384 trees of depth 4: 507904 nodes
+4096 trees of depth 6: 520192 nodes
+1024 trees of depth 8: 523264 nodes
+256 trees of depth 10: 524032 nodes
+64 trees of depth 12: 524224 nodes
+16 trees of depth 14: 524272 nodes
+the long-lived tree of depth 14: 32767 nodes
+9 queens: 352 solutions
+26 lines, 191 words, 71 different
+   13  q
+   12  int
+   12  n
+    8  a
+    6  d
+    6  list
+    6  numbers
+    6  place
+    6  qs
+    5  safe
+Edoxa runtime error: no/such/file: No such file or directory
+exit status 1
+let a = 7 in (a - 3) * (a + 3) / 0: division by zero
