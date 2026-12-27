@@ -43,6 +43,7 @@ TypeDef *typeDefByName(const std::string &Qualified);
 TypeP expandType(const TypeP &T);
 
 const Scope &scopeOf(const Module *M);
+const Scope *scopeNamed(const std::string &Module); // null if there is no such module
 
 // Passes, in order. Each returns false when errors were reported.
 bool resolveProgram(Program &P);   // names, scopes, kinds and constructors

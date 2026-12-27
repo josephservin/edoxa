@@ -35,6 +35,7 @@ struct Macro {
   bool IsOp = false; // A unless C; Name is the operator
   OpDef Op;
   bool OpGiven = false; // its priority is written
+  bool Private = false;
 };
 using MacroP = std::shared_ptr<Macro>;
 using MacroTable = std::map<std::string, std::vector<MacroP>>;
@@ -45,7 +46,9 @@ using MacroFinder = std::function<const MacroTable *(const std::string &)>;
 // Reads a definition, from its name on; false after an error
 bool readMacro(Reader &R, Macro &Out);
 
-// Adds to Out the macros in Toks, and those of the modules it accumulates
+// Adds to Out the macros in Toks, and those of the modules it accumulates, for the modules
+// that accumulate this one. A private macro p of the module m is there as m:p, a name that
+// nobody can write, since the bodies of the public ones may use it
 void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTable &Out, const MacroFinder &Imported);
 
 class Expander {

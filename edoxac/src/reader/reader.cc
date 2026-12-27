@@ -116,6 +116,7 @@ TermP Reader::binder(int MaxPrec) {
 
 static TermP written(TermP T, const Token &Name) {
   T->Written = !Name.Foreign;
+  T->Of = Name.Of;
   T->Qualified = Name.Qualified;
   return T;
 }

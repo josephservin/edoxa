@@ -1,0 +1,50 @@
+-- Accumulated by hygiene and hygiene_wrong
+module near_e.
+accumulate lists.
+private type hidden int -> o.
+hidden(1).
+hidden(2).
+type seen_here int -> o.
+seen_here(3).
+private kind state ::= start | after_ int.
+private func next state -> state.
+next start = after_ 1.
+next (after_ N) = after_ (N + 1).
+type run_state state_of -> int -> o.
+kind state_of type.
+private type wrap state -> state_of.
+run_state(wrap start, 0).
+run_state(wrap (after_ N), N).
+
+-- macros that others use, with what others do not know
+macro each_hidden G = forall (hidden X) (G X).
+macro all_hidden L = findall(X\ hidden(X), L).
+macro first_state = wrap(next start).
+macro longer L N = (length L M, N is M + 100).
+macro assumed X G = (hidden X => G).
+
+-- private macros, used in the bodies of public ones; also one that is defined later
+private macro twice_of X = X + X.
+macro four_times X = twice_of (twice_of X).
+macro later_one X = defined_later X.
+private macro defined_later X = X * 10.
+private macro A orelse B = (if A then true else B).
+macro try_both A B = (A orelse B).
+private macro sum_up [] = 0.
+private macro sum_up [X | Xs] = X + sum_up Xs.
+macro total_of L = sum_up L.
+
+-- a macro for declarations: its predicate uses private names of this module
+macro watcher Name Value {
+    private type Name ## "_test"  int -> o.
+    Name ## "_test" X :- hidden X, X = Value.
+    type Name  o.
+    Name :- (Name ## "_test" Value), print(#Name), print(" sees "), print(Value), print("\n").
+    private_facts Name.
+}
+private macro private_facts Name {
+    type Name ## "_state"  int -> o.
+    Name ## "_state" N :- next (next start) = after_ N.
+}
+-- a name that the module does not have is looked up where the macro is used
+macro show_mine X = my_text X.

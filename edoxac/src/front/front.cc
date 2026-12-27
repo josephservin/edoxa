@@ -73,6 +73,7 @@ TypeP parseType(const TermP &T, std::map<std::string, int> &Vars) {
   }
   TypeP C = Type::con(T->Name, Args);
   C->Written = T->Written;
+  C->Of = T->Of;
   return C;
 }
 
@@ -436,6 +437,7 @@ GoalP Converter::goal(const TermP &T) {
   }
   GoalP G = call(N, Args, Line);
   G->Written = T->Written;
+  G->Of = T->Of;
   return G;
 }
 
@@ -570,6 +572,11 @@ public:
       error(Mc->Line, "one macro " + Mc->Name + " stands for a term and another for declarations");
       return;
     }
+    if (!Ms.empty() && Ms[0]->Private != Private) {
+      error(Mc->Line, "one macro " + Mc->Name + " is private and another is not");
+      return;
+    }
+    Mc->Private = Private;
     auto Op = Macros.Ops.find(Mc->Name);
     if (Mc->IsOp && Op == Macros.Ops.end()) {
       Macros.Ops[Mc->Name] = Mc->Op;
@@ -671,15 +678,15 @@ public:
   // private type p ...   private kind k ...   Only in this module. True: it was read
   bool Private = false; // the declaration that is being read
   bool privateWord() {
-    static const std::set<std::string> Later = {"macro", "accumulate", "import"};
-    static const std::set<std::string> Now = {"type", "func", "kind", "typeabbrev"};
+    static const std::set<std::string> Later = {"accumulate", "import"};
+    static const std::set<std::string> Now = {"type", "func", "kind", "typeabbrev", "macro"};
     const Token &N = R.peek(1);
     if (!R.isName("private") || N.Kind != tok_name || (!Now.count(N.Text) && !Later.count(N.Text)) ||
         R.peek(2).Kind == tok_end) { // (private(X) :- ... stays a clause)
       return false;
     }
     if (Later.count(N.Text)) {
-      error(R.cur().Line, "private " + N.Text + ": only type, func, kind and typeabbrev can be private so far");
+      error(R.cur().Line, "private " + N.Text + ": only type, func, kind, typeabbrev and macro can be private so far");
     } else {
       Private = true;
     }

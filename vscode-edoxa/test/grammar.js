@@ -69,6 +69,8 @@ const SCOPES = [
   ['model m', 'state', 'keyword.other.model.edoxa'],
   ['at X Y', 'knows', undefined], // an ordinary name outside blocks
   ['at X Y', 'put_map', 'support.function.library.edoxa'],
+  ['private macro', 'private', 'storage.modifier.private.edoxa'],
+  ['private macro', 'doubled', 'entity.name.function.preprocessor.edoxa'],
   ['private kind', 'private', 'storage.modifier.private.edoxa'],
   ['private kind', 'shade', 'entity.name.type.edoxa'],
   ['private type', 'private', 'storage.modifier.private.edoxa'],

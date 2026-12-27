@@ -1,0 +1,41 @@
+-- A macro means the names of its own module, whatever is declared where it is used
+module hygiene.
+accumulate lists, near_e.
+
+type hidden int -> o.
+hidden(9).
+type length list A -> int -> o.
+length(_, 0).
+func next int -> int.
+next N = N - 1.
+kind state ::= start.
+type wrap int -> string.
+type near o.
+
+type my_text int -> string -> o.
+my_text(N, S) :- S = "my " ^ int_to_string N.
+
+-- macros and operators of the same names as private ones
+macro twice_of X = X - 1.
+macro A orelse B = (A, B).
+type defined_later o.
+
+type big int -> o.
+big(X) :- X > 0.
+
+watcher eve 2.
+
+main :-
+    all_hidden L, print(L), print("\n"),
+    each_hidden big, each_hidden (Y\ Y < 3), print("each\n"),
+    run_state first_state S, print(S), print("\n"),
+    longer [1, 2, 3] N, print(N), print("\n"),
+    length([1, 2, 3], M), print(M), print("\n"),
+    assumed 5 (all_hidden K), print(K), print("\n"),
+    A is four_times 3, B is later_one 4, C is twice_of 7, D is total_of [1, 2, 3], print([A, B, C, D]), print("\n"),
+    try_both (hidden 1) (hidden 9), print("mine\n"),
+    (hidden 9 orelse true), print("both\n"),
+    -- the arguments are of the user
+    each_hidden (Z\ (hidden Q, Z < Q)), print("arguments\n"),
+    eve, eve_state E, print(E), print("\n"),
+    show_mine 4 T, print(T), print("\n").

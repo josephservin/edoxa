@@ -322,7 +322,7 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Private names in modules
 
-*Status: designed 2026-12-27; steps 1 to 4 are done, the others are not started.*
+*Status: designed 2026-12-27; steps 1 to 5 are done, the others are not started.*
 
 **What happened before** (each tried with a small program):
 
@@ -407,7 +407,7 @@ say "a value that stacks keeps private".
    `edoxac/tests/nearest/`). Among all readings of a clause, those stay that take the
    module's own declarations in the most places. It counts only for names that are written in the module
    (`Term::Written`): a name from a macro of another module or from a block would otherwise mean, in
-   silence, what the user happens to have declared. Those stay an error until step 5. Seen
+   silence, what the user happens to have declared. (For macros solved in step 5.) Seen
    on the way, and not changed: `secret(X) => G` always takes the first `secret` in
    sight, whatever its type, and says nothing if two accumulated modules have one; and a
    predicate that is declared twice in one module, with two types, gives all its clauses to
@@ -416,14 +416,15 @@ say "a value that stacks keeps private".
    the declaration, and the type checker puts the plain name back. It makes the advice in the
    errors true, and a macro can already say `a.hidden` to mean its own module's.
 3. `private type` and `private func` (rule 1): *done 2026-12-27*, for predicates and functions, also in
-   `extern` blocks; `Scope::Hidden` keeps them for the errors. Until step 5 a macro whose body
-   uses a private name works only in its own module.
+   `extern` blocks; `Scope::Hidden` keeps them for the errors.
 4. `private kind`, private constructors, `private typeabbrev` (rules 4 and 5): *done 2026-12-27*. In the
    one table of kinds a private one has the name `module.kind`; `Resolver::kinds` finds the kind that
    a type means, `open` checks rule 4. Types that a block writes (`agent`, `list`) never
    mean a private kind of the user. Not in the design: an agent block over a private kind is an
    error of rule 4, since the predicate that the block makes is public.
-5. Macros (rule 6), and `private macro`: tokens of a body must remember the macro's module.
+5. Macros (rule 6), and `private macro`: *done 2026-12-27*. A token of a body remembers the macro's
+   module (`Token::Of`, `Term::Of`), and `rank` in `typecheck.cc` says how near a declaration is to a
+   name. A private macro `p` of `m` is there for other modules as `m:p`, a name that nobody can write.
 6. `private accumulate` (rule 7), also for macros.
 7. The helpers of the library become private, one module after the other. The blocks
    (`agent`, `system`, `model`) write names of the library into the user's module: what they use

@@ -1,0 +1,6 @@
+hygiene_wrong.edoxa:4: error: undefined symbol twice_of/1
+hygiene_wrong.edoxa:5: error: undefined predicate hidden/4
+hygiene_wrong.edoxa:6: error: undefined predicate my_text/2 (this line uses a macro: show_mine, near_e.edoxa:50)
+hygiene_wrong.edoxa:7: error: hidden is private in near_e (near_e.edoxa:4)
+hygiene_wrong.edoxa:8: error: type error: variable X has type int but is expected to have type list T50 (this line uses a macro: longer, near_e.edoxa:23)
+hygiene_wrong.edoxa:9: error: undefined symbol near_e.twice_of/1 (the module near_e has none that fits)

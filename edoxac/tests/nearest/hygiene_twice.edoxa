@@ -1,0 +1,6 @@
+module hygiene_twice.
+accumulate near_e.
+macro pub X = X.
+private macro pub X Y = X.
+macro four_times X = X.          -- a public one of near_e
+main :- true.

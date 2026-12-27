@@ -1,0 +1,10 @@
+module hygiene_wrong.
+accumulate near_e.
+type p int -> o.
+p(X) :- X is twice_of 3.
+p(X) :- hidden 1 orelse hidden X.
+p(X) :- show_mine X X.
+p(X) :- hidden X.
+p(X) :- longer X X.
+p(X) :- X is near_e.twice_of 3.
+main :- p(1).

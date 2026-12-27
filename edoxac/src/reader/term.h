@@ -21,6 +21,8 @@ struct Term {
   // This name is written in the module itself, not made by a block or by the macro of
   // another module: a declaration of the module is taken before an accumulated one
   bool Written = false;
+  // This name is from the body of a macro of this other module, and is looked up there first
+  const std::string *Of = nullptr;
   // module.name: Name is both, until the type checker has found what it means
   bool Qualified = false;
 

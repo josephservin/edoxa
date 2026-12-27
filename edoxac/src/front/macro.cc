@@ -5,6 +5,13 @@
 #include <cctype>
 #include <set>
 
+// The module of a file, always at the same address
+static const std::string *moduleOf(const std::string &File) {
+  static std::set<std::string> Names;
+  std::string N = File.substr(File.rfind('/') + 1);
+  return &*Names.insert(N.substr(0, N.rfind('.'))).first;
+}
+
 static bool isPunct(const Token &T, const char *P) { return T.Kind == tok_punct && T.Text == P; }
 static bool isName(const Token &T, const char *N) { return T.Kind == tok_name && T.Text == N; }
 
@@ -132,15 +139,28 @@ void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTa
   R.Ops = &Ops;
   bool Start = true, Predicate = false; // Predicate: the module declares a predicate macro
   int Depth = 0;
+  std::vector<MacroP> Own;
+  std::map<std::string, std::string> Private; // p: m:p
   while (!R.atEnd()) {
+    bool IsPrivate = Start && !Depth && R.isName("private") && R.peek(1).Kind == tok_name;
+    if (IsPrivate) {
+      R.advance();
+    }
     if (Start && !Depth && R.isName("macro") && !Predicate) {
       R.advance();
       auto M = std::make_shared<Macro>();
       if (readMacro(R, *M)) {
-        Out[M->Name].push_back(M);
         if (M->IsOp) {
           Ops.insert({M->Name, M->Op});
         }
+        if (IsPrivate || Private.count(M->Name)) {
+          M->Private = true;
+          std::string N = *moduleOf(File) + ":" + M->Name;
+          Private[M->Name] = N;
+          M->Name = M->Pattern->Name = N;
+        }
+        Own.push_back(M);
+        Out[M->Name].push_back(M);
       }
       continue;
     }
@@ -169,6 +189,13 @@ void scanMacros(const std::vector<Token> &Toks, const std::string &File, MacroTa
     Depth -= R.isPunct("}");
     Start = R.cur().Kind == tok_end || R.isPunct("}");
     R.advance();
+  }
+  for (auto &M : Own) {
+    for (auto &T : M->Body) {
+      if (auto It = Private.find(T.Text); T.Kind == tok_name && It != Private.end()) {
+        T.Text = It->second;
+      }
+    }
   }
 }
 
@@ -319,6 +346,7 @@ static Token given(const TermP &T, int Line, const std::map<std::string, OpDef> 
     K.Kind = tok_name;
     K.Text = T->Name;
     K.Foreign = !T->Written;
+    K.Of = T->Of;
     K.Qualified = T->Qualified;
   } else if (T->K == Term::Int && T->I >= 0) {
     K.Kind = tok_int;
@@ -401,7 +429,10 @@ bool Expander::fill(const Macro &M, const Bindings &B, int Line, std::vector<Tok
       continue;
     }
     Token K = T;
-    K.Foreign = T.Foreign || M.File != File;
+    if (M.File != File) {
+      K.Foreign = true;
+      K.Of = moduleOf(M.File);
+    }
     if (T.Kind == tok_var && !T.Given && T.Text != "_") {
       K.Text += New;
     }

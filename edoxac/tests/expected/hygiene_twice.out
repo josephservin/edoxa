@@ -1,0 +1,2 @@
+hygiene_twice.edoxa:4: error: one macro pub is private and another is not
+hygiene_twice.edoxa:5: error: the module already has a macro four_times, from near_e.edoxa

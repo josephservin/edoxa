@@ -187,8 +187,8 @@ on lists beside the one of `lists`, and a new predicate in a library does not br
 What does not fit is no rival: with its own `append` on `list int`, the module still uses
 `append` of `lists` for lists of strings. Between two accumulated modules neither is
 nearer: "ambiguous call". The preference holds for names that are written in the module, also in its own
-macros. It does not hold for names that come from a macro of another module or that a
-block writes; if such a name fits two declarations, it is still an error.
+macros. For a name from a macro of another module that module is the nearest (§14.11). A name
+that a block writes has no preference: if it fits two declarations, it is an error.
 
 **A name with its module.** `lists.member(X, L)` is the `member` that the module `lists`
 declares, whatever other modules declare. There is no space around the point.
@@ -207,7 +207,7 @@ the module itself, one that it accumulates, also through others, or `builtin`. T
 be declared in that very module, not in one that it accumulates. Declarations and heads of clauses have no
 module, and a macro cannot be named with its module.
 
-**Private names.** `private` before `type`, `func`, `kind` or `typeabbrev` keeps what is
+**Private names.** `private` before `type`, `func`, `kind`, `typeabbrev` or `macro` keeps what is
 declared inside its module:
 
 ```prolog
@@ -228,11 +228,12 @@ private func weight  person -> int.
   public and `show_it` with two private.
 - In an `extern` block it hides a C function, so that only the predicate around it is
   public.
-- Everything else is public. Macros and `accumulate` cannot be private yet.
+- Everything else is public. `accumulate` cannot be private yet.
 - It hides names, not data: a proof (`explain`) and the rules of a program (`theory_of`) still
   show private predicates, `print` and `to_json` show private constructors, and
-  `from_json`, `samples` or a term from the network can build a value that the module would not have built. A macro whose body uses a private name can be used only in its own
-  module.
+  `from_json`, `samples` or a term from the network can build a value that the module would
+  not have built.
+- A public macro may use private names of its module in its body, also private macros (§14.11).
 - `private` is a word only before a declaration; elsewhere it is a name like others.
 
 A **private constructor** of a public kind hides how a value is made:
@@ -2332,7 +2333,23 @@ facts prime [2, 3, 5, 7].
   capture those of an argument. An argument is a term, not text, so `twice (1 + 2)` needs no parentheses in the body.
 - **Arguments** are seen as they are written. If no pattern fits, macros in them are replaced first.
 - **Repetition** is by recursion over a list. A macro that does not end is an error.
-- A macro is known from its definition on, and in the modules that accumulate its module. Its name cannot be that of a
+- **The names of a body** belong to the module of the macro. They are looked up there first, private ones too, and
+  only then where the macro is used:
+
+  ```prolog
+  module near.
+  private type hidden  int -> o.
+  hidden 1.
+  macro each_hidden G = forall (hidden X) (G X).
+  ```
+
+  In a module that accumulates `near`, `each_hidden (Y\ Y < 3)` works, although `hidden` is not known there, and it means
+  the same if that module has a `hidden` of its own. The arguments are the user's: a `hidden` in them is the one of
+  the user. A name that the module of the macro does not have, such as a predicate that the user is asked to
+  define, is the one that is known where the macro is used.
+- `private macro` is for the module and for the bodies of its other macros. Others can have a macro, an operator
+  or a predicate of the same name.
+- A macro is known from its definition on, and in the modules that accumulate its module, unless it is private. Its name cannot be that of a
   predicate, function or kind of the module.
 - Macros only rewrite: they do not compute. Use the predicates of the program for that.
 

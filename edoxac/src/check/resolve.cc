@@ -22,6 +22,15 @@ TypeDef *typeDefByName(const std::string &Q) {
 
 const Scope &scopeOf(const Module *M) { return Scopes.at(M); }
 
+const Scope *scopeNamed(const std::string &Module) {
+  for (auto &S : Scopes) {
+    if (S.first->Name == Module) {
+      return &S.second;
+    }
+  }
+  return nullptr;
+}
+
 static std::string key(const std::string &N, size_t A) { return N + "/" + std::to_string(A); }
 
 // module.name: false if N has no module
@@ -160,8 +169,8 @@ public:
   }
 
   // The kinds in T, a type of the module M. A private kind has the name module.kind in the
-  // table, and is meant by its name alone in its module; a.shape is the kind shape, if the
-  // module a declares it and is visible
+  // table, and is meant by its name alone in its module and in the macros of the module; a.shape is
+  // the kind shape, if the module a declares it and is visible
   void kinds(const TypeP &T, const Module &M, const std::string &File, int Line) {
     for (auto &A : T->Args) {
       kinds(A, M, File, Line);
@@ -173,11 +182,20 @@ public:
       T->Name = M.Name + "." + T->Name;
       return;
     }
-    const std::set<std::string> &Modules = Scopes[&M].Modules;
+    std::set<std::string> Modules = Scopes[&M].Modules;
+    if (T->Of) {
+      if (typeDefByName(*T->Of + "." + T->Name)) {
+        T->Name = *T->Of + "." + T->Name;
+        return;
+      }
+      if (const Scope *S = scopeNamed(*T->Of)) {
+        Modules.insert(S->Modules.begin(), S->Modules.end());
+      }
+    }
     std::string Mod, Plain, Why;
     bool Split = splitName(T->Name, Mod, Plain);
     TypeDef *D = typeDefByName(T->Name);
-    if (D && (!D->Private || D->Module == M.Name)) {
+    if (D && (!D->Private || D->Module == M.Name || (T->Of && D->Module == *T->Of))) {
       return;
     }
     if (D) {
@@ -222,8 +240,10 @@ public:
   void open(const std::string &Name, const std::vector<TypeP> &Ts, const std::string &File, int Line) {
     for (auto &T : Ts) {
       if (const TypeDef *D = closed(T)) {
-        LogErrorAt(File, Line, Name + " is public, but its type mentions the kind " + D->Name.substr(D->Name.rfind('.') + 1) +
-                                   ", which is private (line " + std::to_string(D->Line) + ")");
+        std::string Kind = D->Name.substr(D->Name.rfind('.') + 1);
+        LogErrorAt(File, Line, Name + " is public, but its type mentions the kind " + Kind +
+                                   (D->File == File ? ", which is private (line " + std::to_string(D->Line) + ")"
+                                                    : ": " + privateIn(Kind, D->Module, D->File, D->Line)));
         return;
       }
     }
@@ -339,6 +359,8 @@ public:
       for (Module *X : closure(M.get())) {
         Modules.insert(X->Name);
       }
+    }
+    for (auto &M : P.Modules) {
       for (auto &C : M->Constants) {
         kinds(C.Ty, *M, C.File, C.Line);
       }

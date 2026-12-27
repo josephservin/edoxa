@@ -295,9 +295,9 @@ clause      ::= atom [ ':-' goal ] [ 'because' string [ list ] ] '.'     (* a re
             |   atom '=' term [ ':-' goal ] '.'
             |   atom '-->' dcgbody '.'
             |   'check' string ':-' goal '.'                                 (* run by the compiler *)
-            |   'macro' const { pattern } '=' term '.'                       (* rewrites terms *)
-            |   'macro' const { pattern } '{' { item } '}'                   (* makes declarations and clauses *)
-            |   'macro' [ ( 'infix' | 'infixl' | 'infixr' ) int ] pattern const pattern ( '=' term '.' | '{' { item } '}' )
+            |   [ 'private' ] 'macro' const { pattern } '=' term '.'                       (* rewrites terms *)
+            |   [ 'private' ] 'macro' const { pattern } '{' { item } '}'                   (* makes declarations and clauses *)
+            |   [ 'private' ] 'macro' [ ( 'infix' | 'infixl' | 'infixr' ) int ] pattern const pattern ( '=' term '.' | '{' { item } '}' )
                                                                              (* const is an infix operator *)
             |   'never' string [ list ] ':-' goal '.'
 

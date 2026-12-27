@@ -30,6 +30,7 @@ struct Type {
   std::string Name;       // Con: qualified type constructor, e.g. "list.list", "int"
   std::vector<TypeP> Args; // Con arguments; Pred/Func argument types (Func: result last)
   bool Written = false;    // Con: the name is written in the module itself (see Term)
+  const std::string *Of = nullptr; // ... or in a macro of this module
 
   static TypeP var(int Id);
   static TypeP con(const std::string &Name, std::vector<TypeP> Args = {});
@@ -136,6 +137,7 @@ struct Goal {
   TermP A, B;                  // Unify
   std::string Name;            // Call: name as written (possibly qualified)
   bool Written = false;        // ... in the module itself (see Term)
+  const std::string *Of = nullptr; // ... or in a macro of this module
   std::vector<TermP> Args;     // Call / HOCall arguments (HOCall: closure first)
   std::vector<SelectBranch> Branches; // Select
   std::vector<struct AssumedClause> Assumed; // Assume

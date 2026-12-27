@@ -113,10 +113,10 @@ struct Matrix {
     if (Kind) {
       std::set<std::string> Told;
       for (auto &C : Kind->Ctors) {
-        if (hidden(*C, From) && !Told.insert(C->Module).second) {
+        bool Known = Here.count(C.get()) > 0; // also a hidden one, by a macro of its module
+        if (!Known && hidden(*C, From) && !Told.insert(C->Module).second) {
           continue; // once for all of them
         }
-        bool Known = Here.count(C.get()) > 0;
         size_t A = Known ? C->Args.size() : 0;
         auto Sub = Known ? missing(specialize(Rows, C.get(), nullptr), A + N - 1) : missing(Default, N - 1);
         for (auto &T : Sub) {

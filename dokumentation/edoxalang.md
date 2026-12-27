@@ -499,7 +499,7 @@ How it works:
 - **To say which one:** `lists.member(X, L)`, the module, a point and the name, without
   spaces, is always the `member` of `lists`.
 - **What does not become visible:** what is declared with `private type`,
-  `private func` or `private kind`. It is for the module itself, and other files can use
+  `private func`, `private kind` or `private macro`. It is for the module itself, and other files can use
   the same names for something else. A kind can also be public and its constructors private: then
   others can use its values, but only the module can make them.
 - **Several at once:** `accumulate agents, lists.`

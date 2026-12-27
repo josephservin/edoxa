@@ -6,7 +6,8 @@
 // constructors, functions or predicates (overloading); the checker carries a
 // set of type assignments, one per consistent combination of choices, and
 // requires exactly one to survive. The nearest name wins: a name that is written in
-// the module means the module's own declaration, if that fits, before an accumulated one.
+// the module means the module's own declaration, if that fits, before an accumulated one; a
+// name in a macro means first what it means in the module of the macro.
 #include "check/check.h"
 #include "front/front.h"
 #include "logger/logger.h"
@@ -51,7 +52,44 @@ public:
 
   // ---- the nearest name ------------------------------------------------------
 
-  template <typename T> bool own(const T *D) const { return D && D->Module == S.M->Name; }
+  // How near a declaration is to a name: 0 for an accumulated one, 1 for one of the module.
+  // For a name from a macro of another module: 2 for a declaration of that module, 1 for one
+  // that is visible there, 0 for one that is visible only here
+  template <typename N, typename T> int rank(const N &Name, const T *D) const {
+    if (!D) {
+      return 0;
+    }
+    if (Name.Of) {
+      const Scope *O = scopeNamed(*Name.Of);
+      return D->Module == *Name.Of ? 2 : O && O->Modules.count(D->Module) ? 1 : 0;
+    }
+    return Name.Written && D->Module == S.M->Name;
+  }
+
+  // The declarations that a name may mean: Look gives those of a scope
+  template <typename N, typename F> auto seen(const N &Name, F Look) const {
+    auto Out = Look(S);
+    const Scope *O = Name.Of ? scopeNamed(*Name.Of) : nullptr;
+    if (O && O != &S) {
+      auto There = Look(*O);
+      for (auto *D : Out) {
+        if (std::find(There.begin(), There.end(), D) == There.end()) {
+          There.push_back(D);
+        }
+      }
+      return There;
+    }
+    return Out;
+  }
+  template <typename N> std::vector<PredDecl *> preds(const N &Of, size_t A) const {
+    return seen(Of, [&](const Scope &X) { return X.preds(Of.Name, A); });
+  }
+  template <typename N> std::vector<PredDecl *> funcs(const N &Of, size_t A) const {
+    return seen(Of, [&](const Scope &X) { return X.funcs(Of.Name, A); });
+  }
+  template <typename N> std::vector<Ctor *> ctors(const N &Of, size_t A) const {
+    return seen(Of, [&](const Scope &X) { return X.ctors(Of.Name, A); });
+  }
 
   static bool sameType(const TypeP &A, const TypeP &B, std::map<int, int> &To, std::map<int, int> &From) {
     if (A->K != B->K || A->Name != B->Name || A->Args.size() != B->Args.size()) {
@@ -79,18 +117,18 @@ public:
     return Type::func(Ts);
   }
 
-  // Without the accumulated declarations that have the type of one of the module: they
-  // could never be taken, and each would double the number of assignments. Where the
-  // types differ, prefer() decides when the whole clause is known
-  template <typename T> std::vector<T *> nearest(std::vector<T *> Ds, bool Written) const {
-    if (!Written || Ds.size() < 2 || std::none_of(Ds.begin(), Ds.end(), [&](T *D) { return own(D); })) {
+  // Without the declarations that have the type of a nearer one: they could never be
+  // taken, and each would double the number of assignments. Where the types differ,
+  // prefer() decides when the whole clause is known
+  template <typename N, typename T> std::vector<T *> nearest(const N &Name, std::vector<T *> Ds) const {
+    if (Ds.size() < 2 || (!Name.Written && !Name.Of)) {
       return Ds;
     }
     std::vector<T *> Out;
     for (T *D : Ds) {
-      if (own(D) || std::none_of(Ds.begin(), Ds.end(), [&](T *O) {
+      if (std::none_of(Ds.begin(), Ds.end(), [&](T *O) {
             std::map<int, int> To, From;
-            return own(O) && sameType(typeOf(O), typeOf(D), To, From);
+            return rank(Name, O) > rank(Name, D) && sameType(typeOf(O), typeOf(D), To, From);
           })) {
         Out.push_back(D);
       }
@@ -98,20 +136,21 @@ public:
     return Out;
   }
 
-  // Keep the assignments that take declarations of the module in the most places: E goes
-  // if another one takes them wherever E does, and somewhere else too
+  // Keep the assignments that take the nearest declarations: E goes if another one takes a
+  // declaration at least as near at every name, and a nearer one somewhere
   void prefer(Envs &Es) const {
-    std::map<std::set<const void *>, std::vector<size_t>> By;
+    using Taken = std::set<std::pair<const void *, int>>; // a name, and 1 up to the rank
+    std::map<Taken, std::vector<size_t>> By;
     for (size_t I = 0; I < Es.size(); ++I) {
-      std::set<const void *> Own;
+      Taken Own;
       for (auto &D : Es[I].Terms) {
-        if (D.first->Written && (own(D.second.C) || own(D.second.P))) {
-          Own.insert(D.first);
+        for (int R = std::max(rank(*D.first, D.second.C), rank(*D.first, D.second.P)); R > 0; --R) {
+          Own.insert({D.first, R});
         }
       }
       for (auto &D : Es[I].Calls) {
-        if (D.first->Written && own(D.second)) {
-          Own.insert(D.first);
+        for (int R = rank(*D.first, D.second); R > 0; --R) {
+          Own.insert({D.first, R});
         }
       }
       By[Own].push_back(I);
@@ -406,8 +445,8 @@ public:
       return term(T->Lam->Params[1], Expected, std::move(In));
     }
 
-    if (S.ctors(T->Name, T->Args.size()).empty() && S.funcs(T->Name, T->Args.size()).empty()) {
-      addRep(S.funcs(T->Name, T->Args.size() + 1), T->Args, T->Line);
+    if (ctors(*T, T->Args.size()).empty() && funcs(*T, T->Args.size()).empty()) {
+      addRep(funcs(*T, T->Args.size() + 1), T->Args, T->Line);
     }
     size_t N = T->Args.size();
     if (T->isAtom("$typerep")) {
@@ -440,16 +479,16 @@ public:
       return Out;
     }
 
-    std::vector<Ctor *> Cs = nearest(S.ctors(T->Name, N), T->Written);
-    std::vector<PredDecl *> Fs = nearest(S.funcs(T->Name, N), T->Written);
+    std::vector<Ctor *> Cs = nearest(*T, ctors(*T, N));
+    std::vector<PredDecl *> Fs = nearest(*T, funcs(*T, N));
     std::vector<PredDecl *> Closures;
-    for (PredDecl *P : S.callables(T->Name, N)) {
+    for (PredDecl *P : seen(*T, [&](const Scope &X) { return X.callables(T->Name, N); })) {
       size_t A = P->IsFunc ? P->arity() - 1 : P->arity();
       if (P->IsFunc ? A > N : A >= N) {
         Closures.push_back(P);
       }
     }
-    Closures = nearest(Closures, T->Written);
+    Closures = nearest(*T, Closures);
     bool Apply = T->Name == "call" && N >= 1;
     if (Cs.empty() && Fs.empty() && Closures.empty() && !Apply) {
       if (!Reported) {
@@ -575,8 +614,7 @@ public:
     if (T->Name == "call") {
       return true;
     }
-    return !S.preds(T->Name, T->Args.size()).empty() && S.ctors(T->Name, T->Args.size()).empty() &&
-           S.funcs(T->Name, T->Args.size()).empty();
+    return !preds(*T, T->Args.size()).empty() && ctors(*T, T->Args.size()).empty() && funcs(*T, T->Args.size()).empty();
   }
 
   // x\ B where B may be a goal or a term
@@ -686,9 +724,9 @@ public:
       return Out;
     }
     case Goal::Call: {
-      std::vector<PredDecl *> Ps = S.preds(G->Name, G->Args.size());
+      std::vector<PredDecl *> Ps = preds(*G, G->Args.size());
       if (Ps.empty()) {
-        std::vector<PredDecl *> Longer = S.preds(G->Name, G->Args.size() + 1);
+        std::vector<PredDecl *> Longer = preds(*G, G->Args.size() + 1);
         if (addRep(Longer, G->Args, G->Line)) {
           Ps = Longer;
         }
@@ -696,7 +734,7 @@ public:
       if (Ps.empty()) {
         if (!Reported) {
           std::string Msg = S.missing("predicate", G->Name, G->Args.size());
-          if (!S.funcs(G->Name, G->Args.size() - (G->Args.empty() ? 0 : 1)).empty()) {
+          if (!funcs(*G, G->Args.size() - (G->Args.empty() ? 0 : 1)).empty()) {
             Msg += " (" + G->Name + " is a function; use it in an expression)";
           }
           LogErrorAt(File, G->Line, Msg);
@@ -704,7 +742,7 @@ public:
         }
         return {};
       }
-      Ps = nearest(Ps, G->Written);
+      Ps = nearest(*G, Ps);
       Envs Out;
       for (auto &E0 : In) {
         for (PredDecl *P : Ps) {
@@ -734,7 +772,7 @@ public:
     }
     case Goal::Assume: {
       for (auto &A : G->Assumed) {
-        std::vector<PredDecl *> Ps = S.preds(A.Head->Name, A.Head->Args.size());
+        std::vector<PredDecl *> Ps = preds(*A.Head, A.Head->Args.size());
         if (Ps.empty()) {
           if (!Reported) {
             std::string Msg = S.missing("predicate", A.Head->Name, A.Head->Args.size());

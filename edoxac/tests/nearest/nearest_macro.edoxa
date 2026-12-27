@@ -1,4 +1,4 @@
--- The macro of another module does not mean the names of this one
+-- The macro of another module means the names of that module
 module nearest_macro.
 accumulate near_a.
 type secret int -> o.
