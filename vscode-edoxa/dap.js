@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Minimal Debug Adapter Protocol (DAP) server for Edoxa, built on top of the
-// runtime's `--debug-json` protocol (edoxac/runtime/tools.cpp).
+// runtime's `--debug-json` protocol (edoxac/runtime/tools.cc).
 //
 // Speaks standard Content-Length framed JSON-RPC over stdin/stdout with VS Code
 // (or any DAP client). Uses dedicated fds 3 and 4 for the debugged program's

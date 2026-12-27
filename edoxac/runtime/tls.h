@@ -1,4 +1,4 @@
-// Encrypted connections (TLS), as net.cpp uses them
+// Encrypted connections (TLS), as net.cc uses them
 #ifndef EDOXART_TLS_H
 #define EDOXART_TLS_H
 

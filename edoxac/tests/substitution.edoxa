@@ -1,6 +1,6 @@
 module substitution.
 -- Opening an abstraction copies only the top of its body; the rest is done when it
--- is looked at (runtime/term.cpp, "Abstractions as data"). Nothing of that shows.
+-- is looked at (runtime/term.cc, "Abstractions as data"). Nothing of that shows.
 
 kind t  type.
 type a, b  t.

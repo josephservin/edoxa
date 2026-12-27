@@ -9,7 +9,7 @@ const LIB = path.join(__dirname, '..', '..', 'edoxac', 'lib');
 const OUT = path.join(__dirname, '..', 'syntaxes', 'edoxa.tmLanguage.json');
 
 // ---------------------------------------------------------------------------
-// The lexer (edoxac/src/lexer/lexer.cpp)
+// The lexer (edoxac/src/lexer/lexer.cc)
 
 const NAME = "[a-z][A-Za-z0-9_']*";
 const SYM = '[-+*/\\\\^<>=~:.?@#&$]';

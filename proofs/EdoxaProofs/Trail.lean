@@ -1,6 +1,6 @@
 /-
-The trail (runtime/term.cpp: bindRaw, edoxa_mark, edoxa_undo) and the collector's
-treatment of it (runtime/sched.cpp: collect).
+The trail (runtime/term.cc: bindRaw, edoxa_mark, edoxa_undo) and the collector's
+treatment of it (runtime/sched.cc: collect).
 
 Compiled code updates bindings in place. These theorems justify reading the
 states `S` of `Cps.lean` as immutable: undoing to a mark restores the store,

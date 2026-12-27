@@ -5,7 +5,7 @@ file in a running LLDB with  command script import <path>/edoxa_lldb.py
 
 LLDB's own `next`, `finish` and `bt` follow the C stack. In compiled Edoxa the
 rest of a clause runs inside the predicate that the clause has called (see
-src/codegen/codegen.cpp), so these commands would go astray. The commands here
+src/codegen/codegen.cc), so these commands would go astray. The commands here
 follow activations of clauses. An activation is known by the address of its
 frame, which all functions made from the clause keep in the variable __frame.
 
@@ -497,7 +497,7 @@ def parked_at(target, mem, sp):
     if triple.startswith(("arm64", "aarch64")):
         fp, pc = mem.words(sp, 2)
     else:
-        fp, pc = mem.words(sp + 48, 2)  # see edoxa_switch in runtime/context.cpp
+        fp, pc = mem.words(sp + 48, 2)  # see edoxa_switch in runtime/context.cc
     for _ in range(200):
         a = target.ResolveLoadAddress(pc - 1)
         f = a.GetFunction()

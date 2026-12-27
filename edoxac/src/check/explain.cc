@@ -1064,7 +1064,7 @@ struct Explainer {
   void tryAssumed(const AssumedClause &A, std::vector<AssumedClause> &Out) {
     PredDecl *L = A.Closure->Fn;
     const Clause &From = *L->Clauses[0];
-    // the body is V1 = h1, ..., Vn = hn, B (check/flatten.cpp)
+    // the body is V1 = h1, ..., Vn = hn, B (check/flatten.cc)
     if (From.Body->K != Goal::Conj || From.Body->Sub.size() != A.Pred->arity() + 1 ||
         From.Body->Sub.back()->K == Goal::True) {
       return;

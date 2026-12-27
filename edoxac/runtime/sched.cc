@@ -149,7 +149,7 @@ struct Proc {
   bool dontWait = false; // between beginWait and endWait: it has been cancelled
   int noPreempt = 0;
   int pinned = 0; // in a callback from C
-  edoxaCallback *callbacks = nullptr; // the closures that C may call (extern.cpp)
+  edoxaCallback *callbacks = nullptr; // the closures that C may call (extern.cc)
   uint64_t serial = 0; // main: its variables are numbered from 1 on any worker
   unsigned turn = 0; // rotates the choice between enabled branches
   // waiting
@@ -2117,7 +2117,7 @@ extern "C" int edoxa_main(int argc, char **argv, edoxaDirect main_proc) {
     Rng.seed(RtSeed);
   }
   if (Debugging) {
-    NumWorkers = 1; // see "The debugger" in tools.cpp
+    NumWorkers = 1; // see "The debugger" in tools.cc
   }
   traceStart();
   setvbuf(stdout, nullptr, getenv("EDOXA_LINE_BUFFERED") ? _IOLBF : _IOFBF, 1 << 16); // set by debug/edoxa_lldb.py

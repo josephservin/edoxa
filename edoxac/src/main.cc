@@ -57,7 +57,7 @@ struct Options {
   int ExplainMain = 0;
   int CheckSeconds = 10;                    // for check and never, together
   bool Expand = false; // show what macros make
-  bool NoChecks = false, CompileChecks = false; // CompileChecks: see check/checks.cpp
+  bool NoChecks = false, CompileChecks = false; // CompileChecks: see check/checks.cc
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
   std::vector<std::string> ProgramArgs;

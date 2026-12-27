@@ -1,6 +1,6 @@
 // Test of the highlighting, with the engine of VS Code: in every Edoxa file of the
 // project, comments, strings and numbers must be what the lexer of edoxac
-// (edoxac/src/lexer/lexer.cpp) takes for them, and no declaration or block may
+// (edoxac/src/lexer/lexer.cc) takes for them, and no declaration or block may
 // reach into what follows it.
 //   npm install && npm test
 'use strict';

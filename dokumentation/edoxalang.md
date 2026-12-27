@@ -3782,10 +3782,10 @@ and frameworks.
 | ASP bridge | `edoxac/lib/asp.edoxa` | Optional `clingo` integration (`asp_solve`, `asp_solve_one`) returning answer sets as `list (list string)` |
 | Networking & web | `edoxac/lib/http_server.edoxa` | Pure-Edoxa concurrent HTTP/1.1 server on `net.serve_socket` (one π-calculus process per request) |
 | Data & text | `edoxac/lib/regex.edoxa`, `crypto.edoxa`, `zlib.edoxa`, `sqlite.edoxa` | ECMAScript regex (`std::regex`), SHA-256 / HMAC-SHA256 / hex / CSPRNG / constant-time equality, zlib compression (`extern` block), SQLite 3 with prepared statements, bound parameters, and multi-row queries (`extern` block) |
-| C FFI & CPU tuning | `edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h` | `-L`, `-l`, `--link` (with `-x c` and automatic `-I` for `edoxart.h`), `edoxa_string_value`, `extern` blocks that call C and C++ without a wrapper, `-march=native`, `-mcpu=<cpu>` |
-| Determinism & modes | `edoxac/src/check/infer.cpp`, `codegen.cpp` | `mode` checks for `det`, `semidet`, `multi`, and `nondet`; sound least-fixpoint `ALO` with exhaustive DU constructor coverage; compound `sameInput`, nested body test expansion, negated guard exclusion; non-last clause tail-call fix |
+| C FFI & CPU tuning | `edoxac/src/main.cc`, `edoxac/runtime/edoxart.h` | `-L`, `-l`, `--link` (with `-x c` and automatic `-I` for `edoxart.h`), `edoxa_string_value`, `extern` blocks that call C and C++ without a wrapper, `-march=native`, `-mcpu=<cpu>` |
+| Determinism & modes | `edoxac/src/check/infer.cc`, `codegen.cc` | `mode` checks for `det`, `semidet`, `multi`, and `nondet`; sound least-fixpoint `ALO` with exhaustive DU constructor coverage; compound `sameInput`, nested body test expansion, negated guard exclusion; non-last clause tail-call fix |
 | Package manager | `edoxac/tools/edoxa_cli.edoxa` | Self-hosted `edoxa`: SemVer 2.0.0 prereleases, lazy git tag checkouts, non-destructive `add`/`remove`, actionable conflict errors, `[assumes]`/`paradox` checking on composition, sparse HTTP registry (`$EDOXA_REGISTRY`), `fmt`, `lint`, `doc`, and interactive `repl` |
-| Debugging & IDE | `edoxac/runtime/tools.cpp`, `vscode-edoxa/` | `--trace-loc`, `--debug-json` (dedicated pipe FDs), file:line breakpoints (`b file.edoxa:15`), zero-dependency DAP adapter (`dap.js`), baseline LSP server (`lsp.js`) |
+| Debugging & IDE | `edoxac/runtime/tools.cc`, `vscode-edoxa/` | `--trace-loc`, `--debug-json` (dedicated pipe FDs), file:line breakpoints (`b file.edoxa:15`), zero-dependency DAP adapter (`dap.js`), baseline LSP server (`lsp.js`) |
 
 ### D.2. Comparison with Jason and JaCaMo + Moise
 

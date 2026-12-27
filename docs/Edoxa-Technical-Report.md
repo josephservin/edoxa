@@ -537,7 +537,7 @@ source ─lexer─▶ tokens ─reader─▶ terms ─front end─▶ declaratio
 | HLDS (types, predicates, procedures, goals) | `src/hlds/` | 425 |
 | Analyses (resolution, types, flattening, inference) | `src/check/` | 1923 |
 | Code generation | `src/codegen/` | 921 |
-| Driver | `src/main.cpp` | 313 |
+| Driver | `src/main.cc` | 313 |
 | Runtime | `runtime/` | 1396 |
 
 A hand-written lexer and a reader build the terms of a module, the front end

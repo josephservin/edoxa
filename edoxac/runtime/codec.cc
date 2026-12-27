@@ -3,7 +3,7 @@
 // A term is written in prefix form: i<int>;  r<hexadecimal real>;
 // s<length>:<bytes>  c<length>:<constructor><arity>; and its arguments.
 // It is read by the description of the type that is expected (see describe in
-// check/typecheck.cpp), so that whatever arrives, the result is a well-typed
+// check/typecheck.cc), so that whatever arrives, the result is a well-typed
 // term or an error.
 #include "rt.h"
 

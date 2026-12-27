@@ -1,5 +1,5 @@
 module scope.
--- A term remembers its newest constant or variable (runtime/term.cpp, levelOf), so
+-- A term remembers its newest constant or variable (runtime/term.cc, levelOf), so
 -- that binding an older variable need not look at all of it. What it remembers must not
 -- outlive the bindings that it depends on.
 

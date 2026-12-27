@@ -36,11 +36,11 @@ const Scope &scopeOf(const Module *M);
 bool resolveProgram(Program &P);   // names, scopes, kinds and constructors
 bool typecheckProgram(Program &P); // types, overloading, constructor/function resolution
 bool flattenProgram(Program &P);   // function calls, lambdas -> closures
-bool rulesProgram(Program &P);     // rules_of, theory_of: clauses as terms (meta.cpp)
+bool rulesProgram(Program &P);     // rules_of, theory_of: clauses as terms (meta.cc)
 // explain G P becomes G with its proof. Of main, for tests: 1: main is run with its
 // proof; 2: which looks into the library too
 bool explainProgram(Program &P, int OfMain = 0);
-// check and never (checks.cpp). runChecks: compile and run them, as a program of their
+// check and never (checks.cc). runChecks: compile and run them, as a program of their
 // own, and report what they find. In the edoxac that compiles this program,
 // checksMain makes them its main and checksPure refuses what reaches outside
 bool hasChecks(const Program &P);

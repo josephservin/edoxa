@@ -72,7 +72,7 @@ extern "C" {
 alignas(64) edoxaTerm edoxa_small_ints[SmallMax - SmallMin + 1];
 }
 static edoxaTerm *const SmallInts = edoxa_small_ints;
-static_assert(sizeof(edoxaTerm) == 56 && T_INT == 1 && T_STR == 3 && T_STRUCT == 4, "codegen.cpp builds cells with this layout");
+static_assert(sizeof(edoxaTerm) == 56 && T_INT == 1 && T_STR == 3 && T_STRUCT == 4, "codegen.cc builds cells with this layout");
 [[maybe_unused]] static const bool SmallIntsMade = [] {
   for (int64_t v = SmallMin; v <= SmallMax; ++v) {
     SmallInts[v - SmallMin].tag = T_INT;
@@ -1210,7 +1210,7 @@ extern "C" int32_t edoxa_unify(edoxaTerm *a, edoxaTerm *b) {
 // forgets it on backtracking, and tried again when one of its variables is
 // bound: by then it may be an ordinary equation.
 //
-// The compiler relies on values that it takes for bound (infer.cpp), and an
+// The compiler relies on values that it takes for bound (infer.cc), and an
 // equation may now succeed without binding anything. That matters where a
 // procedure commits to a clause by the constructor of an argument: it asks
 // edoxa_needed first. And a condition must not be taken for true, nor a solution

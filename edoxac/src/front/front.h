@@ -10,7 +10,7 @@
 
 // Read a Edoxa source file and build its module: kinds, type declarations,
 // foreign bindings, agent blocks and clauses with their bodies converted to
-// goals. Type names are resolved later (check/resolve.cpp).
+// goals. Type names are resolved later (check/resolve.cc).
 // Macros gives the macros of the modules that it accumulates; Show: print what the
 // macros of a module of the program make
 std::unique_ptr<Module> readModule(const std::string &Path, bool IsLibrary, const MacroFinder &Macros, bool Show);

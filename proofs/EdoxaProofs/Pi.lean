@@ -1,5 +1,5 @@
 /-
-The scheduler (runtime/sched.cpp) against reduction in the pi-calculus.
+The scheduler (runtime/sched.cc) against reduction in the pi-calculus.
 
 Processes are run from a collection of ready ones; a process that reaches a
 choice fires it with a waiting partner, or joins the waiting ones. `Step`

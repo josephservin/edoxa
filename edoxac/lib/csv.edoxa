@@ -2,7 +2,7 @@
 --
 -- A field in double quotes may hold the delimiter, line breaks and quotes
 -- (written twice); records end with LF, CR LF or CR; an empty line is no
--- record. The parsing is done by the runtime (runtime/csv.cpp).
+-- record. The parsing is done by the runtime (runtime/csv.cc).
 module csv.
 accumulate lists, arrays.
 

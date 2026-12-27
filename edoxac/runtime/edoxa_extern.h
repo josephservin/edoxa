@@ -1,6 +1,6 @@
 // The glue of 'extern' blocks. For every function of an extern block edoxac
 // writes a small C++ function that converts the arguments, calls the C or C++
-// code and converts the result (src/extern/extern.cpp); the conversions are
+// code and converts the result (src/extern/extern.cc); the conversions are
 // here. The C++ compiler checks each of them against the real header.
 #ifndef EDOXA_EXTERN_H
 #define EDOXA_EXTERN_H

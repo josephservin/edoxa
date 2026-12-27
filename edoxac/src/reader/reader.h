@@ -11,7 +11,7 @@
 #include "lexer/token.h"
 #include "reader/term.h"
 
-// Operator definitions (see ops.cpp)
+// Operator definitions (see ops.cc)
 enum OpType { xfx, xfy, yfx, fy, fx };
 struct OpDef {
   int Prec = 0;

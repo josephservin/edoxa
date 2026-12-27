@@ -1,5 +1,5 @@
 /-
-The scope of the constants of pi (runtime/term.cpp: Stamp, tooNew, bindRaw).
+The scope of the constants of pi (runtime/term.cc: Stamp, tooNew, bindRaw).
 
 `pi x\ G` binds x to a new constant and proves G. The constants carry increasing
 stamps; a variable remembers the stamp of the newest constant that existed when

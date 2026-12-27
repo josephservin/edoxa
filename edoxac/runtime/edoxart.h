@@ -16,10 +16,10 @@
  *
  *   Processes (the pi-calculus layer) are coroutines with their own C stack. By
  *   default exactly one runs at a time, for a fixed number of steps, and
- *   execution is deterministic; see sched.cpp (--quantum, --workers).
+ *   execution is deterministic; see sched.cc (--quantum, --workers).
  *
  *   Memory is reclaimed by a conservative, non-moving mark-sweep collector
- *   (heap.cpp): pointers to terms may be kept on the C stack and in memory
+ *   (heap.cc): pointers to terms may be kept on the C stack and in memory
  *   from edoxa_alloc, but not in malloc'ed memory.
  */
 #ifndef EDOXART_H
@@ -60,7 +60,7 @@ edoxaTerm *edoxa_closure(edoxaProc cps, edoxaDirect direct, int32_t arity, int32
 int32_t edoxa_unify(edoxaTerm *a, edoxaTerm *b);
 int64_t edoxa_mark(void);
 void edoxa_undo(int64_t mark);
-/* Delayed equations (term.cpp). edoxa_delayed is 0 until the first one, so that
+/* Delayed equations (term.cc). edoxa_delayed is 0 until the first one, so that
    code can skip these calls.
    edoxa_settled: a condition that began at mark has succeeded. 0 if an equation
    that was delayed meanwhile has no solution; an error if that is not known.
@@ -86,7 +86,7 @@ int64_t edoxa_tail(edoxaTailFn fn, edoxaTerm **args, int32_t n);
 int32_t edoxa_run(edoxaTailFn fn, edoxaTerm **args);
 int32_t edoxa_run_pending(void); /* perform the call that edoxa_tail has recorded */
 
-/* Numbers that compiled code keeps in registers (codegen.cpp, "Numbers") */
+/* Numbers that compiled code keeps in registers (codegen.cc, "Numbers") */
 int64_t edoxa_int_value(edoxaTerm *t);   /* an error unless t is a number */
 double edoxa_float_value(edoxaTerm *t);
 const char *edoxa_string_value(edoxaTerm *t, size_t *len); /* NULL unless t is a string */
@@ -149,7 +149,7 @@ edoxaTerm *edoxa_arg(edoxaTerm *t, int32_t i);
 /* pi x\ G: a new constant */
 edoxaTerm *edoxa_fresh(void);
 
-/* D => G: the per-process context of assumed clauses (sched.cpp, "Assumptions").
+/* D => G: the per-process context of assumed clauses (sched.cc, "Assumptions").
    head: the arguments of the clause's head, null where nothing is known of them.
    index: the argument by which the clauses of pred are indexed, or -1. pred: the
    same pointer in all calls for a predicate */
@@ -170,7 +170,7 @@ void edoxa_extern_error(const char *msg);
    them (not so in a piece of another string) */
 const char *edoxa_string_bytes(edoxaTerm *t, size_t *len, int32_t *terminated);
 
-/* extern blocks (extern.cpp). A pointer that free releases when no term refers
+/* extern blocks (extern.cc). A pointer that free releases when no term refers
    to it; parents stay alive as long. free NULL: it belongs to C */
 edoxaTerm *edoxa_owned(void *p, void (*free)(void *), const char *kind, edoxaTerm **parents, int32_t n);
 void *edoxa_owned_pointer(edoxaTerm *t, int32_t take); /* NULL if it was freed; take: the caller frees it */

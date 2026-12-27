@@ -23,7 +23,7 @@ enum edoxaTag : int32_t {
   T_LAM,     // an abstraction found by unification: args = parameters, body
   T_APP,     // F(X1, ..., Xn), F unbound: args = F, X1, ..., Xn; ref is its
              // value once F is bound, itself before that. Arity 0 or -1: the
-             // term body with the substitution env (term.cpp, "Abstractions
+             // term body with the substitution env (term.cc, "Abstractions
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
@@ -47,9 +47,9 @@ edoxaTerm *structOf(int32_t cid, int32_t arity, edoxaTerm **args);
 // The number of a constructor that the runtime makes, found once
 #define EDOXA_CTOR(name, index) ([] { static const int32_t Id = ctorId(name, index); return Id; }())
 
-// Cells are allocated only as long as their tag needs (see term.cpp). A
+// Cells are allocated only as long as their tag needs (see term.cc). A
 // structure with arguments is a header of 16 bytes (tag, arity, the number of
-// its constructor, its level: see levelOf in term.cpp) and then its arguments:
+// its constructor, its level: see levelOf in term.cc) and then its arguments:
 // a list cell is 32 bytes. A structure without arguments (an atom, a constant
 // of pi) has the whole cell, with its stamp in i and its name in cname.
 struct edoxaTerm {
@@ -63,7 +63,7 @@ struct edoxaTerm {
                    // of pi; handle: its kind
       union {
         int32_t ncap;   // closure: number of captured arguments
-        int32_t slevel; // struct with arguments: see levelOf in term.cpp
+        int32_t slevel; // struct with arguments: see levelOf in term.cc
       };
     };
     uint64_t serial; // T_REF: age, for the standard order and for printing
@@ -73,7 +73,7 @@ struct edoxaTerm {
   union {
     edoxaTerm *ref;
     int64_t i; // T_INT; a channel's number; the stamp of a pi constant;
-               // T_LAM: see levelOf in term.cpp
+               // T_LAM: see levelOf in term.cc
     double f;
     int64_t kind; // closure: see edoxa_closure
   };
@@ -139,7 +139,7 @@ static inline bool isFunVal(const edoxaTerm *t) { return t->tag == T_LAM || (t->
 [[noreturn]] void dieWith(const std::string &msg); // ends the program
 
 // ---------------------------------------------------------------------------
-// The heap (heap.cpp)
+// The heap (heap.cc)
 
 enum HeapKind { H_CELL, H_PTRS, H_DATA }; // terms; words that may be pointers; no pointers
 
@@ -209,7 +209,7 @@ template <class T> struct HeapAllocator {
 using edoxaVec = std::vector<edoxaTerm *, HeapAllocator<edoxaTerm *>>;
 
 // ---------------------------------------------------------------------------
-// Terms (term.cpp)
+// Terms (term.cc)
 
 // The trail. Positions only grow, so the collector can drop the entries of
 // dead variables without invalidating the marks kept in compiled code.
@@ -218,7 +218,7 @@ struct TrailEntry {
   edoxaTerm *var;
 };
 // An equation that unification has put off, since it is outside the pattern
-// fragment (term.cpp, "Delayed equations"). In the heap.
+// fragment (term.cc, "Delayed equations"). In the heap.
 struct Delayed {
   Delayed *next; // the one before it
   Delayed *open; // the newest one before it that was not solved at the time
@@ -255,7 +255,7 @@ edoxaTerm *stringTerm(const std::string &s);
 bool listToVector(edoxaTerm *l, edoxaVec &out);
 
 // ---------------------------------------------------------------------------
-// Scheduler (sched.cpp)
+// Scheduler (sched.cc)
 
 // A lock for short critical sections that do not allocate
 class SpinLock {
@@ -302,7 +302,7 @@ bool cancelPending();                    // is some running process cancelled?
 extern unsigned RtSeed;
 extern std::vector<std::string> ProgramArgs;
 
-// Maps and arrays (data.cpp): terms that print as their contents
+// Maps and arrays (data.cc): terms that print as their contents
 bool isMap(edoxaTerm *t);
 void mapItems(edoxaTerm *m, edoxaVec &out); // key, value, key, value, ...
 bool isArray(edoxaTerm *t);
@@ -310,22 +310,22 @@ void arrayItems(edoxaTerm *a, edoxaVec &out);
 edoxaTerm *arrayOfItems(edoxaVec items);
 edoxaTerm *stringSlice(edoxaTerm *s, size_t from, size_t n); // shares the bytes of s // an array (lib/arrays.edoxa) of the items
 
-// Extern blocks (extern.cpp)
+// Extern blocks (extern.cc)
 void externSweep();          // after marking: find the pointers that nothing refers to
 void externFreeDead();       // and free them, when the collection is over
 void externFreeEverything(); // at the end of the program
 std::string showOwned(edoxaTerm *t);
-edoxaCallback **callbackFrames(); // of the running process; null in a thread of C (sched.cpp)
+edoxaCallback **callbackFrames(); // of the running process; null in a thread of C (sched.cc)
 void pinProcess(int d);           // 1: no preemption until -1
 
-// Terms as text (codec.cpp)
+// Terms as text (codec.cc)
 std::string encodeTerm(edoxaTerm *t);
 edoxaTerm *decodeTerm(const std::string &text, const char *schema, std::string &error);
 
 std::string &ioError();                  // of the running process
 int32_t ioFail(const std::string &what); // set it; returns 0
 
-// The tracer (tools.cpp): the open calls of a process, innermost first. A box
+// The tracer (tools.cc): the open calls of a process, innermost first. A box
 // is in the heap or on the C stack.
 struct TraceBox {
   TraceBox *parent;
@@ -341,21 +341,21 @@ struct TraceState {
   const edoxaSite *site = nullptr; // edoxa_site while the process does not run
   bool mute = false; // a term is being printed, which may evaluate functions
 };
-TraceState &traceState();     // of the running process (sched.cpp)
+TraceState &traceState();     // of the running process (sched.cc)
 std::string processLabel();   // "" for main
 extern bool Tracing;
 extern bool TraceSilent; // the calls are followed for the profiler only
-extern bool Debugging;   // --debug: the debugger built into the runtime (tools.cpp)
+extern bool Debugging;   // --debug: the debugger built into the runtime (tools.cc)
 bool traceOption(const std::string &option); // is it one of the tracer's?
 void traceStart();
 void traceClose(TraceBox *base, bool ok); // calls that end together
 std::string showCall(const edoxaTraceInfo *info, edoxaTerm **args);
 
-// Profiling (tools.cpp)
+// Profiling (tools.cc)
 extern bool Profiling;
 void profileStart();
 void profileThread();             // a worker thread begins
 void profileReport();
-bool runningTop(TraceBox **top); // the open calls of the process this thread runs; false if none (sched.cpp)
+bool runningTop(TraceBox **top); // the open calls of the process this thread runs; false if none (sched.cc)
 
 #endif

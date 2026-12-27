@@ -1,6 +1,6 @@
 -- http: an HTTP/1.1 client, for http:// and https:// URLs.
 --
--- The exchange is done by the runtime (runtime/net.cpp) on its own
+-- The exchange is done by the runtime (runtime/net.cc) on its own
 -- connections: while a process waits for a server, the others go on, and it can
 -- be cancelled. A request that cannot be made fails, and io_error says why. The
 -- body is bytes, binary too; text is in the server's encoding (to_utf8

@@ -181,7 +181,7 @@ struct Clause {
   int Line = 0;
   std::map<std::string, TypeP> VarTypes; // after type checking
   // ... because "Art. 1: %s did it" [X]: the pieces of the text and the terms
-  // between them. Only explanations use it (check/explain.cpp)
+  // between them. Only explanations use it (check/explain.cc)
   std::vector<TermP> Reason;
   std::vector<GoalP> ReasonGoals; // after flattening: the functions it calls
 };
@@ -258,7 +258,7 @@ struct Module {
   };
   std::vector<ExternBlock> Externs;
   // check "text" :- G.   never "%s and %s" [X, Y] :- G.   The compiler runs them
-  // (check/checks.cpp)
+  // (check/checks.cc)
   struct Check {
     bool Never = false;
     std::string Text; // of check

@@ -1,5 +1,5 @@
 /-
-Higher-order patterns (runtime/term.cpp: solveApp, newLam).
+Higher-order patterns (runtime/term.cc: solveApp, newLam).
 
 F(c 0, ..., c (n-1)) = t, where the c i are distinct constants that F may not
 contain, is solved by the abstraction over new parameters p i whose body is t

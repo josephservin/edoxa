@@ -20,9 +20,9 @@ endif
 BUILD  := build
 PREFIX ?= $(HOME)/.local
 
-EDOXAC_SOURCES = $(shell find src -name '*.cpp')
+EDOXAC_SOURCES = $(shell find src -name '*.cc')
 EDOXAC_HEADERS = $(shell find src -name '*.h')
-EDOXAC_OBJ     = $(patsubst src/%.cpp,$(BUILD)/src/%.o,$(EDOXAC_SOURCES))
+EDOXAC_OBJ     = $(patsubst src/%.cc,$(BUILD)/src/%.o,$(EDOXAC_SOURCES))
 EDOXAC_CXXFLAGS = $(shell $(LLVM_CONFIG) --cxxflags) -Isrc -g -O1 -Wall -Wno-unused-parameter \
               -DEDOXAC_CXX='"$(CXX)"' -DEDOXAC_DSYMUTIL='"$(LLVM_BIN)/dsymutil"' -DEDOXAC_MACOS_MIN='"$(MACOS_MIN)"'
 , := ,
@@ -35,8 +35,8 @@ else
 EDOXAC_LDFLAGS  = $(shell $(LLVM_CONFIG) --ldflags --system-libs --libs core native passes target)
 endif
 
-RT_SOURCES  = $(wildcard runtime/*.cpp)
-RT_OBJ      = $(patsubst %.cpp,$(BUILD)/%.o,$(RT_SOURCES))
+RT_SOURCES  = $(wildcard runtime/*.cc)
+RT_OBJ      = $(patsubst %.cc,$(BUILD)/%.o,$(RT_SOURCES))
 # frame pointers: the debugger follows them to where a process waits
 RT_CXXFLAGS = -std=c++17 -O2 -g -Wall -fno-omit-frame-pointer
 
@@ -53,11 +53,11 @@ $(BUILD)/libedoxart.a: $(RT_OBJ)
 $(BUILD)/edoxa: tools/edoxa_cli.edoxa lib/toml.edoxa $(BUILD)/edoxac $(BUILD)/libedoxart.a
 	$(BUILD)/edoxac tools/edoxa_cli.edoxa -o $@
 
-$(BUILD)/runtime/%.o: runtime/%.cpp runtime/*.h
+$(BUILD)/runtime/%.o: runtime/%.cc runtime/*.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(RT_CXXFLAGS) -c $< -o $@
 
-$(BUILD)/src/%.o: src/%.cpp $(EDOXAC_HEADERS)
+$(BUILD)/src/%.o: src/%.cc $(EDOXAC_HEADERS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(EDOXAC_CXXFLAGS) -c $< -o $@
 

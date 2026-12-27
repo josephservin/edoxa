@@ -382,7 +382,7 @@ void newVarsOf(const GoalP &G, std::set<std::string> &Out) {
 }
 
 // Does the program apply functions that may be unbound? If not, no equation is
-// ever delayed (runtime/term.cpp, "Delayed equations").
+// ever delayed (runtime/term.cc, "Delayed equations").
 bool MayDelay = false;
 
 // Can an equation be delayed while G is proved?
@@ -691,7 +691,7 @@ public:
   }
 
   // -g: before a call, edoxa_site points to its place in the source, a constant
-  // { file, line }, which the tracer keeps with the call (runtime/tools.cpp)
+  // { file, line }, which the tracer keeps with the call (runtime/tools.cc)
   void callSite(const GoalP &G) {
     if (!Dbg || (G->K != Goal::Call && G->K != Goal::HOCall && G->K != Goal::ParConj) || G->Line <= 0 || !Cl) {
       return;
@@ -1339,7 +1339,7 @@ public:
     match(makeNum(X, K), T, Fail, true);
   }
 
-  // An operation of runtime/builtins.cpp on numbers; false if it is another goal
+  // An operation of runtime/builtins.cc on numbers; false if it is another goal
   bool arithmetic(const GoalP &G, BasicBlock *Fail) {
     static const std::map<std::string, std::pair<char, const char *>> Ops = {
         {"edoxa_int_add", {'I', "+"}},    {"edoxa_int_sub", {'I', "-"}},    {"edoxa_int_mul", {'I', "*"}},

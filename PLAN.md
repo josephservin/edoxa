@@ -18,7 +18,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Lexer and term reader for the grammar | done (`edoxac/src/lexer`, `edoxac/src/reader`) |
 | Front end: declarations, clauses, goals, processes, agent blocks and templates | done (`edoxac/src/front`) |
 | Name resolution and type checking for kinds and types | done (`edoxac/src/check`) |
-| Mode and determinism inference (replacing declarations) | done (`edoxac/src/check/infer.cpp`) |
+| Mode and determinism inference (replacing declarations) | done (`edoxac/src/check/infer.cc`) |
 | LLVM code generation and runtime (CPS, trail, scheduler, channels, `pi`, `=>`, `stop`) | done (`edoxac/src/codegen`, `edoxac/runtime`) |
 | Standard library in the new syntax | done: `builtin`, `lists`, `agents`, `karo`, `bratman`, `cl`, `hybrid`, `kelsen`, `ihl` (`edoxac/lib`) |
 | Miller & Nadathur ch. 11 in Edoxa | done (`edoxac/examples/miller.edoxa`); same output as before |
@@ -31,38 +31,38 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | The model K after precedence and exceptions (frame `resolved`): an action complies with the order just when every state of the model allows it | done (`edoxac/lib/kelsen.edoxa`; `edoxac/tests/frames_test.edoxa`) |
 | A course of conduct (`conduct`): what an agent may do after what it has done, what it has broken for good and what it must still do; sanctions (`norm ... upon N`) for the delicts, and for the organs that do not apply them | done (`edoxac/lib/kelsen.edoxa`, `edoxac/src/front`; `edoxac/tests/sanctions_test.edoxa`) |
 | Norms about actions: "a or b", a duty to refrain, actions not to be done together; what has been left undone (`breaches`); a conflict forbids nothing that has no part in it | done (`edoxac/lib/kelsen.edoxa`, `edoxac/src/front`; `edoxac/tests/actions_test.edoxa`) |
-| Higher-order pattern unification, with scoped `pi` constants | done (`edoxac/runtime/term.cpp`; `edoxac/tests/patterns.edoxa`, `edoxac/examples/miller_patterns.edoxa`) |
-| Garbage collection and constant-stack last calls | done (`edoxac/runtime/heap.cpp`, `edoxac/src/codegen`; `edoxac/tests/memory.edoxa`) |
-| `int` and `real` as machine numbers, native entries | done (`edoxac/src/codegen/codegen.cpp`; `edoxac/tests/numbers.edoxa`; times in report §5.5) |
-| Matching of constructors in place, selection of the clause, results of recursive predicates inferred | done (`edoxac/src/codegen/codegen.cpp`, `edoxac/src/check/infer.cpp`; `edoxac/tests/matching.edoxa`; comparison with SWI-Prolog in report §5.5) |
-| Collections shared by the workers | done (`edoxac/runtime/heap.cpp`, `sched.cpp`; times in report §6.2) |
-| Preemption (`--quantum`) and parallel processes (`--workers`) | done (`edoxac/runtime/sched.cpp`; `edoxac/tests/fair.edoxa`, `parallel.edoxa`) |
+| Higher-order pattern unification, with scoped `pi` constants | done (`edoxac/runtime/term.cc`; `edoxac/tests/patterns.edoxa`, `edoxac/examples/miller_patterns.edoxa`) |
+| Garbage collection and constant-stack last calls | done (`edoxac/runtime/heap.cc`, `edoxac/src/codegen`; `edoxac/tests/memory.edoxa`) |
+| `int` and `real` as machine numbers, native entries | done (`edoxac/src/codegen/codegen.cc`; `edoxac/tests/numbers.edoxa`; times in report §5.5) |
+| Matching of constructors in place, selection of the clause, results of recursive predicates inferred | done (`edoxac/src/codegen/codegen.cc`, `edoxac/src/check/infer.cc`; `edoxac/tests/matching.edoxa`; comparison with SWI-Prolog in report §5.5) |
+| Collections shared by the workers | done (`edoxac/runtime/heap.cc`, `sched.cc`; times in report §6.2) |
+| Preemption (`--quantum`) and parallel processes (`--workers`) | done (`edoxac/runtime/sched.cc`; `edoxac/tests/fair.edoxa`, `parallel.edoxa`) |
 | Input, files, string splitting, program arguments | done (`builtin`; `edoxac/tests/files.edoxa`) |
 | Watching and cancelling processes, time limits, buffered channels; TCP with typed terms; maps, arrays, JSON, dates | done (`processes`, `net`, `maps`, `arrays`, `json`, `dates`; `edoxac/tests/faults.edoxa`, `network.edoxa`, `data.edoxa`) |
-| Strings that know their length (`byte_at`, `string_index_from`, code points, `to_utf8`); HTTP/1.1 client over TCP and TLS; CSV (RFC 4180, UTF-8, Latin-1, Windows-1252) | done 2026-12-22 (`edoxac/runtime/net.cpp`, `csv.cpp`; `http`, `csv`; `edoxac/tests/text.edoxa`, `http_client.edoxa`); a scan of 2.3 MB a byte at a time went from 160 s to 0.2 s |
-| `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`edoxac/src/codegen/codegen.cpp` `foreignNative`, `edoxac/runtime/builtins.cpp`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
+| Strings that know their length (`byte_at`, `string_index_from`, code points, `to_utf8`); HTTP/1.1 client over TCP and TLS; CSV (RFC 4180, UTF-8, Latin-1, Windows-1252) | done 2026-12-22 (`edoxac/runtime/net.cc`, `csv.cc`; `http`, `csv`; `edoxac/tests/text.edoxa`, `http_client.edoxa`); a scan of 2.3 MB a byte at a time went from 160 s to 0.2 s |
+| `foreign native`: primitives called with machine numbers (`size`, `substring`, `string_index`, `string_index_from`, `byte_at`) | done 2026-12-23 (`edoxac/src/codegen/codegen.cc` `foreignNative`, `edoxac/runtime/builtins.cc`; reference §4); the same scan: 179 ms to 6 ms (2.4 ns a byte) |
 | Debugger: `edoxac -g`, and LLDB with commands that follow clauses and processes | done (`edoxac/debug`; `edoxac/tests/debugger.sh`) |
-| Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cpp`; `edoxac/tests/debugger/ports.edoxa`) |
-| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cpp`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
+| Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cc`; `edoxac/tests/debugger/ports.edoxa`) |
+| Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cc`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
 | Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
 | `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; GitHub Actions CI in `.github/workflows/ci.yml` |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
 | Self-hosted `edoxa` package manager (`edoxa.toml`, `edoxa.lock`, SemVer 2.0.0 prereleases, lazy git checkouts, `[assumes]`/`paradox` checking, sparse HTTP registry `$EDOXA_REGISTRY`, `fmt`/`lint`/`doc`) | done 2026-12-24 (`edoxac/tools/edoxa_cli.edoxa`; `edoxac/tests/cli.sh`) |
-| Clean C FFI (`-L`, `-l`, `--link`, `-x c`, auto-include `edoxart.h`, `edoxa_string_value`) | done 2026-12-24 (`edoxac/src/main.cpp`, `edoxac/runtime/edoxart.h`; `edoxac/tests/ffi.sh`) |
-| `extern` blocks: C and C++ called from Edoxa types alone, with the glue written by `edoxac` and checked by the C++ compiler against the header; pointers freed by the collector, structures by value, callbacks, `...` | done 2026-12-25 (`edoxac/src/extern`, `edoxac/runtime/edoxa_extern.h`, `extern.cpp`; `edoxac/tests/extern.sh`; reference §4) |
+| Clean C FFI (`-L`, `-l`, `--link`, `-x c`, auto-include `edoxart.h`, `edoxa_string_value`) | done 2026-12-24 (`edoxac/src/main.cc`, `edoxac/runtime/edoxart.h`; `edoxac/tests/ffi.sh`) |
+| `extern` blocks: C and C++ called from Edoxa types alone, with the glue written by `edoxac` and checked by the C++ compiler against the header; pointers freed by the collector, structures by value, callbacks, `...` | done 2026-12-25 (`edoxac/src/extern`, `edoxac/runtime/edoxa_extern.h`, `extern.cc`; `edoxac/tests/extern.sh`; reference §4) |
 | One syntax for C: `extern runtime` instead of `foreign`, `edoxaTerm *` for types without a C type, numbers passed as machine numbers; `sqlite` and `zlib` on their C libraries, with no `--link` | done 2026-12-26 (reference §4); adding two integers through `extern`: 26 to 1.1 ns a call. `foreign` still works, with a warning: remove it after the next release |
 | Ecosystem libraries: `http`, `http_server`, `regex`, `crypto`, `zlib`, `sqlite` (bound params + multi-row queries) | done 2026-12-24 (`edoxac/lib/`; `edoxac/tests/ecosystem.sh`, `edoxac/tests/http_server_test.edoxa`) |
-| Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cpp`, `edoxac/src/codegen/codegen.cpp`; `edoxac/tests/det_excl_test.edoxa`) |
+| Mode declarations (`det`, `semidet`, `multi`, `nondet`) + stronger clause exclusion (compound `sameInput`, nested body unifications, negated guards) | done 2026-12-24 (`edoxac/src/check/infer.cc`, `edoxac/src/codegen/codegen.cc`; `edoxac/tests/det_excl_test.edoxa`) |
 | JaCaMo/Moise stack in pure Edoxa: `bdi_cycle` (AgentSpeak reactive BDI + `-!goal` recovery), `artifacts` (CArtAgO-style shared artifacts & workspaces), `moise` (SS/FS/NS organizations compiled to `kelsen.lorder`) | done 2026-12-25 (`edoxac/lib/bdi_cycle.edoxa`, `artifacts.edoxa`, `moise.edoxa`; `bdi_cycle_test`, `artifacts_test`, `moise_test`) |
 | Planning in `kelsen` and `schedules`: `choose`, `choose_after`; actions that take time, several teams, planning again, breaking off an action (`choose_schedule`, `choose_fading`, `choose_teams`, `choose_again`, `choose_or_break`) | done 2026-12-23 (`edoxac/tests/planner_test.edoxa`, `schedules_test.edoxa`: compared with all plans on random problems) |
-| `explain G P`, `explain_not G R`: the proof of a goal, or why it fails, as a term, with reasons in words (`because`) | done 2026-12-26 (`edoxac/src/check/explain.cpp`, `edoxac/lib/proofs.edoxa`, `why.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
-| Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cpp`; `mas_helpers_test`) |
-| Rules as data: `rules_of`, `theory_of`, `prove`, `derive`, `compare_rules` (module `meta`) | done 2026-12-26 (`edoxac/src/check/meta.cpp`, `edoxac/lib/meta.edoxa`; `edoxac/tests/meta_test.edoxa`; reference §14.8) |
-| Values of any kind as JSON and back (`to_json`, `from_json`), and on several lines (`term_to_text`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`, `term.cpp`; `edoxac/tests/values_test.edoxa`; reference §14.3) |
-| `check "..." :- G.` and `never "..." [X] :- G.`: goals that the compiler runs, such as that no two norms are opposed | done 2026-12-26 (`edoxac/src/check/checks.cpp`, `edoxac/lib/check__runner.edoxa`; `edoxac/tests/checks_test.edoxa`, `edoxac/tests/errors/check_*.edoxa`; reference §14.9) |
-| Values of any kind for tests (module `samples`) | done 2026-12-26 (`edoxac/runtime/codec.cpp`; `edoxac/tests/samples_test.edoxa`; reference §14.10) |
-| Macros: patterns, declarations, blocks, operators, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cpp`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
+| `explain G P`, `explain_not G R`: the proof of a goal, or why it fails, as a term, with reasons in words (`because`) | done 2026-12-26 (`edoxac/src/check/explain.cc`, `edoxac/lib/proofs.edoxa`, `why.edoxa`; `edoxac/tests/explain.sh`; reference §14.7) |
+| Multi-agent IHL & norms helpers (`mas_helpers`: `obs_from_beliefs`, `shared_timeline`, `conduct_log`, `best_norm_option`, `targeted_sanction`) and `cc_multi`/`cc_nondet` mode checks | done 2026-12-25 (`edoxac/lib/mas_helpers.edoxa`, `edoxac/src/check/infer.cc`; `mas_helpers_test`) |
+| Rules as data: `rules_of`, `theory_of`, `prove`, `derive`, `compare_rules` (module `meta`) | done 2026-12-26 (`edoxac/src/check/meta.cc`, `edoxac/lib/meta.edoxa`; `edoxac/tests/meta_test.edoxa`; reference §14.8) |
+| Values of any kind as JSON and back (`to_json`, `from_json`), and on several lines (`term_to_text`) | done 2026-12-26 (`edoxac/runtime/codec.cc`, `term.cc`; `edoxac/tests/values_test.edoxa`; reference §14.3) |
+| `check "..." :- G.` and `never "..." [X] :- G.`: goals that the compiler runs, such as that no two norms are opposed | done 2026-12-26 (`edoxac/src/check/checks.cc`, `edoxac/lib/check__runner.edoxa`; `edoxac/tests/checks_test.edoxa`, `edoxac/tests/errors/check_*.edoxa`; reference §14.9) |
+| Values of any kind for tests (module `samples`) | done 2026-12-26 (`edoxac/runtime/codec.cc`; `edoxac/tests/samples_test.edoxa`; reference §14.10) |
+| Macros: patterns, declarations, blocks, operators, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cc`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -102,9 +102,9 @@ The previous version of Edoxa is archived in
     arguments of a call but not the variables of the clause that runs; `-g`
     could give each clause a table of its slots, as it does for LLDB;
   - *Done (2026-12-24):* stop at a line (`b ports.edoxa:15`) as well as at a
-    predicate (`edoxac/runtime/tools.cpp`, `vscode-edoxa/dap.js`);
+    predicate (`edoxac/runtime/tools.cc`, `vscode-edoxa/dap.js`);
   - *Done (2026-12-24):* the place of each call in `--trace` too, behind an
-    option (`--trace-loc` in `edoxac/runtime/tools.cpp`);
+    option (`--trace-loc` in `edoxac/runtime/tools.cc`);
   - replace the Python of `edoxa_lldb.py` (show terms with a C++ function of the
     runtime, called from LLDB commands), for crashes in the runtime;
   - *Done (2026-12-24):* a Debug Adapter Protocol server on top of `--debug-json`,
@@ -116,7 +116,7 @@ The previous version of Edoxa is archived in
     still needs the global context/builder/module in
     `edoxac/src/codegen/codegen.h` refactored into a per-query object;
   - *Done (2026-12-25):* `-march=native` and `-mcpu=<cpu>` options in
-    `edoxac/src/main.cpp` (default stays `generic` for portable builds).
+    `edoxac/src/main.cc` (default stays `generic` for portable builds).
 - **Clusters and GPUs.** Static Linux binaries, `--workers`, `-march=native` and typed
   terms over TCP/TLS (`net`) are there. To add:
   - a module `mpi`, with an `extern` block, for messages between nodes;
@@ -275,7 +275,7 @@ is due while the version is 0.1; code made from strings, where Edoxa has λ-term
 
 ### Explanations: the proof of a goal as a term
 
-*Status: all five steps are done (2026-12-26): `edoxac/src/check/explain.cpp`,
+*Status: all five steps are done (2026-12-26): `edoxac/src/check/explain.cc`,
 `edoxac/lib/proofs.edoxa`, `edoxac/lib/why.edoxa`, reference §14.7.*
 
 A program can say *that* a goal holds, but not *why*. Where a reason is given today,
@@ -466,7 +466,7 @@ What each needs:
 
 *Status: only an idea; nothing is decided or implemented.*
 
-The compiler infers modes and determinism (`edoxac/src/check/infer.cpp`), and
+The compiler infers modes and determinism (`edoxac/src/check/infer.cc`), and
 declarations were dropped for Edoxa code. Inference reports what the clauses
 happen to do; it cannot report what the programmer meant. If two clauses of
 `lookup` overlap by mistake, `lookup` is inferred `nondet` without a warning,
@@ -504,7 +504,7 @@ Steps, each useful by itself:
 
 1. **Say why.** `--dump` gives the reason for each `nondet`: the two clauses
    that overlap (with their lines), the body goal that is `nondet`, or "`=>`
-   may extend it". `procAMO` in `infer.cpp` decides this already and drops the
+   may extend it". `procAMO` in `infer.cc` decides this already and drops the
    reason.
 2. **Suggest a mode.** Under each `nondet` procedure, `--dump` says on which
    input arguments the clauses are exclusive ("semidet when argument 1 is

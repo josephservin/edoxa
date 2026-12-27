@@ -1,5 +1,5 @@
 // Connections: the standard input, and TCP (lib/net.edoxa). A process that
-// waits for data does not hold a worker (waitFd). Encrypted connections: tls.cpp
+// waits for data does not hold a worker (waitFd). Encrypted connections: tls.cc
 #include "rt.h"
 #include "tls.h"
 

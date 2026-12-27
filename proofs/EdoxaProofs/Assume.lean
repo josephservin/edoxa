@@ -1,8 +1,8 @@
 import EdoxaProofs.Cps
 
 /-
-Implication goals `D => G` (src/codegen/codegen.cpp: Goal::Assume;
-runtime/sched.cpp: edoxa_assume, edoxa_assumed, edoxa_ctx_get, edoxa_ctx_set).
+Implication goals `D => G` (src/codegen/codegen.cc: Goal::Assume;
+runtime/sched.cc: edoxa_assume, edoxa_assumed, edoxa_ctx_get, edoxa_ctx_set).
 
 `assume p d g` proves g with the clause `p :- d` added to the program. A call of
 p tries the assumed clauses of p, newest first, then those of the program.

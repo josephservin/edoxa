@@ -1,5 +1,5 @@
 -- The CSV reader written in Edoxa, compared with the one in the runtime
--- (runtime/csv.cpp, used by the module csv): both must give the same rows and
+-- (runtime/csv.cc, used by the module csv): both must give the same rows and
 -- the same errors. With the argument bench, it also times them:
 --   edoxac tests/csv_edoxa.edoxa -o csv_edoxa && ./csv_edoxa bench
 module csv_edoxa.

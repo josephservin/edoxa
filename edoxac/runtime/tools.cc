@@ -301,7 +301,7 @@ extern "C" int64_t edoxa_trace_call(edoxaTraceInfo *info, edoxaProc proc, edoxaT
 // ---------------------------------------------------------------------------
 // The debugger (--debug): it stops at the events of the tracer and reads a
 // command from the terminal, or from the file of --debug=FILE. It runs every
-// process on one worker (see sched.cpp): while one waits for a command, no other
+// process on one worker (see sched.cc): while one waits for a command, no other
 // runs, so none can wait for it to take part in a collection.
 
 namespace {

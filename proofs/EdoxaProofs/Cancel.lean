@@ -1,7 +1,7 @@
 import EdoxaProofs.Pi
 
 /-
-Cancellation (runtime/sched.cpp: beginWait, claim, cancelOne).
+Cancellation (runtime/sched.cc: beginWait, claim, cancelOne).
 
 A process that waits says so in its state: WAITING while anybody may wake it.
 Whoever changes WAITING to CLAIMED (a compare-and-swap) wakes it, alone.

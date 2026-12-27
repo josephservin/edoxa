@@ -1,5 +1,5 @@
 /-
-The compilation scheme of edoxac (src/codegen/codegen.cpp) against SLD resolution.
+The compilation scheme of edoxac (src/codegen/codegen.cc) against SLD resolution.
 
 `Goal` abstracts from terms: a state `S` is whatever the bindings are, and a
 primitive goal (unification, a builtin) maps a state to at most one new state.
