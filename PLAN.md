@@ -254,7 +254,8 @@ Open: a limit for `choose_or_break`; a way to stop in the middle of one long ste
 2. **Tabling** (XSB, SWI-Prolog, Datalog): *done*, below.
 3. **Constraints over numbers** (CLP(FD) in Prolog, MiniZinc): *done* for `int`, below.
 4. **Private names in modules.** `accumulate` makes everything visible, transitively:
-   two modules with a `secret` of the same type give an "ambiguous call".
+   two modules with a `secret` of the same type give an "ambiguous call". *Designed*,
+   see "Private names in modules".
 5. **Records with named fields.** The arguments of a constructor have only places, so
    a new one changes every pattern. JSON objects would use the names too.
 6. **Type classes or traits**: "any type that has an order". Now the predicate is
@@ -318,6 +319,111 @@ Checked against brute force on 1,650 random problems. Not yet: `real` (litres; l
 constraints with the simplex method); "either ... or" and "if ... then" as constraints;
 other orders for `label`; constraints in norms, and `schedules` with limits on shared
 resources by way of `cumulative`; memory of old domains in a loop that never backtracks.
+
+### Private names in modules
+
+*Status: designed 2026-12-27, not started.*
+
+**What happens now** (each tried with a small program):
+
+- Two accumulated modules with a helper `secret` of the same type: a call to `secret` is
+  an "ambiguous call". Each module by itself still uses its own.
+- A module's own declaration does not win either: a program with its own `length` on lists
+  that accumulates `lists` cannot call it. So a new helper in a library can break a
+  program that was right.
+- The error says "qualify it with its module", but there is no syntax for that:
+  `a.secret(X)` is read as something else ("undefined predicate a/3").
+- A helper can be extended from outside: `secret(5) => pa(X)` changes what `pa` of another
+  module answers.
+- Two kinds of one name are an error in the whole program, also if nobody else needs them.
+- The body of a macro is looked up where the macro is used: a `hidden` of the user makes
+  the macro's own `hidden` ambiguous.
+
+In the library, about half of the declared names (371 of 738, counted by text) occur in no
+other module or program; 334 of these are not in the reference either. They are helpers.
+
+**The syntax.** `private` before a declaration, for this one only:
+
+```prolog
+module stacks.
+private accumulate lists.             -- who accumulates stacks does not get lists
+
+kind stack type -> type.
+private type mk  list A -> stack A.   -- a private constructor of a public kind
+
+type push  A -> stack A -> stack A -> o.
+push(X, mk Xs, mk [X | Xs]).
+
+private type helper  int -> o.
+private func twice  int -> int.
+private kind color ::= red | green.   -- the kind and its constructors
+private macro both A B = (A, B).
+```
+
+Everything else stays public, so all programs mean what they meant. `private` is a word
+only before `type`, `func`, `kind`, `typeabbrev`, `macro` and `accumulate`, also inside an
+`extern` block (the C function private, the safe predicate around it public). None of the
+programs at hand uses the name. Before the declaration, and not a list of names as for `table`,
+because a name may have several types, of which one is private; and not a list of what is
+public, because each program would need one.
+
+**The rules.**
+
+1. *A private name is known in its module only.* Outside it is as if it were not there: no
+   ambiguity and no `=>` on it. If nothing else fits, the error is "secret is
+   private in a (a.edoxa:2)" and not "undefined".
+2. *The nearest name wins.* If several readings pass the type checker, those with the
+   module's own declarations are taken before accumulated ones. Overloading by type stays:
+   an own `length` on maps does not hide the one on lists. Two accumulated modules stay
+   ambiguous. Only programs that were errors change.
+3. *A name with its module:* `a.secret(X)`, without spaces around the point. It works for
+   predicates, functions, constructors and kinds that are visible, not for private ones. No
+   program at hand has a point between two names, and the end of a clause needs a space
+   or a new line after it.
+4. *A public declaration may not mention a private kind*: an error, with both lines. A
+   kind whose inside is hidden is a public kind with private constructors, as `stack` above.
+   Outside, a value of it can be passed on and compared, but not built or taken apart.
+5. *A private kind may have the name of another kind.* Inside the compiler it is called
+   `module.kind`.
+6. *A macro body belongs to the module of the macro.* Its names are looked up there first,
+   private ones too, and then where the macro is used. So a public macro can use private
+   helpers. The arguments belong to the user.
+7. *`private accumulate m`* hides `m` from those who accumulate the module. Plain
+   `accumulate` stays transitive: `accumulate atkinson` gives `lists` and `agents`, and
+   programs rely on it.
+
+**It hides names, not data.** `print`, `to_json`, `explain` and `theory_of` still show
+private constructors and rules, and `from_json`, a received term or `samples` can build a
+value that the module would not have built. To forbid that would forbid to store or send such
+values. The reference must say so.
+
+**What else it gives.** A private predicate that nothing uses can be warned of. Only its
+own module can assume clauses for it. Warnings for forgotten cases name no private constructor outside its module; they
+say "a value that stacks keeps private".
+
+**Steps**, each useful by itself:
+
+1. The nearest name wins (rule 2): `Checker` in `typecheck.cc`, where it now reports the
+   ambiguity. Small, and the only step without new syntax.
+2. `a.secret` (rule 3): the lexer, `Scope` in `resolve.cc`. It makes the advice in the errors
+   true.
+3. `private type` and `private func` (rule 1): the front end, `Scope`, the errors.
+4. `private kind`, private constructors (rules 4 and 5): kinds are now in one table by name.
+   Forgotten cases.
+5. Macros (rule 6), and `private macro`: tokens of a body must remember the macro's module.
+6. `private accumulate` (rule 7), also for macros.
+7. The helpers of the library become private, one module after the other. The blocks
+   (`agent`, `system`, `model`) write names of the library into the user's module: what they use
+   stays public, or is written with its module.
+8. The editor: completion and "go to definition" leave out what is private; the grammar; the
+   warning for unused private predicates; reference §3, manual chapter 4.
+
+Tests: each program above, before and after; for each rule one that is an error; and all
+programs at hand must give the same output after steps 1 to 6.
+
+**To decide:** whether the helpers of the library may become private at once (step 7): a program
+that uses one of them would stop compiling. The proposal: yes, for those that are not in
+the reference, noted in the release.
 
 ### Ideas from the D language
 
