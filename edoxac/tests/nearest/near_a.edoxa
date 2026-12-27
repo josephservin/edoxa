@@ -1,0 +1,11 @@
+-- Accumulated by nearest and nearest_wrong
+module near_a.
+type secret int -> o.
+secret(1).
+type of_a int -> o.
+of_a(X) :- secret(X).
+kind shape ::= dot | square int.
+func size  shape -> int.
+size dot = 0.
+size (square N) = N.
+macro three X = secret(X).

@@ -1,0 +1,6 @@
+-- The macro of another module does not mean the names of this one
+module nearest_macro.
+accumulate near_a.
+type secret int -> o.
+secret(3).
+main :- three X, print(X).

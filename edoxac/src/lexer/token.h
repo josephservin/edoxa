@@ -30,6 +30,8 @@ struct Token {
   bool LayoutBefore = true;
   // From an argument of a macro: no binder of its body binds it
   bool Given = false;
+  // From the body of a macro of another module
+  bool Foreign = false;
   std::shared_ptr<struct Term> T; // tok_term
 };
 

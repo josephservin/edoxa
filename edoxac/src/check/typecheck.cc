@@ -5,7 +5,8 @@
 // use fresh instances of their (polymorphic) types. A name may denote several
 // constructors, functions or predicates (overloading); the checker carries a
 // set of type assignments, one per consistent combination of choices, and
-// requires exactly one to survive.
+// requires exactly one to survive. The nearest name wins: a name that is written in
+// the module means the module's own declaration, if that fits, before an accumulated one.
 #include "check/check.h"
 #include "front/front.h"
 #include "logger/logger.h"
@@ -47,6 +48,93 @@ public:
   bool Reported = false;
 
   explicit Checker(const Scope &S) : S(S) {}
+
+  // ---- the nearest name ------------------------------------------------------
+
+  template <typename T> bool own(const T *D) const { return D && D->Module == S.M->Name; }
+
+  static bool sameType(const TypeP &A, const TypeP &B, std::map<int, int> &To, std::map<int, int> &From) {
+    if (A->K != B->K || A->Name != B->Name || A->Args.size() != B->Args.size()) {
+      return false;
+    }
+    if (A->K == Type::Var) {
+      return To.insert({A->VarId, B->VarId}).first->second == B->VarId &&
+             From.insert({B->VarId, A->VarId}).first->second == A->VarId;
+    }
+    for (size_t I = 0; I < A->Args.size(); ++I) {
+      if (!sameType(A->Args[I], B->Args[I], To, From)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static TypeP typeOf(const PredDecl *P) { return P->IsFunc ? Type::func(P->ArgTypes) : Type::pred(P->ArgTypes); }
+  static TypeP typeOf(const Ctor *C) {
+    std::vector<TypeP> Ts = C->Args, Ps;
+    for (int Id : C->Owner->Params) {
+      Ps.push_back(Type::var(Id));
+    }
+    Ts.push_back(Type::con(C->Owner->Name, Ps));
+    return Type::func(Ts);
+  }
+
+  // Without the accumulated declarations that have the type of one of the module: they
+  // could never be taken, and each would double the number of assignments. Where the
+  // types differ, prefer() decides when the whole clause is known
+  template <typename T> std::vector<T *> nearest(std::vector<T *> Ds, bool Written) const {
+    if (!Written || Ds.size() < 2 || std::none_of(Ds.begin(), Ds.end(), [&](T *D) { return own(D); })) {
+      return Ds;
+    }
+    std::vector<T *> Out;
+    for (T *D : Ds) {
+      if (own(D) || std::none_of(Ds.begin(), Ds.end(), [&](T *O) {
+            std::map<int, int> To, From;
+            return own(O) && sameType(typeOf(O), typeOf(D), To, From);
+          })) {
+        Out.push_back(D);
+      }
+    }
+    return Out;
+  }
+
+  // Keep the assignments that take declarations of the module in the most places: E goes
+  // if another one takes them wherever E does, and somewhere else too
+  void prefer(Envs &Es) const {
+    std::map<std::set<const void *>, std::vector<size_t>> By;
+    for (size_t I = 0; I < Es.size(); ++I) {
+      std::set<const void *> Own;
+      for (auto &D : Es[I].Terms) {
+        if (D.first->Written && (own(D.second.C) || own(D.second.P))) {
+          Own.insert(D.first);
+        }
+      }
+      for (auto &D : Es[I].Calls) {
+        if (D.first->Written && own(D.second)) {
+          Own.insert(D.first);
+        }
+      }
+      By[Own].push_back(I);
+    }
+    if (By.size() < 2) {
+      return;
+    }
+    std::vector<size_t> Kept;
+    for (auto &A : By) {
+      if (std::none_of(By.begin(), By.end(), [&](auto &B) {
+            return B.first.size() > A.first.size() &&
+                   std::includes(B.first.begin(), B.first.end(), A.first.begin(), A.first.end());
+          })) {
+        Kept.insert(Kept.end(), A.second.begin(), A.second.end());
+      }
+    }
+    std::sort(Kept.begin(), Kept.end());
+    Envs Out;
+    for (size_t I : Kept) {
+      Out.push_back(std::move(Es[I]));
+    }
+    Es = std::move(Out);
+  }
 
   TypeP deref(TypeP T, const Env &E) {
     for (;;) {
@@ -352,8 +440,8 @@ public:
       return Out;
     }
 
-    std::vector<Ctor *> Cs = S.ctors(T->Name, N);
-    std::vector<PredDecl *> Fs = S.funcs(T->Name, N);
+    std::vector<Ctor *> Cs = nearest(S.ctors(T->Name, N), T->Written);
+    std::vector<PredDecl *> Fs = nearest(S.funcs(T->Name, N), T->Written);
     std::vector<PredDecl *> Closures;
     for (PredDecl *P : S.callables(T->Name, N)) {
       size_t A = P->IsFunc ? P->arity() - 1 : P->arity();
@@ -361,6 +449,7 @@ public:
         Closures.push_back(P);
       }
     }
+    Closures = nearest(Closures, T->Written);
     bool Apply = T->Name == "call" && N >= 1;
     if (Cs.empty() && Fs.empty() && Closures.empty() && !Apply) {
       if (!Reported) {
@@ -615,6 +704,7 @@ public:
         }
         return {};
       }
+      Ps = nearest(Ps, G->Written);
       Envs Out;
       for (auto &E0 : In) {
         for (PredDecl *P : Ps) {
@@ -757,6 +847,7 @@ public:
         }
       }
       Es = std::move(Kept);
+      prefer(Es);
     }
     // All surviving assignments must make the same choices
     for (size_t I = 1; I < Es.size(); ++I) {

@@ -493,6 +493,9 @@ How it works:
 - **It is transitive:** accumulating a module also gives what *it*
   accumulates. The Atkinson programs write only `accumulate atkinson.`, and
   still see `lists` and `agents`, because `atkinson.edoxa` accumulates both.
+- **Your own names come first:** if the current file declares a predicate that an
+  accumulated module has too, with the same type, a call means the one of the
+  file. If two accumulated modules have it, the call is reported as ambiguous.
 - **Several at once:** `accumulate agents, lists.`
 
 Modules a program gets without writing `accumulate`:

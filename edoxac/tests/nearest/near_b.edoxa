@@ -1,0 +1,5 @@
+module near_b.
+type secret int -> o.
+secret(2).
+type of_b int -> o.
+of_b(X) :- secret(X).

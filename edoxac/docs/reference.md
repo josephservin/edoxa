@@ -179,6 +179,15 @@ There is one global namespace for kinds. A predicate, function or constructor
 name may be overloaded by type; the type checker selects the one reading
 that type-checks (§15).
 
+**The nearest name wins.** If several readings type-check, a declaration of the module
+itself is taken before one that it accumulates. So a program can have its own `length`
+on lists beside the one of `lists`, and a new predicate in a library does not break it.
+What does not fit is no rival: with its own `append` on `list int`, the module still uses
+`append` of `lists` for lists of strings. Between two accumulated modules neither is
+nearer: "ambiguous call". The preference holds for names that are written in the module, also in its own
+macros. It does not hold for names that come from a macro of another module or that a
+block writes; if such a name fits two declarations, it is still an error.
+
 ## 4. Kinds and types
 
 ### Declarations

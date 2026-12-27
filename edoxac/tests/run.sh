@@ -127,6 +127,13 @@ done
 # forgotten cases of predicates, which are reported only if asked for
 $EDOXAC tests/errors/cases.edoxa --check --warn-cases 2>&1 | sed "s|^tests/errors/||" > "$OUT/warn_cases.out"
 check warn_cases "$OUT/warn_cases.out" tests/expected/warn_cases.out
+# names that are declared in several modules
+$EDOXAC tests/nearest/nearest.edoxa -o "$OUT/nearest" > "$OUT/nearest.out" 2>&1 && limit "$OUT/nearest" > "$OUT/nearest.out" 2>&1
+check nearest "$OUT/nearest.out" tests/expected/nearest.out
+for n in nearest_wrong nearest_macro; do
+  $EDOXAC tests/nearest/$n.edoxa --check 2>&1 | sed "s|^tests/nearest/||" > "$OUT/$n.out"
+  check $n "$OUT/$n.out" tests/expected/$n.out
+done
 for f in tests/errors/*.k tests/errors/*.edoxa; do
   [ -e "$f" ] || continue
   n=$(basename "$f"); n=${n%.k}; n=${n%.edoxa}

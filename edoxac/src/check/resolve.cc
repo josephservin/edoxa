@@ -170,6 +170,7 @@ public:
     auto Ct = std::make_unique<Ctor>();
     Ct->Name = C.Name;
     Ct->Owner = D;
+    Ct->Module = M.Name;
     Ct->Index = (int)D->Ctors.size();
     for (auto &A : Args) {
       checkType(A, C.File, C.Line);

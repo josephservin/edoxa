@@ -211,7 +211,7 @@ bool Expander::match(const TermP &P, const TermP &T, Bindings &B) {
       }
       Head = First == 1 ? T->Args[0] : Term::app("call", {T->Args.begin(), T->Args.begin() + First}, T->Line);
     } else {
-      Head = Term::app(T->Name, {T->Args.begin(), T->Args.begin() + First}, T->Line);
+      Head = Term::renew(T, {T->Args.begin(), T->Args.begin() + First});
     }
     if (!match(P->Args[0], Head, B)) {
       return false;
@@ -275,7 +275,7 @@ const Macro *Expander::choose(const TermP &T, Bindings &B, size_t &Extra) {
   }
   size_t Most = Ms[0]->Items ? 0 : T->Args.size();
   for (Extra = 0; Extra <= Most; ++Extra) {
-    TermP U = Extra ? Term::app(T->Name, {T->Args.begin(), T->Args.end() - (long)Extra}, T->Line) : T;
+    TermP U = Extra ? Term::renew(T, {T->Args.begin(), T->Args.end() - (long)Extra}) : T;
     for (auto &M : Ms) {
       B.clear();
       if (match(M->Pattern, U, B)) {
@@ -318,6 +318,7 @@ static Token given(const TermP &T, int Line, const std::map<std::string, OpDef> 
   } else if (T->isAtom() && plainName(T->Name) && !Ops.count(T->Name)) {
     K.Kind = tok_name;
     K.Text = T->Name;
+    K.Foreign = !T->Written;
   } else if (T->K == Term::Int && T->I >= 0) {
     K.Kind = tok_int;
     K.Int = T->I;
@@ -399,6 +400,7 @@ bool Expander::fill(const Macro &M, const Bindings &B, int Line, std::vector<Tok
       continue;
     }
     Token K = T;
+    K.Foreign = T.Foreign || M.File != File;
     if (T.Kind == tok_var && !T.Given && T.Text != "_") {
       K.Text += New;
     }
@@ -444,7 +446,7 @@ TermP Expander::inside(const TermP &T) {
     }
     Same &= Args.back() == A;
   }
-  return Same ? T : Term::app(T->Name, Args, T->Line);
+  return Same ? T : Term::renew(T, Args);
 }
 
 TermP Expander::term(const TermP &T) {
@@ -479,7 +481,7 @@ TermP Expander::term(const TermP &T) {
       Args = X->Args;
     }
     Args.insert(Args.end(), T->Args.end() - (long)Extra, T->Args.end());
-    X = Term::app(Plain ? X->Name : "call", Args, T->Line);
+    X = Plain ? Term::renew(X, Args) : Term::app("call", Args, T->Line);
   }
   ++Depth;
   X = term(X);

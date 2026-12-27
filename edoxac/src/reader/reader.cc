@@ -114,6 +114,11 @@ TermP Reader::binder(int MaxPrec) {
   return Term::app("\\", {Term::var(Var, T.Line), Body}, T.Line);
 }
 
+static TermP written(TermP T, const Token &Name) {
+  T->Written = !Name.Foreign;
+  return T;
+}
+
 TermP Reader::primary() {
   const Token T = cur();
   switch (T.Kind) {
@@ -146,7 +151,7 @@ TermP Reader::primary() {
     if (!B.empty()) {
       return Term::var(B, T.Line);
     }
-    return Term::atom(T.Text, T.Line);
+    return written(Term::atom(T.Text, T.Line), T);
   }
   case tok_punct:
     if (T.Text == "(") {
@@ -300,9 +305,9 @@ TermP Reader::parseLeft(int MaxPrec, int &Prec) {
           return nullptr;
         }
         Prec = OpPrec;
-        return Term::app(T.Text, {Arg}, T.Line);
+        return written(Term::app(T.Text, {Arg}, T.Line), T);
       }
-      return Term::atom(T.Text, T.Line);
+      return written(Term::atom(T.Text, T.Line), T);
     }
   }
   if (T.Kind == tok_var && ahead().Kind == tok_punct && ahead().Text == "(" && !ahead().LayoutBefore) {
@@ -339,7 +344,7 @@ TermP Reader::standardApp(int &Prec) {
     Args.insert(Args.begin(), Head);
     return Term::app("call", Args, T.Line);
   }
-  return Term::app(T.Text, Args, T.Line);
+  return written(Term::app(T.Text, Args, T.Line), T);
 }
 
 static bool applicable(const TermP &T) {
@@ -370,7 +375,7 @@ TermP Reader::parse(int MaxPrec, int &Prec) {
         All.insert(All.end(), Args.begin(), Args.end());
         Left = Term::app("call", All, Left->Line);
       } else {
-        auto N = Term::app(Left->Name, Left->Args, Left->Line);
+        auto N = Term::renew(Left, Left->Args);
         N->Args.insert(N->Args.end(), Args.begin(), Args.end());
         Left = N;
       }
@@ -392,14 +397,14 @@ TermP Reader::parse(int MaxPrec, int &Prec) {
     if (Prec > LeftMax) {
       return Left;
     }
-    int Line = T.Line;
+    const Token Op = T;
     advance();
     int P;
     TermP Right = parse(RightMax, P);
     if (!Right) {
       return nullptr;
     }
-    Left = Term::app(Name, {Left, Right}, Line);
+    Left = written(Term::app(Name, {Left, Right}, Op.Line), Op);
     Prec = D.Prec;
   }
 }

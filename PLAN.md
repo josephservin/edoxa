@@ -322,9 +322,9 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Private names in modules
 
-*Status: designed 2026-12-27, not started.*
+*Status: designed 2026-12-27; step 1 is done, the others are not started.*
 
-**What happens now** (each tried with a small program):
+**What happened before step 1** (each tried with a small program):
 
 - Two accumulated modules with a helper `secret` of the same type: a call to `secret` is
   an "ambiguous call". Each module by itself still uses its own.
@@ -403,8 +403,15 @@ say "a value that stacks keeps private".
 
 **Steps**, each useful by itself:
 
-1. The nearest name wins (rule 2): `Checker` in `typecheck.cc`, where it now reports the
-   ambiguity. Small, and the only step without new syntax.
+1. The nearest name wins (rule 2): *done 2026-12-27* (`typecheck.cc`, `nearest` and `prefer`;
+   `edoxac/tests/nearest/`). Among all readings of a clause, those stay that take the
+   module's own declarations in the most places. It counts only for names that are written in the module
+   (`Term::Written`): a name from a macro of another module or from a block would otherwise mean, in
+   silence, what the user happens to have declared. Those stay an error until step 5. Seen
+   on the way, and not changed: `secret(X) => G` always takes the first `secret` in
+   sight, whatever its type, and says nothing if two accumulated modules have one; and a
+   predicate that is declared twice in one module, with two types, gives all its clauses to
+   the first, without an error.
 2. `a.secret` (rule 3): the lexer, `Scope` in `resolve.cc`. It makes the advice in the errors
    true.
 3. `private type` and `private func` (rule 1): the front end, `Scope`, the errors.

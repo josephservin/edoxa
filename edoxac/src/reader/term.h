@@ -18,6 +18,9 @@ struct Term {
   long long I = 0;
   double F = 0;
   int Line = 0;
+  // This name is written in the module itself, not made by a block or by the macro of
+  // another module: a declaration of the module is taken before an accumulated one
+  bool Written = false;
 
   // Set by the type checker: what a functor term denotes
   enum Res { RNone, RCtor, RFunc, RClosure, RLambda, RApply, RIte } R = RNone;
@@ -33,6 +36,8 @@ struct Term {
   static TermP var(const std::string &N, int Line);
   static TermP atom(const std::string &N, int Line);
   static TermP app(const std::string &N, std::vector<TermP> Args, int Line);
+  // ... with the name of T, which is written where T is
+  static TermP renew(const TermP &T, std::vector<TermP> Args);
   static TermP integer(long long V, int Line);
   static TermP floating(double V, int Line);
   static TermP string(const std::string &S, int Line);

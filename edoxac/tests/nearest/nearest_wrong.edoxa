@@ -1,0 +1,9 @@
+-- What stays ambiguous
+module nearest_wrong.
+accumulate near_a, near_b.
+
+-- two accumulated modules: neither is nearer
+type first int -> o.
+first(X) :- secret(X).
+
+main :- first(X), print(X).

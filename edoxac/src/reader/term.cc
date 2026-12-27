@@ -24,6 +24,12 @@ TermP Term::app(const std::string &N, std::vector<TermP> Args, int Line) {
   return T;
 }
 
+TermP Term::renew(const TermP &T, std::vector<TermP> Args) {
+  TermP N = app(T->Name, std::move(Args), T->Line);
+  N->Written = T->Written;
+  return N;
+}
+
 TermP Term::integer(long long V, int Line) {
   auto T = std::make_shared<Term>();
   T->K = Int;

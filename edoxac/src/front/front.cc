@@ -241,7 +241,7 @@ TermP Converter::plainTerm(const TermP &T) {
   for (auto &A : T->Args) {
     Args.push_back(term(A));
   }
-  return Term::app(T->Name, Args, T->Line);
+  return Term::renew(T, Args);
 }
 
 static void flattenInto(GoalP G, Goal::Kind K, std::vector<GoalP> &Out) {
@@ -432,7 +432,9 @@ GoalP Converter::goal(const TermP &T) {
   for (auto &X : T->Args) {
     Args.push_back(term(X));
   }
-  return call(N, Args, Line);
+  GoalP G = call(N, Args, Line);
+  G->Written = T->Written;
+  return G;
 }
 
 } // namespace
@@ -928,7 +930,7 @@ public:
   static TermP withArgs(const TermP &T, std::vector<TermP> Extra) {
     std::vector<TermP> As = T->Args;
     As.insert(As.end(), Extra.begin(), Extra.end());
-    return Term::app(T->Name, As, T->Line);
+    return Term::renew(T, As);
   }
 
   TermP dcgBody(const TermP &B, const TermP &S0, const TermP &S) {

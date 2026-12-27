@@ -1,0 +1,50 @@
+-- The nearest name wins: a declaration of the module is taken before an accumulated
+-- one, wherever both fit. What does not fit is no rival, so overloading by type stays.
+module nearest.
+accumulate lists, near_a, near_b.
+
+-- the same type as in near_a and near_b
+type secret int -> o.
+secret(3).
+
+-- as in lists
+type length list A -> int -> o.
+length(_, 77).
+
+-- less general than in lists: other lists are still for lists
+type append list int -> list int -> list int -> o.
+append(_, _, [0]).
+
+-- a function, and a constructor of the same name as one of near_a
+func size  shape -> int.
+size _ = 5.
+kind figure ::= dot | line.
+type draw figure -> o.
+draw(dot) :- print("my dot\n").
+draw(line).
+
+-- a name as an argument
+type tell (int -> o) -> o.
+tell(P) :- P X, print(X), print("\n").
+
+-- a macro of this module means the names of this module
+macro ours X = secret(X).
+
+-- more places than there could be combinations
+type often o.
+often :- secret(A), secret(B), secret(C), secret(D), secret(E), secret(F), secret(G),
+    secret(H), secret(I), secret(J), secret(K), secret(L), secret(M), secret(N),
+    X is A + B + C + D + E + F + G + H + I + J + K + L + M + N, print(X), print("\n").
+
+main :-
+    secret(X), print(X), print("\n"),
+    of_a(A), of_b(B), print([A, B]), print("\n"),
+    length(["a", "b"], N), print(N), print("\n"),
+    append([1], [2], L), print(L), print("\n"),
+    append(["a"], ["b"], S), print(S), print("\n"),
+    Z is size (square 9), print(Z), print("\n"),
+    draw(dot), Dot = dot, draw(Dot),
+    tell(secret), tell(Y\ secret(Y)),
+    ours V, print(V), print("\n"),
+    often,
+    (secret(4) => (findall(W\ secret(W), Ws), print(Ws), print("\n"))).

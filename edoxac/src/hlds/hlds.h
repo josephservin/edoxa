@@ -49,6 +49,7 @@ struct Ctor {
   std::vector<TypeP> Args;
   std::vector<std::string> Fields; // field names ("" when unnamed)
   TypeDef *Owner = nullptr;
+  std::string Module; // where it is declared
   int Index = 0;
 };
 
@@ -131,6 +132,7 @@ struct Goal {
   std::vector<std::string> Vars; // Some: quantified variables
   TermP A, B;                  // Unify
   std::string Name;            // Call: name as written (possibly qualified)
+  bool Written = false;        // ... in the module itself (see Term)
   std::vector<TermP> Args;     // Call / HOCall arguments (HOCall: closure first)
   std::vector<SelectBranch> Branches; // Select
   std::vector<struct AssumedClause> Assumed; // Assume
