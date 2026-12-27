@@ -19,7 +19,7 @@ jobs:
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang-21 llvm-21-dev libzstd-dev zlib1g-dev libsqlite3-dev \
+            build-essential clang-21 llvm-21-dev lldb-21 python3-lldb-21 libzstd-dev zlib1g-dev libsqlite3-dev \
             git openssl perl curl python3 nodejs gringo
 
       - name: Build edoxac, runtime, and edoxa CLI
@@ -34,6 +34,12 @@ jobs:
 
       - name: Run compiler and standard library suite
         run: sh edoxac/tests/run.sh
+
+      - name: Run debugger test
+        run: |
+          # the test skips itself where LLDB cannot run programs: here that is a failure
+          LLDB=lldb-21 sh edoxac/tests/debugger.sh | tee debugger.log
+          grep -qx 'debugger: ok' debugger.log
 
       - name: Run DAP adapter smoke test
         run: node vscode-edoxa/test/dap.js
