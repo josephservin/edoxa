@@ -453,7 +453,7 @@ public:
     bool Apply = T->Name == "call" && N >= 1;
     if (Cs.empty() && Fs.empty() && Closures.empty() && !Apply) {
       if (!Reported) {
-        LogErrorAt(File, T->Line, "undefined symbol " + T->Name + "/" + std::to_string(N));
+        LogErrorAt(File, T->Line, "undefined symbol " + T->Name + "/" + std::to_string(N) + S.missing(T->Name));
         Reported = true;
       }
       return {};
@@ -698,6 +698,8 @@ public:
           std::string Msg = "undefined predicate " + G->Name + "/" + std::to_string(G->Args.size());
           if (!S.funcs(G->Name, G->Args.size() - (G->Args.empty() ? 0 : 1)).empty()) {
             Msg += " (" + G->Name + " is a function; use it in an expression)";
+          } else {
+            Msg += S.missing(G->Name);
           }
           LogErrorAt(File, G->Line, Msg);
           Reported = true;
@@ -738,12 +740,13 @@ public:
         if (Ps.empty()) {
           if (!Reported) {
             LogErrorAt(File, G->Line, "assumed clause for undefined predicate " + A.Head->Name + "/" +
-                                          std::to_string(A.Head->Args.size()));
+                                          std::to_string(A.Head->Args.size()) + S.missing(A.Head->Name));
             Reported = true;
           }
           return {};
         }
         A.Pred = Ps[0];
+        A.Head->Name = Ps[0]->Name;
         Ps[0]->Dynamic = true;
         Envs Next;
         for (auto &E : In) {
@@ -875,6 +878,9 @@ public:
       T->R = D.second.R;
       T->Ct = D.second.C;
       T->Fn = D.second.P;
+      if (T->Qualified && (T->Ct || T->Fn)) { // from here on its declaration counts
+        T->Name = T->Ct ? T->Ct->Name : T->Fn->Name;
+      }
     }
     std::vector<std::pair<int, std::string>> Bads; // in the order of the text, not of the addresses
     for (auto &D : E.Reps) {
@@ -896,7 +902,9 @@ public:
       LogErrorAt(File, B.first, B.second);
     }
     for (auto &D : E.Calls) {
-      const_cast<Goal *>(D.first)->Pred = D.second;
+      Goal *G = const_cast<Goal *>(D.first);
+      G->Pred = D.second;
+      G->Name = D.second->Name;
     }
     for (auto &V : E.Vars) {
       C.VarTypes[V.first] = resolve(V.second, E);

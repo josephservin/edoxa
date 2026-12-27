@@ -120,6 +120,7 @@ processes that still wait for a message then are dropped. The exit status is:
 | Token | Form | Examples |
 |---|---|---|
 | name | `[a-z][A-Za-z0-9_']*`, or any text in single quotes | `member`, `step'`, `'Hello world'` |
+| name with its module | two names with a point between them and no space (§3) | `lists.member` |
 | variable | `[A-Z_][A-Za-z0-9_]*`; `_` alone is anonymous | `X`, `Reply`, `_` |
 | symbol | a sequence of `+ * / \ ^ < > = ~ : . ? @ # & $ ! -` | `:-`, `-->`, `=<`, `::` |
 | integer | digits, optionally grouped with `_` | `42`, `1_000_000` |
@@ -135,7 +136,8 @@ Comments:
 - `%` comments are rejected.
 
 A period ends a clause or declaration only when layout, a comment or the end
-of the file follows it. Elsewhere `.` is part of a symbol, as in `1.5`.
+of the file follows it. Between two names without a space it gives the module of the second
+(§3), and in `1.5` it belongs to the number. Elsewhere `.` is part of a symbol.
 
 **Adjacency.**
 
@@ -187,6 +189,23 @@ What does not fit is no rival: with its own `append` on `list int`, the module s
 nearer: "ambiguous call". The preference holds for names that are written in the module, also in its own
 macros. It does not hold for names that come from a macro of another module or that a
 block writes; if such a name fits two declarations, it is still an error.
+
+**A name with its module.** `lists.member(X, L)` is the `member` that the module `lists`
+declares, whatever other modules declare. There is no space around the point.
+
+```prolog
+module compare.
+accumulate roman, english.             -- both declare  liable person -> o.
+
+type differ  person -> o.
+differ(X) :- roman.liable(X), not english.liable(X).
+```
+
+It can stand for a predicate, function, constructor or kind (`type p a.shape -> o`), also in
+patterns, as an argument (`map(a.f, L, Ns)`) and before `=>`. The module must be visible:
+the module itself, one that it accumulates, also through others, or `builtin`. The name must
+be declared in that very module, not in one that it accumulates. Declarations and heads of clauses have no
+module, and a macro cannot be named with its module.
 
 ## 4. Kinds and types
 

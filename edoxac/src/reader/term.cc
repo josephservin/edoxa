@@ -27,6 +27,7 @@ TermP Term::app(const std::string &N, std::vector<TermP> Args, int Line) {
 TermP Term::renew(const TermP &T, std::vector<TermP> Args) {
   TermP N = app(T->Name, std::move(Args), T->Line);
   N->Written = T->Written;
+  N->Qualified = T->Qualified;
   return N;
 }
 

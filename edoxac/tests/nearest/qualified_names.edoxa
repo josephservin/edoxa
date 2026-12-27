@@ -1,0 +1,10 @@
+-- Declarations and clauses are of the module itself: their names have no module
+module qualified_names.
+accumulate near_a.
+type near_a.p int -> o.
+kind near_a.k type.
+kind near_a.m ::= one.
+kind m ::= one | near_a.two.
+near_a.secret(6).
+near_a.size dot = 1.
+main :- true.

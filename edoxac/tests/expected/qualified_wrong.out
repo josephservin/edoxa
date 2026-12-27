@@ -1,0 +1,6 @@
+qualified_wrong.edoxa:5: error: undefined predicate near_a.nothing/1 (the module near_a has none that fits)
+qualified_wrong.edoxa:6: error: undefined predicate near_b.secret/1 (the module near_b is not accumulated here)
+qualified_wrong.edoxa:7: error: undefined symbol near_a.nothing/0 (the module near_a has none that fits)
+qualified_wrong.edoxa:8: error: undefined symbol near_b.dot/0 (the module near_b is not accumulated here)
+qualified_wrong.edoxa:9: error: undefined predicate near_a.secret/2 (the module near_a has none that fits)
+qualified_wrong.edoxa:10: error: assumed clause for undefined predicate near_b.secret/1 (the module near_b is not accumulated here)

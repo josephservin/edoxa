@@ -1,0 +1,6 @@
+qualified_names.edoxa:4: error: a name with its module, near_a.p, is for the use of a name, not for its declaration or clauses: write p
+qualified_names.edoxa:5: error: a name with its module, near_a.k, is for the use of a name, not for its declaration or clauses: write k
+qualified_names.edoxa:6: error: a name with its module, near_a.m, is for the use of a name, not for its declaration or clauses: write m
+qualified_names.edoxa:7: error: a name with its module, near_a.two, is for the use of a name, not for its declaration or clauses: write two
+qualified_names.edoxa:8: error: a name with its module, near_a.secret, is for the use of a name, not for its declaration or clauses: write secret
+qualified_names.edoxa:9: error: a name with its module, near_a.size, is for the use of a name, not for its declaration or clauses: write size

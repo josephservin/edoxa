@@ -319,6 +319,7 @@ static Token given(const TermP &T, int Line, const std::map<std::string, OpDef> 
     K.Kind = tok_name;
     K.Text = T->Name;
     K.Foreign = !T->Written;
+    K.Qualified = T->Qualified;
   } else if (T->K == Term::Int && T->I >= 0) {
     K.Kind = tok_int;
     K.Int = T->I;

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 
 static std::map<std::string, TypeDef *> TypeTable;
 static std::map<const Module *, Scope> Scopes;
@@ -23,11 +24,40 @@ const Scope &scopeOf(const Module *M) { return Scopes.at(M); }
 
 static std::string key(const std::string &N, size_t A) { return N + "/" + std::to_string(A); }
 
+// module.name: false if N has no module
+static bool splitName(const std::string &N, std::string &Mod, std::string &Name) {
+  size_t P = N.rfind('.');
+  if (P == std::string::npos || P == 0 || P + 1 == N.size()) {
+    return false;
+  }
+  Mod = N.substr(0, P);
+  Name = N.substr(P + 1);
+  return true;
+}
+
 template <typename T>
 static std::vector<T *> lookupIn(const std::map<std::string, std::vector<T *>> &Map,
                                  const std::string &Name, size_t Arity) {
   auto It = Map.find(key(Name, Arity));
-  return It == Map.end() ? std::vector<T *>{} : It->second;
+  if (It != Map.end()) {
+    return It->second;
+  }
+  std::vector<T *> Out;
+  std::string Mod, Plain;
+  if (splitName(Name, Mod, Plain) && (It = Map.find(key(Plain, Arity))) != Map.end()) {
+    std::copy_if(It->second.begin(), It->second.end(), std::back_inserter(Out),
+                 [&](T *D) { return D->Module == Mod; });
+  }
+  return Out;
+}
+
+std::string Scope::missing(const std::string &Name) const {
+  std::string Mod, Plain;
+  if (!splitName(Name, Mod, Plain)) {
+    return "";
+  }
+  return Modules.count(Mod) ? " (the module " + Mod + " has none that fits)"
+                            : " (the module " + Mod + " is not accumulated here)";
 }
 
 std::vector<PredDecl *> Scope::preds(const std::string &Name, size_t Arity) const {
@@ -44,11 +74,13 @@ std::vector<Ctor *> Scope::ctors(const std::string &Name, size_t Arity) const {
 
 std::vector<PredDecl *> Scope::callables(const std::string &Name, size_t MinArity) const {
   std::vector<PredDecl *> Out;
+  std::string Mod, Plain;
+  bool Split = splitName(Name, Mod, Plain);
   for (auto *Map : {&Preds, &Funcs}) {
     for (auto &E : *Map) {
       for (PredDecl *P : E.second) {
         size_t A = P->IsFunc ? P->arity() - 1 : P->arity();
-        if (P->Name == Name && A >= MinArity &&
+        if ((P->Name == Name || (Split && P->Name == Plain && P->Module == Mod)) && A >= MinArity &&
             std::find(Out.begin(), Out.end(), P) == Out.end()) {
           Out.push_back(P);
         }
@@ -112,6 +144,27 @@ public:
       return false;
     }
     return Ok;
+  }
+
+  // The kind a.shape is the kind shape, if the module a declares it and is visible
+  void kinds(const TypeP &T, const std::set<std::string> &Modules, const std::string &File, int Line) {
+    for (auto &A : T->Args) {
+      kinds(A, Modules, File, Line);
+    }
+    std::string Mod, Plain;
+    if (T->K != Type::Con || typeDefByName(T->Name) || !splitName(T->Name, Mod, Plain)) {
+      return;
+    }
+    TypeDef *D = typeDefByName(Plain);
+    if (Modules.count(Mod) && D && D->Module == Mod) {
+      T->Name = Plain;
+    } else {
+      LogErrorAt(File, Line, "undefined kind " + T->Name +
+                                 (Modules.count(Mod) ? " (the module " + Mod + " has none that fits)"
+                                                     : " (the module " + Mod + " is not accumulated here)"));
+      T->Name = "int"; // one error is enough
+      T->Args.clear();
+    }
   }
 
   // Attach a constant declaration to its kind as a constructor
@@ -210,6 +263,28 @@ public:
         }
         TypeTable[T->Name] = T.get();
       }
+    }
+    for (auto &M : P.Modules) {
+      std::set<std::string> &Modules = Scopes[M.get()].Modules;
+      for (Module *X : closure(M.get())) {
+        Modules.insert(X->Name);
+      }
+      for (auto &C : M->Constants) {
+        kinds(C.Ty, Modules, C.File, C.Line);
+      }
+      for (auto &T : M->Types) {
+        if (T->EquivTo) {
+          kinds(T->EquivTo, Modules, T->File, T->Line);
+        }
+      }
+      for (auto &Pd : M->Preds) {
+        for (auto &A : Pd->ArgTypes) {
+          kinds(A, Modules, Pd->File, Pd->Line);
+        }
+      }
+    }
+    if (ErrorCount) {
+      return false;
     }
     for (auto &M : P.Modules) {
       for (auto &C : M->Constants) {

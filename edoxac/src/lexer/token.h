@@ -32,6 +32,8 @@ struct Token {
   bool Given = false;
   // From the body of a macro of another module
   bool Foreign = false;
+  // module.name: Text is both, with the point
+  bool Qualified = false;
   std::shared_ptr<struct Term> T; // tok_term
 };
 

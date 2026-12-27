@@ -81,7 +81,7 @@ const declaration = (begin, names, patterns) => ({
   end: END, endCaptures: { 0: { name: 'punctuation.terminator.edoxa' } },
   patterns
 });
-const ANY = ['comments', 'strings', 'quoted-names', 'numbers', 'nominals', 'binders', 'keywords', 'library', 'variables', 'operators', 'punctuation'];
+const ANY = ['comments', 'strings', 'quoted-names', 'numbers', 'nominals', 'binders', 'modules', 'keywords', 'library', 'variables', 'operators', 'punctuation'];
 
 const grammar = {
   $schema: 'https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json',
@@ -121,10 +121,12 @@ const grammar = {
       match: "(?<![A-Za-z0-9_'])[0-9][0-9_]*(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?"
     },
     nominals: { name: 'constant.other.nominal.edoxa', match: `(?<!${SYM})@${NAME}` },
+    modules: { comment: 'lists.member: the module of a name', name: 'entity.name.namespace.edoxa', match: `${BEFORE}${NAME}(?=\\.[a-z])` },
     'type-expression': {
       patterns: [
         ...inc('comments'),
         { name: 'keyword.operator.arrow.edoxa', match: '->' },
+        ...inc('modules'),
         { name: 'support.type.builtin.edoxa', match: words(TYPES.split(' ')) },
         { name: 'entity.name.type.edoxa', match: BEFORE + NAME },
         { name: 'variable.other.type.edoxa', match: '\\b[A-Z_][A-Za-z0-9_]*' }

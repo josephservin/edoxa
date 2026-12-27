@@ -1,0 +1,5 @@
+module qualified_types.
+accumulate near_a.
+type q near_a.colour -> o.
+kind k ::= k (list near_b.shape).
+main :- true.

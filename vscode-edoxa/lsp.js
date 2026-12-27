@@ -134,6 +134,20 @@ function wordAt(text, pos) {
   return line.slice(s, e);
 }
 
+// The module before the word at pos, as in lists.member, or ''
+function moduleAt(text, pos) {
+  const line = text.split('\n')[pos.line] || '';
+  const m = /(?<![A-Za-z0-9_'.])([a-z][A-Za-z0-9_']*)\.[A-Za-z0-9_]*$/.exec(line.slice(0, pos.character));
+  return m ? m[1] : '';
+}
+
+// The symbols that a name at pos can mean: with a module, only those of the module
+function symbolsAt(uri, text, pos) {
+  const all = collectSymbols(uri);
+  const mod = moduleAt(text, pos);
+  return mod ? all.filter(s => path.basename(s.file).replace(/\.(edoxa|k)$/, '') === mod) : all;
+}
+
 function collectSymbols(uri) {
   const filePath = uriToPath(uri);
   const text = docs.get(uri) || (fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '');
@@ -284,7 +298,7 @@ function handleMessage(msg) {
     const text = docs.get(uri) || '';
     const w = wordAt(text, msg.params.position);
     if (!w) { sendResponse(msg, null); return; }
-    const hits = collectSymbols(uri).filter(s => s.name === w);
+    const hits = symbolsAt(uri, text, msg.params.position).filter(s => s.name === w);
     const locs = hits.map(s => ({
       uri: pathToFileURL(s.file).href,
       range: {
@@ -301,7 +315,7 @@ function handleMessage(msg) {
     const text = docs.get(uri) || '';
     const w = wordAt(text, msg.params.position);
     if (!w) { sendResponse(msg, null); return; }
-    const hit = collectSymbols(uri).find(s => s.name === w);
+    const hit = symbolsAt(uri, text, msg.params.position).find(s => s.name === w);
     if (!hit) { sendResponse(msg, null); return; }
     const parts = ['```edoxa\n' + hit.signature + '\n```'];
     if (hit.doc) parts.push(hit.doc);
@@ -313,10 +327,11 @@ function handleMessage(msg) {
 
   if (msg.method === 'textDocument/completion') {
     const uri = msg.params.textDocument.uri;
-    const syms = collectSymbols(uri);
+    const text = docs.get(uri) || '';
+    const syms = symbolsAt(uri, text, msg.params.position);
     const items = [];
     const seen = new Set();
-    for (const kw of KEYWORDS) {
+    for (const kw of moduleAt(text, msg.params.position) ? [] : KEYWORDS) {
       seen.add(kw);
       items.push({ label: kw, kind: 14 });
     }

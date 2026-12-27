@@ -103,6 +103,17 @@ proc.stdout.on('data', chunk => {
       assert.ok(def, 'expected definition for main');
     }
 
+    // lists.member: only the names of lists
+    const text = 'module q.\naccumulate lists, agents.\nmain :- lists.append([1], [2], L), lists.\n';
+    const uri = pathToFileURL(path.join(path.dirname(sample), 'q.edoxa')).href;
+    notify('textDocument/didOpen', { textDocument: { uri, languageId: 'edoxa', version: 1, text } });
+    const line = text.split('\n')[2];
+    const at = character => ({ textDocument: { uri }, position: { line: 2, character } });
+    const own = await request('textDocument/completion', at(line.length));
+    assert.ok(own.some(c => c.label === 'append') && !own.some(c => c.label === 'agent'), 'expected the names of lists only');
+    const defs = [].concat(await request('textDocument/definition', at(line.indexOf('append') + 2)));
+    assert.ok(defs.length && defs.every(d => d.uri.endsWith('/lists.edoxa')), 'expected append of lists');
+
     await request('shutdown', null);
     notify('exit', null);
     console.log(`ok    edoxa-lsp smoke test (${syms.length} symbols, 0 diagnostics, hover/def/completion ok)`);

@@ -1,0 +1,2 @@
+qualified_types.edoxa:4: error: undefined kind near_b.shape (the module near_b is not accumulated here)
+qualified_types.edoxa:3: error: undefined kind near_a.colour (the module near_a has none that fits)

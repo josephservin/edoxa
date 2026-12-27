@@ -666,6 +666,15 @@ public:
 
   void error(int Line, const std::string &Msg) { LogErrorAt(File, Line, Msg); }
 
+  // A module declares its own names only
+  bool unqualified(const std::string &N, bool Qualified, int Line) {
+    if (Qualified) {
+      error(Line, "a name with its module, " + N + ", is for the use of a name, not for its declaration or clauses: write " +
+                      N.substr(N.rfind('.') + 1));
+    }
+    return !Qualified;
+  }
+
   // name, name, ...  (names may be symbols: type +, - int -> int -> int.)
   std::vector<std::string> names() {
     std::vector<std::string> Out;
@@ -674,6 +683,7 @@ public:
         error(R.cur().Line, "expected a name, found '" + R.cur().Text + "'");
         return Out;
       }
+      unqualified(R.cur().Text, R.cur().Qualified, R.cur().Line);
       Out.push_back(R.cur().Text);
       R.advance();
       if (!R.isPunct(",")) {
@@ -770,6 +780,9 @@ public:
       error(Line, "expected the name of the kind before '::=', found " + Head->str());
       return;
     }
+    if (!unqualified(Head->Name, Head->Qualified, Line)) {
+      return;
+    }
     std::set<std::string> Params;
     for (auto &P : Head->Args) {
       if (!P->isVar() || !Params.insert(P->Name).second) {
@@ -812,6 +825,7 @@ public:
                         A->str());
         continue;
       }
+      unqualified(A->Name, A->Qualified, Line);
       TermP TyTerm = Head;
       for (size_t I = A->Args.size(); I-- > 0;) {
         TyTerm = Term::app("->", {A->Args[I], TyTerm}, Line);
@@ -2824,6 +2838,9 @@ public:
     // (the result is computed after the body)
     if (Head->is("=", 2) && Head->Args[0]->K == Term::Functor) {
       TermP F = Head->Args[0];
+      if (!unqualified(F->Name, F->Qualified, PC.Line)) {
+        return;
+      }
       PredDecl *Fn = nullptr;
       for (auto &P : M->Preds) {
         if (P->Name == F->Name && P->IsFunc && P->arity() == F->Args.size() + 1) {
@@ -2854,6 +2871,9 @@ public:
     }
     if (Head->K != Term::Functor || Head->Name == "\\" || Head->Name == "call") {
       error(PC.Line, "a clause head must be a predicate applied to arguments: " + Head->str());
+      return;
+    }
+    if (!unqualified(Head->Name, Head->Qualified, PC.Line)) {
       return;
     }
     std::vector<PredDecl *> Cands;

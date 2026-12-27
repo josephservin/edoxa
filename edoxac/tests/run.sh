@@ -128,9 +128,11 @@ done
 $EDOXAC tests/errors/cases.edoxa --check --warn-cases 2>&1 | sed "s|^tests/errors/||" > "$OUT/warn_cases.out"
 check warn_cases "$OUT/warn_cases.out" tests/expected/warn_cases.out
 # names that are declared in several modules
-$EDOXAC tests/nearest/nearest.edoxa -o "$OUT/nearest" > "$OUT/nearest.out" 2>&1 && limit "$OUT/nearest" > "$OUT/nearest.out" 2>&1
-check nearest "$OUT/nearest.out" tests/expected/nearest.out
-for n in nearest_wrong nearest_macro; do
+for n in nearest qualified; do
+  $EDOXAC tests/nearest/$n.edoxa -o "$OUT/$n" > "$OUT/$n.out" 2>&1 && limit "$OUT/$n" > "$OUT/$n.out" 2>&1
+  check $n "$OUT/$n.out" tests/expected/$n.out
+done
+for n in nearest_wrong nearest_macro qualified_wrong qualified_types qualified_names; do
   $EDOXAC tests/nearest/$n.edoxa --check 2>&1 | sed "s|^tests/nearest/||" > "$OUT/$n.out"
   check $n "$OUT/$n.out" tests/expected/$n.out
 done

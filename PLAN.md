@@ -322,9 +322,9 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Private names in modules
 
-*Status: designed 2026-12-27; step 1 is done, the others are not started.*
+*Status: designed 2026-12-27; steps 1 and 2 are done, the others are not started.*
 
-**What happened before step 1** (each tried with a small program):
+**What happened before steps 1 and 2** (each tried with a small program):
 
 - Two accumulated modules with a helper `secret` of the same type: a call to `secret` is
   an "ambiguous call". Each module by itself still uses its own.
@@ -412,8 +412,9 @@ say "a value that stacks keeps private".
    sight, whatever its type, and says nothing if two accumulated modules have one; and a
    predicate that is declared twice in one module, with two types, gives all its clauses to
    the first, without an error.
-2. `a.secret` (rule 3): the lexer, `Scope` in `resolve.cc`. It makes the advice in the errors
-   true.
+2. `a.secret` (rule 3): *done 2026-12-27*. One token of the lexer; `Scope` in `resolve.cc` finds
+   the declaration, and the type checker puts the plain name back. It makes the advice in the
+   errors true, and a macro can already say `a.hidden` to mean its own module's.
 3. `private type` and `private func` (rule 1): the front end, `Scope`, the errors.
 4. `private kind`, private constructors (rules 4 and 5): kinds are now in one table by name.
    Forgotten cases.

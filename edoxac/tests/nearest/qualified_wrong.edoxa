@@ -1,0 +1,11 @@
+module qualified_wrong.
+accumulate near_a.
+
+type p int -> o.
+p(X) :- near_a.nothing(X).       -- the module has no such predicate
+p(X) :- near_b.secret(X).        -- a module that is not accumulated
+p(X) :- X = near_a.nothing.
+p(X) :- near_a.square(X) = near_b.dot.
+p(X) :- near_a.secret(X, X).     -- another number of arguments
+p(X) :- near_b.secret(1) => near_a.secret(X).
+main :- p(1).

@@ -126,6 +126,8 @@ item        ::= 'module' name '.'
             |   modelblock
             |   clause
 
+                (* where a name is used, not where it is declared, it may be module '.' name, without spaces *)
+
 kindexpr    ::= 'type'
             |   'type' '->' kindexpr
 

@@ -3,6 +3,7 @@
 #define EDOXA_CHECK_H
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,11 @@ struct Scope {
   std::vector<Ctor *> ctors(const std::string &Name, size_t Arity) const;
   // All predicates/functions with this name and at least MinArity arguments
   std::vector<PredDecl *> callables(const std::string &Name, size_t MinArity) const;
+
+  // In all of them a Name such as lists.member is the one that lists declares
+  std::set<std::string> Modules; // the modules that are visible
+  // Why there is no Name, if it has a module: for errors
+  std::string missing(const std::string &Name) const;
 };
 
 // Global table of type definitions by qualified name

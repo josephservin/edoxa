@@ -45,6 +45,9 @@
           "include": "#binders"
         },
         {
+          "include": "#modules"
+        },
+        {
           "include": "#keywords"
         },
         {
@@ -107,6 +110,11 @@
       "name": "constant.other.nominal.edoxa",
       "match": "(?<![-+*/\\\\^<>=~:.?@#&$])@[a-z][A-Za-z0-9_']*"
     },
+    "modules": {
+      "comment": "lists.member: the module of a name",
+      "name": "entity.name.namespace.edoxa",
+      "match": "(?<![A-Za-z0-9_'])[a-z][A-Za-z0-9_']*(?=\\.[a-z])"
+    },
     "type-expression": {
       "patterns": [
         {
@@ -115,6 +123,9 @@
         {
           "name": "keyword.operator.arrow.edoxa",
           "match": "->"
+        },
+        {
+          "include": "#modules"
         },
         {
           "name": "support.type.builtin.edoxa",

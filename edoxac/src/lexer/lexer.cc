@@ -107,13 +107,19 @@ Token Lexer::gettok() {
     return T;
   }
 
-  // Names (constants): [a-z][A-Za-z0-9_']*
+  // Names (constants): [a-z][A-Za-z0-9_']*, and module.name without layout
   if (islower(C)) {
     T.Kind = tok_name;
-    while (isAlnum(peek()) || peek() == '\'') {
+    for (;;) {
+      while (isAlnum(peek()) || peek() == '\'') {
+        T.Text += (char)get();
+      }
+      if (peek() != '.' || !islower(peek(1))) {
+        return T;
+      }
+      T.Qualified = true;
       T.Text += (char)get();
     }
-    return T;
   }
 
   // Numbers: integers and floats (digits '.' digits [e[+-]digits])

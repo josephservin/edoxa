@@ -39,7 +39,7 @@ std::string Reader::boundName(const std::string &N) const {
 // x\ or X\ : a binder
 bool Reader::startsBinder() const {
   const Token &T = cur();
-  return (T.Kind == tok_var || (T.Kind == tok_name && !T.Text.empty() && islower((unsigned char)T.Text[0]))) &&
+  return (T.Kind == tok_var || (T.Kind == tok_name && !T.Qualified && !T.Text.empty() && islower((unsigned char)T.Text[0]))) &&
          ahead().Kind == tok_name && ahead().Text == "\\";
 }
 
@@ -116,6 +116,7 @@ TermP Reader::binder(int MaxPrec) {
 
 static TermP written(TermP T, const Token &Name) {
   T->Written = !Name.Foreign;
+  T->Qualified = Name.Qualified;
   return T;
 }
 

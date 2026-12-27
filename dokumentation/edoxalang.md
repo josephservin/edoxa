@@ -496,6 +496,8 @@ How it works:
 - **Your own names come first:** if the current file declares a predicate that an
   accumulated module has too, with the same type, a call means the one of the
   file. If two accumulated modules have it, the call is reported as ambiguous.
+- **To say which one:** `lists.member(X, L)`, the module, a point and the name, without
+  spaces, is always the `member` of `lists`.
 - **Several at once:** `accumulate agents, lists.`
 
 Modules a program gets without writing `accumulate`:

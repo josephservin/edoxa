@@ -1,0 +1,40 @@
+-- A name with its module: near_a.secret
+module qualified.
+accumulate lists, near_a, near_b.
+
+type secret int -> o.
+secret(3).
+
+-- in types, and in the arguments of a clause
+kind held ::= held near_a.shape (list near_a.shape).
+type area near_a.shape -> int -> o.
+area(near_a.dot, 0).
+area(near_a.square N, A) :- A is N * N.
+
+-- a constructor of the same name as one of near_a
+kind figure ::= dot | line.
+type draw figure -> o.
+draw(qualified.dot) :- print("my dot\n").
+draw(line).
+
+type tell (int -> o) -> o.
+tell(P) :- P X, print(X), print("\n").
+
+type measure (near_a.shape -> int) -> o.
+measure(F) :- X is F(near_a.square 8), print(X), print("\n").
+
+macro theirs X = near_b.secret X.
+macro both P X = (P X, print(X), print(" ")).
+
+main :-
+    near_a.secret(X), near_b.secret Y, qualified.secret(Z), print([X, Y, Z]), print("\n"),
+    lists.append([1], [2], L), print(L), print("\n"),
+    S is near_a.size(square 4) + 1, print(S), print("\n"),
+    area(near_a.square 3, A), print(A), print("\n"),
+    held(near_a.dot, [_ | _]) = held(dot, [square 1, dot]),
+    draw(qualified.dot),
+    tell(near_b.secret), tell(V\ near_a.secret V), lists.map(area, [square 7, near_a.dot], Ns), print(Ns), print("\n"),
+    measure(near_a.size), theirs T, both near_a.secret U, print([T, U]), print("\n"),
+    (near_a.secret(5) => (findall(W\ of_a(W), Ws), print(Ws), print("\n"))),
+    not near_a.secret(9), forall (near_b.secret Q) (Q < 3),
+    builtin.print("end\n").
