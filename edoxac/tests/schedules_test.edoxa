@@ -291,6 +291,77 @@ type range  int -> int -> list int -> o.
 range(I, N, L) :- if (I > N) then L = [] else (range(I + 1, N, L1), L = [I | L1]).
 
 -- ---------------------------------------------------------------------------
+-- Teams that are interchangeable: the search looks at one of the plans that differ only in
+-- who does what, and must still find the best. twins: teams with the same actions
+-- (choose_teams); movers: teams that differ in where they are (choose_teams_sym, and
+-- choose_again_sym after the first moment of the plan)
+
+-- all_merits(O, K, Ts, Fs, H, W, Best): the merits of all joint schedules, the best first
+type all_merits  lorder fact -> agent fact -> list (team fact) -> list fades -> int -> list (belief fact) -> list merit -> o.
+all_merits(O, K, Ts, Fs, H, W, Best) :-
+    solutions(M\ sigma Js\ sigma X\ sigma Rs\ sigma Bs\ sigma U\ (every_joint(Ts, W, 0, H, [], Js), weigh_teams(O, K, Ts, Fs, Js, X),
+                                                         X = joint(_, Rs, Bs, U), not(Rs = []), joint_merit(X, M)), Ms), rev(Ms, Best).
+
+type judge  string -> int -> list (team fact) -> list (belief fact) -> int -> list merit -> o -> joint -> string -> o.
+judge(Name, Seed, Ts, W, H, Best, G, X, R) :-
+    ( once(G) -> joint_merit(X, M1), X = joint(Js, _, _, _),
+        ( Best = [M1 | _], some_joint(Ts, W, H, Js) -> R = "same"
+        ; R = "BAD", printf("%s seed %d: best %s, search %s\n", [s(Name), i(Seed), s(term_to_string(Best)), s(term_to_string(X))]) )
+    ; Best = [] -> R = "none"
+    ; R = "BAD", printf("%s seed %d: the search finds nothing, best %s\n", [s(Name), i(Seed), s(term_to_string(Best))]) ).
+
+type twins  int -> int -> string -> o.
+twins(Num, Seed, R) :-
+    (if (Seed mod 2 = 0) then a_problem(Seed, O, conduct(K, _), _) else a_mission(Seed, O, K)), K = agent(_, _, [A0, A1, A2, A3], _, _, _, _),
+    draw(3, Y, Seed * 11 + 3, S2), some_fades("d1", F1, S2, S3), some_fades("d2", F2, S3, _), (if (Y = 0) then Fs = [F1, F2] else Fs = []),
+    (if (Num = 2) then (Ts = [team("x", [A0, A1, A2]), team("y", [A0, A1, A2])], H is 3 + Seed mod 2)
+     else (Ts = [team("x", [A0, A1]), team("y", [A0, A1]), team("z", [A0, A1])], H = 3)),
+    world(K, W), all_merits(O, K, Ts, Fs, H, W, Best),
+    judge("twins", Seed, Ts, W, H, Best, choose_teams(O, K, Ts, joint_lasts, Fs, H, X), X, R).
+
+-- places: team I is at place J: p(100 + 10 I + J)
+func at  int -> int -> fact.
+at(I, J) = p(100 + 10 * I + J).
+type part  list (belief fact) -> list (belief fact) -> list (pair string (pair string string)) -> o.
+part(W, Shared, TKs) :-
+    filter(B\ sigma N\ sigma C\ (B = belief(p(N), C), N < 100), W, Shared),
+    findall(X\ sigma I\ sigma J\ (member(I, [1, 2]), member(J, [1, 2]), member(belief(at(I, J), 1.0), W), X = pr("t" ^ int_to_string(I), pr("team", int_to_string(J)))), TKs).
+type mover  list (action fact) -> int -> team fact -> o.
+mover(As, I, team("t" ^ int_to_string(I), All)) :-
+    findall(X\ sigma J\ sigma L\ (member(pr(J, L), [pr(1, 2), pr(2, 1)]),
+        X = action(format("go t%d %d", [i(I), i(J)]), [cond(at(I, L), 1.0)], [effect(at(I, J), 1.0), effect(at(I, L), -1.0)])), Goes),
+    findall(X\ sigma N\ sigma Pre\ sigma Post\ sigma J\ sigma Q\ (member(action(N, Pre, Post), As), string_to_int(substring(N, 1, 1), Q), J is 1 + Q mod 2,
+        X = action(N, [cond(at(I, J), 1.0) | Pre], Post)), Works),
+    append(Goes, Works, All).
+type movers  int -> string -> string -> o.
+movers(Seed, R, R2) :-
+    (if (Seed mod 2 = 0) then a_problem(Seed, O, conduct(K0, _), _) else a_mission(Seed, O, K0)), K0 = agent(N, W0, [A0, A1, A2, _], Ds, X1, X2, X3),
+    draw(2, P1, Seed * 5 + 1, S1), draw(3, P2, S1, _), J1 is P1 + 1, J2 = (if (P2 = 0) then 3 - J1 else J1),
+    findall(B\ sigma I\ sigma J\ sigma C\ (member(pr(I, J), [pr(1, J1), pr(1, 3 - J1), pr(2, J2), pr(2, 3 - J2)]),
+        (if (I = 1) then Z = J1 else Z = J2), C = (if (J = Z) then 1.0 else -1.0), B = belief(at(I, J), C)), Ats),
+    append(W0, Ats, W1), K = agent(N, W1, [A0, A1, A2], Ds, X1, X2, X3),
+    map(mover([A0, A1, A2]), [1, 2], Ts), H is 3 + Seed mod 2, world(K, W), all_merits(O, K, Ts, [], H, W, Best),
+    judge("movers", Seed, Ts, W, H, Best, choose_teams_sym(O, K, Ts, joint_lasts, [], H, part, X), X, R),
+    -- in the middle, after the first moment of that plan
+    ( once(choose_teams_sym(O, K, Ts, joint_lasts, [], H, part, joint(Js, _, _, _))), filter(J\ sigma T\ sigma B\ sigma E\ sigma A\ (J = job(T, B, E, A), B < 1), Js, Past),
+      once(choose_again(O, K, Ts, joint_lasts, [], H, history(1, Past, []), Y1)) ->
+        joint_merit(Y1, M1),
+        ( once(choose_again_sym(O, K, Ts, joint_lasts, [], H, history(1, Past, []), part, Y2)), joint_merit(Y2, M1) -> R2 = "same"
+        ; R2 = "BAD", printf("again seed %d: %s\n", [i(Seed), s(term_to_string(Y1))]) )
+    ; R2 = "none" ).
+
+type tally  string -> list string -> o.
+tally(Name, Rs) :- map(K\ C\ sigma L\ (filter(R\ R = K, Rs, L), length(L, C)), ["same", "none", "BAD"], [A, B, C]),
+    printf("%s: as good as the best in %d, no schedule in %d, different in %d\n", [s(Name), i(A), i(B), i(C)]).
+type alike_checks  int -> int -> o.
+alike_checks(First, N) :-
+    range(First, First + N - 1, Seeds),
+    map(twins(2), Seeds, As), tally("two teams alike", As), map(twins(3), Seeds, Bs), tally("three teams alike", Bs),
+    map(I\ P\ sigma A\ sigma B\ (movers(I, A, B), P = pr(A, B)), Seeds, Ps),
+    map(P\ A\ sigma B\ P = pr(A, B), Ps, Cs), map(P\ B\ sigma A\ P = pr(A, B), Ps, Ds),
+    tally("teams in different places", Cs), tally("the same, planned again on the way", Ds).
+
+-- ---------------------------------------------------------------------------
 -- The scenario of the paper (its two slips mended: see choice_test)
 
 system disaster : fact {
@@ -366,7 +437,7 @@ main :-
     filter(R\ sigma G\ (R = same(G), G > 0), Rs, Gs), length(Gs, G), Same is N - D - Z,
     printf("%d problems: as good as the best in %d (%d of them wait), no schedule in %d, different in %d\n",
            [i(N), i(Same), i(G), i(Z), i(D)]),
-    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J), break_checks(First, J),
+    (if (Args = [_, _, C1 | _], string_to_int(C1, J0)) then J = J0 else J = N div 20), joint_checks(First, J), again_checks(First, J), break_checks(First, J), alike_checks(First, J * 2 div 5),
     disaster(O), responder(K),
     Ls = [pr("detect_shock", 1), pr("detect_poison", 1), pr("stop_water", 1), pr("build_shelter", 4),
           pr("evacuate", 5), pr("get_medicine", 3), pr("secure", 3)],
