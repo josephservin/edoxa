@@ -94,10 +94,10 @@ install: all
 # xcharter-math, fira, noto and dejavu of TeX Live
 DOCS   := ../dokumentation
 PANDOC := pandoc -f markdown+gfm_auto_identifiers --pdf-engine=lualatex -H $(DOCS)/preamble.tex -L $(DOCS)/tables.lua
-docs: $(DOCS)/edoxalang.pdf docs/reference.pdf
+docs: $(DOCS)/edoxalang.pdf docs/reference.pdf ../edoxagrammar.pdf
 $(DOCS)/edoxalang.pdf: $(DOCS)/edoxalang.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
 	$(PANDOC) --top-level-division=chapter --shift-heading-level-by=-1 $< -o $@
-docs/reference.pdf: docs/reference.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
+docs/reference.pdf ../edoxagrammar.pdf: %.pdf: %.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
 	$(PANDOC) $< -o $@
 
 # A package for other computers of the same system and processor:

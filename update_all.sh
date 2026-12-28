@@ -11,7 +11,8 @@
 # What it updates:
 #   1. the compiler          make -C edoxac all
 #   2. the tests             edoxac/tests/run.sh, proofs/check.sh (if Lean is installed)
-#   3. the PDFs              pandoc + xelatex, one command per document (below)
+#   3. the PDFs              the manual, the reference and the grammar as make -C edoxac docs
+#                            does (pandoc + lualatex); the technical report with xelatex
 #
 # What it never touches:
 #   - any .edoxa program or .md source.
@@ -25,7 +26,7 @@ for a in "$@"; do
     --force) force=1 ;;
     --docs)  do_tests=0 ;;
     --tests) do_docs=0 ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a (try --help)"; exit 2 ;;
   esac
 done
@@ -71,35 +72,43 @@ fi
 # ---------------------------------------------------------------------------
 if [ $do_docs = 1 ]; then
   echo "== 3. PDFs"
-  if ! command -v pandoc > /dev/null || ! command -v xelatex > /dev/null; then
-    echo "pandoc and xelatex are needed for the PDFs; skipping them."
+  if ! command -v pandoc > /dev/null || ! command -v xelatex > /dev/null || ! command -v lualatex > /dev/null; then
+    echo "pandoc, xelatex and lualatex are needed for the PDFs; skipping them."
   else
-    # pdf DIR SOURCE.md [PANDOC OPTIONS...]: rebuild DIR/SOURCE.pdf if stale.
-    # Pandoc runs inside DIR so relative links and resources resolve.
-    pdf() {
-      dir=$1; src=$2; shift 2
-      out="${src%.md}.pdf"; name="$dir/$out"; name=${name#./}
-      if [ $force = 0 ] && [ -f "$dir/$out" ] && [ ! "$dir/$src" -nt "$dir/$out" ]; then
-        skip "$name"; return
-      fi
-      logf="$LOG/$(echo "$name" | tr '/' '_').log"
-      if (cd "$dir" && pandoc "$@" "$src" --pdf-engine=xelatex -o "$out") > "$logf" 2>&1; then
+    # built NAME LOGFILE COMMAND...: run a command that makes the PDF NAME, and report it
+    built() {
+      name=$1; logf=$2; shift 2
+      if "$@" > "$logf" 2>&1; then
         if grep -qi "warning" "$logf"; then
           pass "$name (with warnings, see $logf)"
         else
-          pages=$(command -v pdfinfo > /dev/null && pdfinfo "$dir/$out" 2>/dev/null | awk '/^Pages/ {print $2}')
+          pages=$(command -v pdfinfo > /dev/null && pdfinfo "$name" 2>/dev/null | awk '/^Pages/ {print $2}')
           pass "$name${pages:+ ($pages pages)}"
         fi
       else
         fail "$name" "$logf"
       fi
     }
-    GFM="-f markdown+gfm_auto_identifiers"   # for documents with internal #anchor links
+    logof() { echo "$LOG/$(echo "$1" | tr '/' '_').log"; }
 
-    pdf docs          Edoxa-Technical-Report.md
-    pdf edoxac/docs       reference.md          $GFM
-    pdf dokumentation edoxalang.md              $GFM
-    pdf .             edoxagrammar.md        $GFM
+    # the documents of make docs: edoxac/Makefile says how, and from what
+    for name in dokumentation/edoxalang.pdf edoxac/docs/reference.pdf edoxagrammar.pdf; do
+      case $name in edoxac/*) target=${name#edoxac/} ;; *) target=../$name ;; esac
+      if [ $force = 0 ] && make -C edoxac -q "$target" > /dev/null 2>&1; then
+        skip "$name"
+      elif [ $force = 1 ]; then
+        built "$name" "$(logof "$name")" make -C edoxac -B "$target"
+      else
+        built "$name" "$(logof "$name")" make -C edoxac "$target"
+      fi
+    done
+
+    name=docs/Edoxa-Technical-Report.pdf; src=${name%.pdf}.md
+    if [ $force = 0 ] && [ -f "$name" ] && [ ! "$src" -nt "$name" ]; then
+      skip "$name"
+    else # inside of docs, so that relative links resolve
+      built "$name" "$(logof "$name")" sh -c 'cd docs && pandoc "$1.md" --pdf-engine=xelatex -o "$1.pdf"' sh Edoxa-Technical-Report
+    fi
   fi
 fi
 

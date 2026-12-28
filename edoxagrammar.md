@@ -1,29 +1,20 @@
 ---
 title: "The Edoxa Language Grammar and Formal Specification"
 date: "2026-12-13"
-mainfont: STIXGeneral
-mathfont: STIX Two Math
-monofont: DejaVu Sans Mono
-monofontoptions: "Scale=0.8"
 geometry: margin=2.2cm
 fontsize: 11pt
 colorlinks: true
-header-includes:
-  - \usepackage{fvextra}
-  - \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
-  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
-  - \makeatletter
-  - \AtBeginDocument{\let\KOrigBackslash\textbackslash\DeclareRobustCommand{\textbackslash}[1]{\@ifnextchar\textbar{}{\KOrigBackslash}}}
-  - \makeatother
 ---
 
 Edoxa is a statically typed logic programming language for autonomous agents, combining higher-order logic programming with the π-calculus process algebra and practical reasoning (BDI) architecture.
 
 Its design unifies two foundational traditions:
+
 - **λProlog** (Miller & Nadathur, *Programming with Higher-Order Logic*): kinds, types, higher-order terms, lambda abstractions `x\ t`, generic universal quantification `pi`, existential quantification `sigma`, and hypothetical implication goals `=>`.
 - **The π-calculus** (Milner; Miller & Nadathur ch. 11): mobile communication names (channels), synchronous message sending `!` and receiving `?`, channel restriction `nu`, parallel composition `|`, guarded non-deterministic choice `+`, and replicated input `bang`.
 
 The foundational insight of Edoxa is: **a process is a goal**. A π-calculus process and a logic goal share the same syntactic category (`o`), allowing concurrent communication and logical proof search to compose seamlessly:
+
 - A process definition is a clause of a predicate.
 - Sequential process continuation `x(y).P` is logical conjunction `X ? Y, P`.
 - The inert process `0` is the trivially true goal `true`.
@@ -213,6 +204,7 @@ tyvar       ::= variable
 ### Arrow Convention and Classification
 
 Types are curried and right-associative: `A -> B -> C` is `A -> (B -> C)`. The final return type determines the nature of the identifier:
+
 - If the final type is proposition `o`, the identifier is a **predicate** (or **process**), defined by `:-` clauses.
 - If the final type is an algebraic kind (e.g. `tree A`), the identifier is a **constructor**.
 - If declared with `func` and the final type is not `o`, the identifier is a **function**, defined by equations `=`.
@@ -445,6 +437,7 @@ Further operators active only inside blocks:
 ## 7. Agents and Practical Reasoning (BDI)
 
 An agent packages:
+
 1. A structured mental state: **Beliefs** with certainty degrees $\in [-1.0, 1.0]$, **Actions** with preconditions and effects, **Desires** with goal conditions, **Values** promoted or demoted by desires, **Preferences** over values, and **Intentions** (committed desires with operational plans).
 2. A concurrent process serving messages arriving on its private inbox channel.
 
