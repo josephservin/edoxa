@@ -21,6 +21,8 @@
 
 #include <algorithm>
 #include <deque>
+#include <functional>
+#include <map>
 #include <set>
 
 namespace {
@@ -329,6 +331,17 @@ struct Tabler {
 } // namespace
 
 bool tabledProgram(Program &P) {
+  std::map<std::string, const TypeDef *> Types;
+  for (auto &M : P.Modules) {
+    for (auto &T : M->Types) {
+      Types[T->Name] = T.get();
+    }
+  }
+  std::function<bool(const TypeP &)> Incomparable = [&](const TypeP &T) {
+    auto It = Types.find(T->Name);
+    return (T->K == Type::Con && It != Types.end() && It->second->Incomparable) ||
+           std::any_of(T->Args.begin(), T->Args.end(), Incomparable);
+  };
   for (auto &M : P.Modules) {
     for (auto &[Name, Line] : M->Tabled) {
       bool Found = false;
@@ -342,6 +355,8 @@ bool tabledProgram(Program &P) {
         } else if (std::any_of(Q->ArgTypes.begin(), Q->ArgTypes.end(), holdsPredicate)) {
           LogErrorAt(M->File, Line,
                      "table " + Name + ": an argument is a predicate or a function, and calls with them cannot be compared");
+        } else if (std::any_of(Q->ArgTypes.begin(), Q->ArgTypes.end(), Incomparable)) {
+          LogErrorAt(M->File, Line, "table " + Name + ": the terms of the type of an argument are incomparable, and so are calls with them");
         } else {
           Q->Tabled = true;
         }

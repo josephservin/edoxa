@@ -313,7 +313,9 @@ public:
             Args.push_back(ext(A, Pre));
           }
           Args.push_back(V);
-          return conj(Pre, call(F->Fn, Args, G->Line));
+          GoalP C = call(F->Fn, Args, G->Line);
+          C->EqType = G->EqType;
+          return conj(Pre, C);
         }
       }
       auto N = std::make_shared<Goal>(*G);

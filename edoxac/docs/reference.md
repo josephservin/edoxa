@@ -1504,6 +1504,39 @@ fib N = (if N < 2 then N else fib (N - 1) + fib (N - 2)).   -- one call for each
   path along a chain of N edges by left recursion takes N passes, in all a time
   that grows with N² (0.4 s for 2,000 edges).
 
+### 13.10 Incomparable types
+
+`incomparable t.` in the module of the kind `t` says that different terms of `t` may mean the same thing, so that `=` cannot
+tell whether they are equal:
+
+```prolog
+kind frac ::= over int int.
+incomparable frac.                      -- over 1 2 and over 2 4 are the same number
+
+type equal  frac -> frac -> o.          -- the module gives its own comparison
+equal (over A B) (over C D) :- A * D = C * B.
+```
+
+Where two terms of the type meet, the program stops with an error instead of a wrong answer:
+
+- **At compile time**, if both sides of an equation certainly have a value: `half 1 = half 2`, also inside of written lists
+  and constructors. If this comes from a call that already gives the result, the message names the call.
+- **When the program runs**, elsewhere: in `member`, in `p X X`, between two lists, where a function is passed on, and in
+  `sort`, `solutions`, `compare` and the keys of maps. It is an error of the process, not a failure, so
+  `not` and `else` do not take it for "false".
+
+What remains allowed:
+
+- `X = T` where X has no value yet, and `L = []`.
+- A constructor in the head of a clause takes a term apart: `value (over N D) N D`. In an equation, it does so if there is a
+  new variable in it: `X = over N _`.
+- Constants such as `nothing` are patterns, and terms with different constructors are different.
+- A term is equal to itself: `p X X` holds for the very same term. Another one made in the same way is refused.
+- `findall`, copying, channels and `to_json`, which compare nothing.
+
+A tabled predicate cannot have an argument of such a type (§13.9). The types `exact`, `unit`, `line` and `precise` of §14.15 to
+§14.17 are incomparable. A module with a predicate of the name `incomparable` can state facts about it as before.
+
 ## 14. Standard library
 
 The modules are in `edoxac/lib`, written in Edoxa. `builtin`, `processes`, `maps`,
@@ -2529,8 +2562,8 @@ main :-
 | `compare_within X Y Eps` | `less` or `greater`, which is certain; `near`: they differ by at most Eps, and may be equal; `undecided` |
 | `exact_terms X N Limit` | the first N terms, fewer if they end or Limit steps do not tell them |
 
-- **Equality cannot be decided**, so there are no `<` and `>=`, and `=` on two such numbers compares how
-  they are computed: use `compare_within`.
+- **Equality cannot be decided**, so there are no `<` and `>=`, and `=` between two such numbers is an
+  error (§13.10): use `compare_within`.
 - **How two numbers are compared.** Each step that is read can only narrow the interval in which a
   number lies, and two numbers are in order as soon as their intervals no longer overlap. If the
   numbers are equal that never happens, so `compare_within` stops at a width of Eps and says
@@ -2592,7 +2625,7 @@ main :-
   outside, and gives one solution. It may be run several times, and must not print or send.
 - Use the answer of `rtest` as it comes. That it does not give `left` does not prove that X >= R: between the bounds it may
   find only `right`. So `not (rtest L R X left)` proves nothing.
-- `=` on two of these numbers compares what is known of them, not the numbers.
+- `=` between two of these numbers is an error (§13.10).
 - `limit` reports an interval that certainly does not lie in the one before. That they do not become small it cannot
   see: the answer is then `unknown`.
 
@@ -2654,7 +2687,8 @@ main :-
 - **`below` on equal numbers** never ends well, unless both are known exactly, as 1/2 and `precise 3` are: the
   answer is `unknown`. Where it does not matter on which side a number close to a bound is put, use `rtest`: some number of bits
   always suffices for it. `not (rtest L R X left)` proves nothing, as in §14.16.
-- `=` compares the intervals, not the numbers. Do not use it.
+- `=` between two numbers is an error, and so is putting them in order with `sort` (§13.10). Use `below` or `rtest`. `x = precise 2` for
+  an x without a value is allowed.
 - `from_exact X` computes X again in each run and for each use: give the result a name if you use it twice. If X divides by a
   number that is 0 but not known to be, as in `exact 1 / (y * y - exact 2)` with `y = exact_sqrt (ratio 2 1)`, it does not end in
   any reasonable time. The same written with `precise` numbers gives `unknown` after some seconds.
@@ -2684,6 +2718,7 @@ main :-
 | undefined predicate | a declared predicate without clauses |
 | a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
+| an incomparable type | `=` between two terms of it (§13.10) |
 | a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |
 | a constraint | `constrain` with something else than comparisons of `int` (§14.12) |
 | blocks | an unknown template; a world not in its state; a nominal not in every state |

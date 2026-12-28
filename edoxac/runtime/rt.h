@@ -41,6 +41,11 @@ struct Env;
 constexpr int32_t EdoxaMaxCtors = 1 << 20;
 extern const char *edoxaCtorName[EdoxaMaxCtors];
 extern int32_t edoxaCtorIndex[EdoxaMaxCtors];
+// Of a constructor of an incomparable type (incomparable t.), the name of the type; else
+// null. Two such terms are neither equal nor different: = and the standard order stop the
+// process. The compiler gives their constructors indexes from IncomparableIndex on
+extern const char *edoxaIncomparable[EdoxaMaxCtors];
+constexpr int32_t IncomparableIndex = 1 << 30;
 int32_t ctorId(const char *name, int32_t index); // its number, made if new
 edoxaTerm *atomOf(int32_t cid);                          // the shared cell
 edoxaTerm *structOf(int32_t cid, int32_t arity, edoxaTerm **args);

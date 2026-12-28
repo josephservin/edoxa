@@ -33,6 +33,7 @@ struct Env {
   std::map<std::string, TypeP> Vars;
   std::map<const Term *, Decision> Terms;
   std::map<const Goal *, PredDecl *> Calls;
+  std::map<const Goal *, TypeP> Eqs; // equations: the type of both sides
   std::map<const Term *, TypeP> Reps; // $typerep terms: the type they describe
 };
 
@@ -317,7 +318,7 @@ public:
   }
 
   // The description: for each type (the first is T itself) i, r, s, or
-  // d<number of constructors>; and per constructor
+  // d<number of constructors>; (D if the type is incomparable) and per constructor
   // <length>:<name><arity>,<type>,<type>...;
   // If some type has no description, Bad is that type
   std::string describe(const TypeP &T, TypeP &Bad) {
@@ -355,7 +356,7 @@ public:
         for (size_t P = 0; P < D->Params.size(); ++P) {
           None.Sub[D->Params[P]] = X->Args[P];
         }
-        Out += "d" + std::to_string(D->Ctors.size()) + ";";
+        Out += (D->Incomparable ? "D" : "d") + std::to_string(D->Ctors.size()) + ";";
         for (auto &C : D->Ctors) {
           Out += std::to_string(C->Name.size()) + ":" + C->Name + std::to_string(C->Args.size());
           for (auto &A : C->Args) {
@@ -768,6 +769,7 @@ public:
         Envs R = term(G->A, T, {E});
         R = term(G->B, T, std::move(R));
         for (auto &X : R) {
+          X.Eqs[G.get()] = T;
           Out.push_back(std::move(X));
         }
       }
@@ -993,6 +995,9 @@ public:
       Goal *G = const_cast<Goal *>(D.first);
       G->Pred = D.second;
       G->Name = D.second->Name;
+    }
+    for (auto &D : E.Eqs) {
+      const_cast<Goal *>(D.first)->EqType = resolve(D.second, E);
     }
     for (auto &V : E.Vars) {
       C.VarTypes[V.first] = resolve(V.second, E);

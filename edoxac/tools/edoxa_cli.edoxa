@@ -1268,6 +1268,7 @@ repl_is_decl(Line) :-
     ; starts_with("typeabbrev ", T)
     ; starts_with("macro ", T)
     ; starts_with("table ", T)
+    ; starts_with("incomparable ", T)
     ; starts_with("type ", T)
     ; starts_with("func ", T)
     ; starts_with("mode ", T)

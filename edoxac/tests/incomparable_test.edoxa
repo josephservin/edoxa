@@ -1,0 +1,62 @@
+-- Types whose terms = cannot tell apart (incomparable t): what stays allowed, and what stops the process
+module incomparable_test.
+accumulate lists, processes.
+
+-- a fraction that is not in lowest terms: over 1 2 and over 2 4 are the same number
+kind frac ::= over int int | whole int | nothing.
+incomparable frac.
+kind plain ::= box int int | many (list frac).       -- comparable, but may hold fractions
+kind other A ::= whole A | pair frac A.              -- whole is not that of frac
+
+type value  frac -> int -> int -> o.
+value (over N D) N D.
+value (whole N) N 1.
+value nothing 0 0.
+func half  int -> frac.
+half N = over N 2.
+type same  A -> A -> o.
+same X X.
+type twice  frac -> frac -> o.
+twice X Y :- value X N D, Y = over (N * 2) D.
+
+type others  other int -> other int -> o.
+others X Y :- same X Y.
+
+-- a written constructor in a head takes a term apart, also deep inside and with known numbers
+type inside  list frac -> int -> o.
+inside [over N _, over 1 2, whole N, over 1 2, over 1 2, over 1 2, over 1 2] N.
+-- the result of a function is no pattern: this compares two terms, but only when it runs
+type on  (A -> o) -> A -> o.
+on G X :- G X.
+func double  frac -> frac.
+double (over N D) = over (N * 2) D.
+double X = X.
+
+-- G in a process of its own: an error ends only that
+type try  string -> o -> o.
+try Name G :- start (G -> print "yes" ; print "no") H, await H R, print " ", print Name, print ": ", print R, nl.
+
+type main  o.
+main :-
+    X = half 3, value X N D, print N, print "/", print D, nl,
+    [A, B] = [half 1, whole 7], value A N1 _, value B N2 _, print (N1 + N2), nl,
+    try "a variable" (sigma Y\ (Y = half 1, value Y 1 2)),
+    try "an empty list" (sigma L\ (L = [half 1], L = [])),
+    try "a pattern" (sigma Y\ sigma P\ (Y = half 1, Y = over P 2, P = 1)),
+    try "known numbers in a pattern" (value (half 1) 1 2),
+    try "a deep pattern" (inside [half 5, half 1, whole 5, half 1, half 1, half 1, half 1] 5),
+    try "a function with a known result" (on (y\ y = double (half 1)) (half 2)),
+    try "a constant" (sigma Y\ (Y = half 1, Y = nothing)),
+    try "the constant itself" (same nothing nothing),
+    try "two constructors" (same (half 1) (whole 1)),
+    try "the same term" (sigma Y\ (Y = half 1, same Y Y)),
+    try "two terms" (same (half 1) (over 2 4)),
+    try "not" (not (same (half 1) (half 1))),
+    try "member" (member (half 1) [nothing, half 2]),
+    try "a call with the result" (twice (half 1) (over 2 2)),
+    try "inside of a term" (same (many [half 1]) (many [half 1])),
+    try "comparable terms" (same (box 1 2) (box 1 2)),
+    try "a constructor of the same name" (others (whole 1) (whole 1)),
+    try "sort" (sigma L\ (sort [half 1, half 2] L)),
+    try "solutions" (sigma L\ (solutions (y\ (y = half 1 ; y = half 2)) L)),
+    try "findall" (sigma L\ (findall (y\ (y = half 1 ; y = half 2)) L, length L 2)).

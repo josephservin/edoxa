@@ -7,6 +7,7 @@ accumulate exact_reals, processes.
 
 -- ball M R E: the number is in [M - R, M + R] * 2^E, with R >= 0
 kind precise  type.
+incomparable precise.
 private type ball  bigint -> bigint -> int -> precise.
 
 -- How many binary digits M may have. approximate sets it

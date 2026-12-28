@@ -65,6 +65,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Macros: patterns, declarations, blocks, operators, hygiene, `--expand` | done 2026-12-26 (`edoxac/src/front/macro.cc`; `edoxac/tests/macros_test.edoxa`, `edoxac/examples/contracts.edoxa`; reference §14.11) |
 | Warnings for forgotten cases: functions always, predicates with `--warn-cases`; under `det` an error that names the case | done 2026-12-27 (`edoxac/src/check/cases.cc`; `edoxac/tests/errors/cases.edoxa`, `cases_det.edoxa`; reference §13.2) |
 | Tabling: `table p.` for predicates and functions; left recursion ends, each call is evaluated once | done 2026-12-27 (`edoxac/src/check/table.cc`, `edoxac/runtime/table.cc`; `edoxac/tests/tabling.edoxa`; reference §13.9) |
+| Kinds without equality: `incomparable t.` | done 2026-12-28 (`edoxac/src/check/infer.cc`, `edoxac/runtime/term.cc`; `edoxac/tests/incomparable_test.edoxa`; reference §13.10) |
 | Constraints over `int`: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` | done 2026-12-27 (`edoxac/lib/constraints.edoxa`, `edoxac/runtime/constraints.cc`; `edoxac/tests/constraints_test.edoxa`; reference §14.12) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
@@ -479,7 +480,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 4. *G only computes.* It is run several times, so it must not print, send or read. The compiler has this check for
    tabled predicates (reference §13.9). G cannot bind variables outside: the answer is the interval.
 5. *Equal numbers.* `below X X` starts again until the limit of bits, and the answer is `unknown`: equality cannot be decided.
-   `=` on two `precise` would compare intervals, and should be refused by the compiler.
+   `=` on two `precise` is refused, by the declaration `incomparable precise.` (reference §13.10).
 6. *The form of an interval:* a middle and a small error with one exponent, (M ± R) 2^E, where M is a `bigint` and R an `int`.
    A product is then one large multiplication instead of four, and very large and very small numbers keep their digits. The
    prototype has two ends and a fixed point, and loses both advantages.
@@ -501,7 +502,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    in about 1 s. `sin` and `cos` in the same way, by doubling the
    angle, so that they need no pi. `arctan` as `log`, by one sine and cosine; `precise_pi` by Gauss and Legendre with Salamin's bound for
    the error (Machin's formula took 18 s for 10,000 places, this takes 0.6 s). `from_exact`, by `enclose`.
-4. In the compiler: refuse `=` on `precise`, and goals that do more than compute.
+4. *Done 2026-12-28:* `=` on `precise`, `exact`, `unit` and `line` is refused, by a declaration for any kind: `incomparable t.`
+   (reference §13.10); when the program is compiled if both sides certainly have a value, else when it runs. To do: refuse goals that do more than compute.
 5. Only if measuring shows the need: the arithmetic in C++, and the precision in the process instead of in a clause.
 
 **How to check it**

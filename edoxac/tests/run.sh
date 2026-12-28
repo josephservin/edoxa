@@ -63,6 +63,8 @@ again precise_reals_test --workers 8 --quantum 100
 again lrt_test --quantum 50
 again lrt_test --gc-stress
 again lrt_test --workers 8 --quantum 100
+again incomparable_test --gc-stress
+again incomparable_test --workers 8 --quantum 100
 again lrt_line_test --workers 8 --quantum 100
 again memory --workers 4 --quantum 1000 --heap-mb 128
 again fair --quantum 1000

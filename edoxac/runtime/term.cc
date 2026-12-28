@@ -199,6 +199,7 @@ edoxaTerm *stringTerm(const std::string &s) {
 
 const char *edoxaCtorName[EdoxaMaxCtors];
 int32_t edoxaCtorIndex[EdoxaMaxCtors];
+const char *edoxaIncomparable[EdoxaMaxCtors];
 static std::mutex CtorMu;
 static std::unordered_map<std::string, int32_t> CtorIds; // "index:name"
 static int32_t NumCtors = 0;
@@ -238,6 +239,8 @@ extern "C" void edoxa_ctors(const char *const *names, const int32_t *indexes, in
     }
   }
 }
+
+extern "C" void edoxa_incomparable(int32_t cid, const char *type) { edoxaIncomparable[cid] = type; }
 
 edoxaTerm *atomOf(int32_t cid) {
   edoxaTerm *a = AtomCells[cid].load(std::memory_order_acquire);
@@ -1125,6 +1128,15 @@ static int32_t unifyPred(edoxaTerm *a, edoxaTerm *b) {
   return 1;
 }
 
+// Two terms of an incomparable type meet. With a variable inside, one is a pattern
+// that takes the other apart
+[[gnu::cold, gnu::noinline]] static void refuseEqual(edoxaTerm *a, edoxaTerm *b) {
+  if (isGround(a) && isGround(b)) {
+    edoxa_fatal(std::string("= cannot tell whether two terms of type ") + edoxaIncomparable[a->cid] +
+                " are equal: the type is incomparable");
+  }
+}
+
 static int32_t unify(edoxaTerm *a, edoxaTerm *b) {
   for (;;) {
     a = deref(a);
@@ -1164,6 +1176,9 @@ static int32_t unify(edoxaTerm *a, edoxaTerm *b) {
       }
       if (a->arity == 0) {
         return 1;
+      }
+      if (__builtin_expect(edoxaIncomparable[a->cid] != nullptr, 0)) {
+        refuseEqual(a, b);
       }
       for (int32_t i = 0; i + 1 < a->arity; ++i) {
         if (!unify(a->args()[i], b->args()[i])) {
@@ -1496,6 +1511,10 @@ int compareTerms(edoxaTerm *a, edoxaTerm *b) {
       }
       if (isRat(a) && isRat(b)) {
         return compareRat(a, b);
+      }
+      if (a->arity && a->cid >= 0 && edoxaIncomparable[a->cid]) {
+        edoxa_fatal(std::string("two terms of type ") + edoxaIncomparable[a->cid] +
+                    " have no order, and none is the same as the other: the type is incomparable");
       }
       if (a->arity == b->arity) {
         if (int c = strcmp(a->name(), b->name())) {

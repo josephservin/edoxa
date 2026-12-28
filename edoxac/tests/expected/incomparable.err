@@ -1,0 +1,6 @@
+incomparable.edoxa:18: error: = cannot tell whether two terms of type precise are equal: the type is incomparable, and both sides have a value here
+incomparable.edoxa:19: error: = cannot tell whether two terms of type precise are equal: the type is incomparable, and both sides have a value here
+incomparable.edoxa:20: error: = cannot tell whether two terms of type precise are equal: the type is incomparable, and both sides have a value here
+incomparable.edoxa:21: error: = cannot tell whether two terms of type precise are equal: the type is incomparable, and both sides have a value here
+incomparable.edoxa:10: error: = cannot tell whether two terms of type frac are equal: the type is incomparable, and both sides have a value here
+  (incomparable.p/2 is called in this mode by p((over 1 2), (over 2 4)) at line 22, in incomparable.main/0)

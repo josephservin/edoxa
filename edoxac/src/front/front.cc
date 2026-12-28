@@ -2648,6 +2648,17 @@ public:
         end();
         return;
       }
+      // incomparable t, u.   (a fact if the module has a predicate of this name)
+      if (K == "incomparable" && R.peek(1).Kind == tok_name &&
+          (R.peek(2).Kind == tok_end || (R.peek(2).Kind == tok_punct && R.peek(2).Text == ",")) &&
+          std::none_of(M->Preds.begin(), M->Preds.end(), [](auto &P) { return P->Name == "incomparable"; })) {
+        R.advance();
+        for (auto &N : names()) {
+          M->Incomparable.push_back({N, Line});
+        }
+        end();
+        return;
+      }
       // explain p, q.   (explain(X) :- ... stays a clause)
       if (K == "explain" && M->IsLibrary && R.peek(1).Kind == tok_name) {
         R.advance();

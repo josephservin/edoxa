@@ -119,6 +119,7 @@ item        ::= 'module' name '.'
             |   'foreign' string const [ '(' modes ')' ] [ det ] ':' typeexpr '.'      (* deprecated *)
             |   'mode' name '(' modes ')' det '.'
             |   'table' name { ',' name } '.'        (* a fact, if the module has a predicate table *)
+            |   'incomparable' name { ',' name } '.' (* kinds of this module; a fact, if it has a predicate incomparable *)
             |   'explain' name { ',' name } '.'      (* only in the library: explanations look into them *)
             |   externblock
             |   agentblock

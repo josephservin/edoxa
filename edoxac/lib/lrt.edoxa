@@ -6,6 +6,7 @@ module lrt.
 accumulate exact_reals, processes.
 
 kind unit  type.
+incomparable unit.
 private type in  rational -> rational -> unit.
 
 -- How many cons may still be unfolded, one inside the other. evaluate sets it
@@ -175,6 +176,7 @@ common A B I :-
 -- The whole line: M * 2^E, with M in [-1, 1]. Its operations are for the inside of
 -- evaluate_line only
 kind line  type.
+incomparable line.
 private type at  unit -> int -> line.
 
 func line_of  unit -> int -> line.                  -- X * 2^E

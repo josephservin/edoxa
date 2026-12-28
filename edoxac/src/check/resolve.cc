@@ -338,6 +338,26 @@ public:
     return Out;
   }
 
+  // incomparable t, u.
+  void incomparable(Module &M) {
+    for (auto &[Name, Line] : M.Incomparable) {
+      auto It = std::find_if(M.Types.begin(), M.Types.end(),
+                             [&, N = Name](auto &T) { return T->Name == N || T->Name == M.Name + "." + N; });
+      if (It == M.Types.end()) {
+        LogErrorAt(M.File, Line, "incomparable " + Name + ": no kind of this name is declared in this module");
+      } else if ((*It)->EquivTo) {
+        LogErrorAt(M.File, Line, "incomparable " + Name + ": it is another name of a type; declare that type incomparable, in its module");
+      } else if ((*It)->Ctors.empty()) {
+        LogErrorAt(M.File, Line, "incomparable " + Name + ": the kind has no constructors");
+      } else if (!(*It)->Incomparable) {
+        (*It)->Incomparable = true;
+        for (auto &C : (*It)->Ctors) {
+          C->Index += IncomparableIndex;
+        }
+      }
+    }
+  }
+
   bool run() {
     for (auto &M : P.Modules) {
       for (auto &T : M->Types) {
@@ -410,6 +430,9 @@ public:
           checkType(A, Pd->File, Pd->Line);
         }
       }
+    }
+    for (auto &M : P.Modules) {
+      incomparable(*M);
     }
     for (auto &M : P.Modules) {
       Scope &S = Scopes[M.get()];

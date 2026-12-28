@@ -36,6 +36,8 @@
 
 #include <algorithm>
 #include <deque>
+#include <functional>
+#include <map>
 #include <set>
 
 namespace {
@@ -72,6 +74,7 @@ GoalP copyGoal(const GoalP &G) {
 struct GState {
   bool Unreachable = false;
   std::set<std::string> Ground;
+  std::set<std::string> Valued; // results of functions, of an incomparable type (see compares)
   std::vector<std::pair<std::string, std::vector<std::string>>> Deps;
 };
 
@@ -84,6 +87,7 @@ public:
   std::set<Proc *> Queued;
   std::map<const Goal *, Proc *> CallProc;
   Proc *Current = nullptr;
+  std::map<std::string, TypeDef *> Incomparable; // the incomparable types
   const Clause *CurClause = nullptr;
   // Calls of a closure parameter (HOCall goals), by goal: the parameter
   std::map<const Goal *, size_t> ParamCalls;
@@ -338,6 +342,13 @@ public:
       G = N;
     }
     Into.Ground = G;
+    std::set<std::string> Valued;
+    for (auto &V : Live[0]->Valued) {
+      if (std::all_of(Live.begin(), Live.end(), [&](const GState *B) { return B->Valued.count(V) || B->Ground.count(V); })) {
+        Valued.insert(V);
+      }
+    }
+    Into.Valued = Valued;
     // Every alternative must bear out a dependency. If they say different
     // things of a variable, it is ground when what any of them needs is.
     std::set<std::string> Seen;
@@ -372,6 +383,149 @@ public:
     Into.Deps = Deps;
   }
 
+  // ---- equations between terms of incomparable types ---------------------------
+
+  // Is there certainly a complete term? A function gives one, even where the
+  // analysis cannot show that it is ground
+  static bool valued(const TermP &T, const GState &S) {
+    if (T->K == Term::Var) {
+      return S.Ground.count(T->Name) || S.Valued.count(T->Name);
+    }
+    return std::all_of(T->Args.begin(), T->Args.end(), [&](const TermP &A) { return valued(A, S); });
+  }
+
+  static TypeP instance(const TypeP &T, const std::map<int, TypeP> &Sub) {
+    if (T->K == Type::Var) {
+      auto It = Sub.find(T->VarId);
+      return It == Sub.end() ? T : It->second;
+    }
+    auto R = std::make_shared<Type>(*T);
+    for (auto &A : R->Args) {
+      A = instance(A, Sub);
+    }
+    return R;
+  }
+
+  // The incomparable type of which A = B certainly compares two complete terms,
+  // or "". (What only may do so, such as L = M between lists, is left to the runtime.)
+  std::string compares(const TermP &A, const TermP &B, const TypeP &T, const GState &S) {
+    if (T->K != Type::Con) {
+      return "";
+    }
+    bool CA = A->K == Term::Functor && A->R == Term::RCtor && A->Ct;
+    bool CB = B->K == Term::Functor && B->R == Term::RCtor && B->Ct;
+    if (Incomparable.count(T->Name)) {
+      // a constant is a pattern
+      return !(CA && A->Args.empty()) && !(CB && B->Args.empty()) && valued(A, S) && valued(B, S) ? T->str() : "";
+    }
+    if (CA && CB && A->Ct == B->Ct && A->Args.size() == A->Ct->Args.size() && B->Args.size() == A->Args.size() &&
+        A->Ct->Owner && A->Ct->Owner->Params.size() == T->Args.size()) {
+      std::map<int, TypeP> Sub;
+      for (size_t I = 0; I < T->Args.size(); ++I) {
+        Sub[A->Ct->Owner->Params[I]] = T->Args[I];
+      }
+      for (size_t I = 0; I < A->Args.size(); ++I) {
+        std::string R = compares(A->Args[I], B->Args[I], instance(A->Ct->Args[I], Sub), S);
+        if (!R.empty()) {
+          return R;
+        }
+      }
+    }
+    return "";
+  }
+
+  // The procedures that run: the analysis also makes some that turn out not to be called
+  void reached(Proc *P, std::set<Proc *> &Seen) {
+    if (!P || !Seen.insert(P).second) {
+      return;
+    }
+    if (P->P->Table) {
+      reached(clausesOf(P), Seen);
+    }
+    for (auto &C : P->P->Clauses) {
+      for (auto &H : C->Head) {
+        reachedBy(H, Seen);
+      }
+    }
+    for (auto &B : P->Bodies) {
+      reachedBy(B, Seen);
+    }
+  }
+  void reachedBy(const TermP &T, std::set<Proc *> &Seen) {
+    if (!T) {
+      return;
+    }
+    if (T->R == Term::RClosure && T->Fn && T->Fn->Foreign.empty()) {
+      for (auto &Q : Procs[T->Fn]) {
+        if (Q.second->Ix == T->ProcIx) {
+          reached(Q.second, Seen);
+        }
+      }
+    }
+    for (auto &A : T->Args) {
+      reachedBy(A, Seen);
+    }
+  }
+  void reachedBy(const GoalP &G, std::set<Proc *> &Seen) {
+    auto It = CallProc.find(G.get());
+    if (It != CallProc.end()) {
+      reached(It->second, Seen);
+    }
+    reachedBy(G->A, Seen);
+    reachedBy(G->B, Seen);
+    for (auto &A : G->Args) {
+      reachedBy(A, Seen);
+    }
+    for (auto &S : G->Sub) {
+      reachedBy(S, Seen);
+    }
+    for (auto &B : G->Branches) {
+      reachedBy(B.Chan, Seen);
+      reachedBy(B.Msg, Seen);
+      reachedBy(B.Body, Seen);
+    }
+    for (auto &A : G->Assumed) {
+      reachedBy(A.Closure, Seen);
+    }
+  }
+
+  void refuseComparisons(Program &Prog, const std::set<Proc *> &Roots,
+                         std::map<Proc *, std::vector<std::pair<Proc *, const Goal *>>> &Sites) {
+    std::set<Proc *> Seen;
+    for (Proc *P : Roots) {
+      reached(P, Seen);
+    }
+    std::set<std::pair<std::string, int>> Said;
+    for (auto &P : All) {
+      std::function<void(const GoalP &)> Look = [&](const GoalP &G) {
+        if (!G->Compares.empty()) {
+          Module *M = Prog.find(P->P->Module);
+          if (M && Said.insert({M->File, G->Line}).second) {
+            std::string Msg = "= cannot tell whether two terms of type " + G->Compares +
+                              " are equal: the type is incomparable, and both sides have a value here";
+            // a head argument that is known only because of a call
+            std::string By = P->P->IsLambda ? "" : calledBy(P.get(), Sites[P.get()]);
+            if (!By.empty() && std::count(P->In.begin(), P->In.end(), true)) {
+              Msg += "\n  (" + P->P->id() + " is " + By + ")";
+            }
+            LogErrorAt(M->File, G->Line, Msg);
+          }
+        }
+        for (auto &X : G->Sub) {
+          Look(X);
+        }
+        for (auto &B : G->Branches) {
+          Look(B.Body);
+        }
+      };
+      if (Seen.count(P.get())) {
+        for (auto &B : P->Bodies) {
+          Look(B);
+        }
+      }
+    }
+  }
+
   void walk(const GoalP &G, GState &S) {
     switch (G->K) {
     case Goal::True:
@@ -386,6 +540,16 @@ public:
       bool GA = ground(G->A, S), GB = ground(G->B, S);
       G->GroundA = GA; // for the code (the last pass is the one that counts)
       G->GroundB = GB;
+      if (!Incomparable.empty()) {
+        G->Compares = G->EqType ? compares(G->A, G->B, G->EqType, S) : "";
+        for (int Side = 0; Side < 2; ++Side) {
+          if (valued(Side ? G->B : G->A, S)) {
+            std::vector<std::string> Vs;
+            plainVars(Side ? G->A : G->B, Vs);
+            S.Valued.insert(Vs.begin(), Vs.end());
+          }
+        }
+      }
       if (GA && !GB) {
         makeGround(G->B, S);
       } else if (GB && !GA) {
@@ -469,6 +633,16 @@ public:
       Pattern Pat;
       for (auto &A : G->Args) {
         Pat.push_back(ground(A, S));
+      }
+      if (!Incomparable.empty() && P->IsFunc && Incomparable.count(P->ArgTypes.back()->Name)) {
+        const TermP &X = G->Args.back();
+        G->Compares = G->EqType && valued(X, S) ? P->ArgTypes.back()->str() : "";
+        if (!G->Compares.empty()) {
+          Pat.back() = false; // refused here, so not also in the function
+        }
+        if (X->K == Term::Var) {
+          S.Valued.insert(X->Name);
+        }
       }
       Proc *Callee = get(P, Pat);
       CallProc[G.get()] = Callee;
@@ -1510,6 +1684,13 @@ public:
       }
     }
     get(Main, {});
+    for (auto &M : Prog.Modules) {
+      for (auto &T : M->Types) {
+        if (T->Incomparable) {
+          Incomparable[T->Name] = T.get();
+        }
+      }
+    }
     // declared modes: each is a procedure, used or not, checked below
     struct Declared {
       const Module::ModeDecl *MD;
@@ -1594,6 +1775,13 @@ public:
       for (auto &B : P->Bodies) {
         callSites(P.get(), B, Sites);
       }
+    }
+    if (!Incomparable.empty()) {
+      std::set<Proc *> Roots{get(Main, {})};
+      for (auto &D : Decls) {
+        Roots.insert(D.P);
+      }
+      refuseComparisons(Prog, Roots, Sites);
     }
     for (auto &P : All) {
       PredDecl &D = *P->P;

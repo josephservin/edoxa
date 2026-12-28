@@ -41,6 +41,10 @@ const Schema &schemaOf(const char *s) {
     char *p = const_cast<char *>(s);
     while (*p) {
       TypeDesc T{*p++, {}};
+      bool incomparable = T.kind == 'D';
+      if (incomparable) {
+        T.kind = 'd';
+      }
       if (T.kind == 'd') {
         size_t n = strtoul(p, &p, 10);
         ++p;
@@ -53,7 +57,7 @@ const Schema &schemaOf(const char *s) {
             C.args.push_back(strtoul(p + 1, &p, 10));
           }
           ++p;
-          C.id = ctorId(C.name.c_str(), (int32_t)i);
+          C.id = ctorId(C.name.c_str(), (int32_t)i + (incomparable ? IncomparableIndex : 0));
           T.ctors.push_back(C);
         }
       }

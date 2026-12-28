@@ -7,6 +7,7 @@ module exact_reals.
 accumulate rationals.
 
 kind exact  type.
+incomparable exact.
 
 -- What a request finds: the number is in [Lo, Hi]
 kind enclosure ::= between rational rational | unknown.

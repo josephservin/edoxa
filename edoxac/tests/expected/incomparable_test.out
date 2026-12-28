@@ -1,0 +1,22 @@
+3/2
+8
+yes a variable: finished
+no an empty list: finished
+yes a pattern: finished
+yes known numbers in a pattern: finished
+yes a deep pattern: finished
+ a function with a known result: failed "= cannot tell whether two terms of type frac are equal: the type is incomparable"
+no a constant: finished
+yes the constant itself: finished
+no two constructors: finished
+yes the same term: finished
+ two terms: failed "= cannot tell whether two terms of type frac are equal: the type is incomparable"
+ not: failed "= cannot tell whether two terms of type frac are equal: the type is incomparable"
+ member: failed "= cannot tell whether two terms of type frac are equal: the type is incomparable"
+ a call with the result: failed "= cannot tell whether two terms of type frac are equal: the type is incomparable"
+ inside of a term: failed "= cannot tell whether two terms of type frac are equal: the type is incomparable"
+yes comparable terms: finished
+yes a constructor of the same name: finished
+ sort: failed "two terms of type frac have no order, and none is the same as the other: the type is incomparable"
+ solutions: failed "two terms of type frac have no order, and none is the same as the other: the type is incomparable"
+yes findall: finished

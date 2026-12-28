@@ -1,0 +1,14 @@
+-- calls with terms of an incomparable type cannot be compared, so not tabled either
+module incomparable_table.
+accumulate lists.
+
+kind frac ::= over int int.
+incomparable frac.
+table t, u.
+type t  list frac -> int -> o.
+t [over N _] N.
+type u  int -> int -> o.
+u X X.
+
+type main  o.
+main :- t [over 1 2] _, u 1 _.

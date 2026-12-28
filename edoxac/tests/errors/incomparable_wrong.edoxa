@@ -1,0 +1,11 @@
+-- = between two terms of an incomparable type, and wrong declarations of one
+module incomparable_wrong.
+accumulate precise_reals, exact_reals.
+
+typeabbrev number  precise.
+incomparable number.                 -- another name
+incomparable precise.                -- not of this module
+kind empty type.
+incomparable empty.                  -- no constructors
+kind frac ::= over int int.
+incomparable frac.

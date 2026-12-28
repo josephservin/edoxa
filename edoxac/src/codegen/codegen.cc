@@ -74,6 +74,7 @@ Constant *i32c(int32_t V) { return ConstantInt::get(i32Ty(), V); }
 // start (edoxa_ctors; runtime/rt.h)
 std::map<std::pair<std::string, int>, int> CtorNums;
 std::vector<std::pair<std::string, int>> CtorList;
+std::map<std::pair<std::string, int>, std::string> IncomparableCtors; // and the names of their types
 int ctorNum(const std::string &Name, int Index) {
   auto It = CtorNums.find({Name, Index});
   if (It != CtorNums.end()) {
@@ -91,7 +92,7 @@ bool WrapInts = false; // --wrap-ints
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
       {"edoxa_var", "p"}, {"edoxa_alloc_cell", "pl"}, {"edoxa_int", "pl"},           {"edoxa_float", "pd"},
-      {"edoxa_string", "pp"},      {"edoxa_string_n", "ppl"},      {"edoxa_ctors", "vppi"},
+      {"edoxa_string", "pp"},      {"edoxa_string_n", "ppl"},      {"edoxa_ctors", "vppi"}, {"edoxa_incomparable", "vip"},
       {"edoxa_closure", "pppiipi"}, {"edoxa_unify", "ipp"},        {"edoxa_mark", "l"},
       {"edoxa_undo", "vl"},        {"edoxa_settled", "il"},       {"edoxa_needed", "vp"},
       {"edoxa_barrier", "l"},        {"edoxa_ret_barrier", "lp"},
@@ -1282,9 +1283,39 @@ public:
     Builder.SetInsertPoint(Done);
   }
 
+  // A constructor of an incomparable type that a clause writes in its head (but
+  // not as the result of a function) takes a term apart, also when all variables
+  // in it are known. In an equation X = T, T is a term, unless it has a new
+  // variable: such an equation compares two terms, which the runtime refuses
+  bool InHead = false;
+  static bool isIncomparable(const TermP &T) {
+    return isCtor(T) && T->Ct->Owner && T->Ct->Owner->Incomparable && !T->Args.empty();
+  }
+  static bool holdsIncomparable(const TermP &T) {
+    return isIncomparable(T) || (isCtor(T) && std::any_of(T->Args.begin(), T->Args.end(), holdsIncomparable));
+  }
+  bool holdsNew(const TermP &T) {
+    return unused(T) || std::any_of(T->Args.begin(), T->Args.end(), [&](const TermP &A) { return holdsNew(A); });
+  }
+  void matchHead(size_t I, Value *X, const TermP &T, BasicBlock *Fail) {
+    InHead = !(P.IsFunc || P.FuncValue) || I + 1 < P.arity();
+    match(X, T, Fail, I < PM.Args.size() && PM.Args[I].In);
+    InHead = false;
+  }
+
   // The term X = T. Ground: X is known to be ground, so it is not a variable
   void match(Value *X, const TermP &T, BasicBlock *Fail, bool IsGround = false) {
-    if (Dbg) {
+    if (InHead && holdsIncomparable(T) && (Dbg || functors(T) > 8)) {
+      // the constructor with new variables first, then each argument
+      std::vector<Value *> Vars;
+      for (size_t I = 0; I < T->Args.size(); ++I) {
+        Vars.push_back(Builder.CreateCall(rt("edoxa_var")));
+      }
+      branchOn(Builder.CreateCall(rt("edoxa_unify"), {X, makeStruct(T->Ct->Name, T->Ct->Index, Vars)}), Fail);
+      for (size_t I = 0; I < T->Args.size(); ++I) {
+        match(Vars[I], T->Args[I], Fail);
+      }
+    } else if (Dbg || (!InHead && isIncomparable(T) && !holdsNew(T))) {
       branchOn(Builder.CreateCall(rt("edoxa_unify"), {X, build(T)}), Fail);
     } else if (unused(T)) {
       setTerm(T->Name, X);
@@ -2565,7 +2596,7 @@ public:
       if (N.In[I]) {
         assign(C.Head[I], Args[I], N.In[I], Fail);
       } else {
-        match(Args[I], C.Head[I], Fail, I < PM.Args.size() && PM.Args[I].In);
+        matchHead(I, Args[I], C.Head[I], Fail);
       }
     }
     std::vector<GoalP> Goals;
@@ -2630,7 +2661,7 @@ public:
         continue;
       }
       Value *A = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_32(ptrTy(), Args, I));
-      match(A, H, Fail, I < PM.Args.size() && PM.Args[I].In);
+      matchHead(I, A, H, Fail);
     }
     std::vector<GoalP> Goals;
     flattenConj(Body, Goals);
@@ -3339,6 +3370,15 @@ public:
 
   bool run() {
     for (auto &M : Prog.Modules) {
+      for (auto &T : M->Types) {
+        for (auto &C : T->Ctors) {
+          if (T->Incomparable) {
+            IncomparableCtors[{C->Name, C->Index}] = T->Name.substr(T->Name.rfind('.') + 1);
+          }
+        }
+      }
+    }
+    for (auto &M : Prog.Modules) {
       for (auto &P : M->Preds) {
         for (auto &Bodies : P->ModeBodies) {
           MayDelay |= M->Name == "constraints" || std::any_of(Bodies.begin(), Bodies.end(), appliesFunctions);
@@ -3428,7 +3468,14 @@ bool generateProgram(Program &P, bool Debug, bool Wrap) {
     auto *IG = new GlobalVariable(*TheModule, IT, true, GlobalValue::PrivateLinkage, ConstantArray::get(IT, Indexes),
                                   "ctor.indexes");
     IRBuilder<> B(&CMain->getEntryBlock(), CMain->getEntryBlock().begin());
-    B.CreateCall(rt("edoxa_ctors"), {NG, IG, i32c((int)CtorList.size())});
+    CallInst *Known = B.CreateCall(rt("edoxa_ctors"), {NG, IG, i32c((int)CtorList.size())});
+    B.SetInsertPoint(Known->getNextNode());
+    for (size_t I = 0; I < CtorList.size(); ++I) {
+      auto It = IncomparableCtors.find(CtorList[I]);
+      if (It != IncomparableCtors.end()) {
+        B.CreateCall(rt("edoxa_incomparable"), {i32c((int)I), cstr(It->second)});
+      }
+    }
   }
   if (Dbg) {
     for (Function &F : *TheModule) {

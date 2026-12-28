@@ -56,6 +56,10 @@ struct Ctor {
   int Index = 0;
 };
 
+// The indexes of the constructors of an incomparable type begin here, so that the
+// runtime knows them and does not take them for others of the same name (runtime/rt.h)
+constexpr int IncomparableIndex = 1 << 30;
+
 struct TypeDef {
   enum Kind { DU, Equiv, Abstract, Builtin } K = DU;
   std::string Name;   // unqualified
@@ -66,6 +70,7 @@ struct TypeDef {
   bool Exported = false;
   bool CtorsExported = false; // false for abstract exports
   bool Private = false; // known in its module only. After resolution Name is module.name
+  bool Incomparable = false; // incomparable t: = and the standard order say nothing of its terms
   std::string CType; // kind k = "T *" in an extern block: the C type of its values
   std::string CFree; // ... free "f": the C code that frees them
   std::string File;
@@ -147,6 +152,8 @@ struct Goal {
   int ModeIx = -1;             // chosen procedure of Pred
   Det CallDet = Det::Nondet;   // determinism of this call (HOCall: from the closure inst)
   bool GroundA = false, GroundB = false; // Unify: A, B are ground before it
+  TypeP EqType;                // Unify: the type of both sides. Call: that of the result, if it was X = f(...)
+  std::string Compares;        // ... the incomparable type of which it certainly compares two terms, or ""
 
   static GoalP make(Kind K, int Line);
   std::string str() const;
@@ -273,6 +280,7 @@ struct Module {
   };
   std::vector<ExternBlock> Externs;
   std::vector<std::pair<std::string, int>> Tabled; // table p, q.  With their lines
+  std::vector<std::pair<std::string, int>> Incomparable; // incomparable t, u.  With their lines
   // check "text" :- G.   never "%s and %s" [X, Y] :- G.   The compiler runs them
   // (check/checks.cc)
   struct Check {

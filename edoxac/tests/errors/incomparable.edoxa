@@ -1,0 +1,22 @@
+-- = certainly compares two terms of an incomparable type
+module incomparable.
+accumulate precise_reals, lists.
+
+kind pt ::= pt precise precise.
+kind frac ::= over int int | none.
+incomparable frac.
+
+type p  frac -> frac -> o.
+p X Y :- Y = X.                      -- in the mode of the call below
+type q  frac -> o.
+q X :- X = none.                     -- allowed: a constant is a pattern
+type r  precise -> o.
+r X :- [X, precise 1] = [Y, Z], pt Y Z = pt A _, A = A.
+
+type main  o.
+main :-
+    ( sqrt (precise 2) * sqrt (precise 2) = precise 2 -> print "equal" ; print "different" ),
+    ( [precise 1] = [precise 1 + precise 1] -> true ; true ),
+    ( pt (precise 1) (precise 2) = pt (precise 1) (precise 2) -> true ; true ),
+    not (precise 1 = precise 2),
+    p (over 1 2) (over 2 4), q none, r (precise 1).
