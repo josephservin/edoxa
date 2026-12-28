@@ -1536,7 +1536,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
-| `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest` (§14.17) |
+| `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest`, `limit`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `precise_pi` (§14.17) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2649,6 +2649,7 @@ main :-
 | `sqrt X` | an error if X is certainly negative; close to 0, a negative X counts as 0 |
 | `exp X`, `log X` | e^X and the natural logarithm. `log` of a number that is certainly not positive is an error, and so is `exp` of one beyond 2^61 or -2^61. X^Y is `exp (Y * log X)` |
 | `sin X`, `cos X` | of an angle in radians, of any size |
+| `arctan X`, `precise_pi` | the angle between -π/2 and π/2 whose tangent is X; π |
 | `limit F` | the number x with abs (F n - x) =< 2^-n for all n >= 0; F is a function from `int` to `precise` |
 | `approximate G Eps` | `between Lo Hi`: a number for which G holds is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice. G is a predicate of one `precise`. Fails if G is false |
 | `below X Y` | true if X < Y, false if X >= Y |
