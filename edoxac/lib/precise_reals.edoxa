@@ -99,6 +99,30 @@ exp_sum Y Q W = terms 1 N Y (precise 1) (precise 1) + ball zero (big 1) (1 - Q *
 private func terms  int -> int -> precise -> precise -> precise -> precise.
 terms I N Y T S = X :- ( I > N -> X = S ; T1 = T * Y / precise I, X = terms (I + 1) N Y T1 (S + T1) ).
 
+-- Sine and cosine. For x = m +- r they are at most r away from those of m. No pi is needed: the angle
+-- is halved S times and the pair doubled as often, which costs two bits each time
+func sin  precise -> precise.
+sin X = S + precise 0 :- sin_cos X S _.
+func cos  precise -> precise.
+cos X = C + precise 0 :- sin_cos X _ C.
+private type sin_cos  precise -> precise -> precise -> o.
+sin_cos (ball M R E) S C :-
+    B = bit_length M + E, P = bits,                 -- abs m < 2^B
+    ( ( bit_length R + E > 0 ; B > 1048576 ) -> error too_few ; true ),
+    ( M = zero -> S0 = precise 0, C0 = precise 1
+    ; K = max 0 (B + root P), W = P + 2 * K + 2 * bit_length (big P) + 8,
+      precision W => ( S1 = sin_sum (ball M zero (E - K)) (K - B) W, C1 = sqrt (precise 1 - S1 * S1), doubled K S1 C1 S0 C0 ) ),
+    ( R = zero -> S = S0, C = C0 ; S = S0 + ball zero R E, C = C0 + ball zero R E ).
+private type doubled  int -> precise -> precise -> precise -> precise -> o.
+doubled K S C S0 C0 :- ( K = 0 -> S0 = S, C0 = C ; T = S + S, doubled (K - 1) (T * C) (precise 1 - T * S) S0 C0 ).
+
+-- y - y^3/3! + ... +- y^(2N+1) / (2N+1)!, for abs y < 2^-Q, Q >= 1. The terms become smaller and their
+-- signs alternate, so the rest is below the next one, which is below 2^(-Q (2N+3))
+private func sin_sum  precise -> int -> int -> precise.
+sin_sum Y Q W = sin_terms 1 N (~ (Y * Y)) Y Y + ball zero (big 1) (~ (Q * (2 * N + 3))) :- N = W div (2 * Q) + 1.
+private func sin_terms  int -> int -> precise -> precise -> precise -> precise.
+sin_terms I N V T S = X :- ( I > N -> X = S ; T1 = T * V / precise (2 * I * (2 * I + 1)), X = sin_terms (I + 1) N V T1 (S + T1) ).
+
 -- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m
 func log  precise -> precise.
 log (ball M R E) = X :-

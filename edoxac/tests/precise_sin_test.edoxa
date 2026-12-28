@@ -1,0 +1,27 @@
+-- sin and cos of precise numbers (module precise_reals).
+module precise_sin_test.
+accumulate precise_reals, lists.
+
+type near  int -> (precise -> o) -> o.
+near K G :- ( approximate G (ratio 1 10 ^ (K + 1)) = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) K) ; print "unknown" ), nl.
+func q  rational -> precise.
+q R = precise_ratio R.
+-- pi: x + sin x is much closer to it than x
+func pi_from  int -> precise -> precise.
+pi_from N X = (if N = 0 then X else pi_from (N - 1) (X + sin X)).
+
+type main  o.
+main :-
+    near 50 (x\ x = sin (precise 1)), near 50 (x\ x = cos (precise 1)), near 50 (x\ x = sin (q (ratio (~ 22) 7))), near 50 (x\ x = cos (q (ratio 11 7))),
+    -- far from 0; very small
+    near 30 (x\ x = sin (q (ratio 10 1 ^ 22))), near 30 (x\ x = cos (q (ratio 10 1 ^ 40))), near 50 (x\ x = sin (q (ratio 1 10 ^ 30))), near 50 (x\ x = precise 1 - cos (q (ratio 1 10 ^ 20))),
+    -- at 0 both are known exactly
+    near 5 (x\ ( below (sin (precise 0)) (precise 0) -> x = precise 5 ; below (cos (precise 0)) (precise 1) -> x = precise 6 ; x = precise 7 )),
+    near 50 (x\ x = pi_from 4 (precise 3)), near 20 (x\ x = sqrt (precise 1 - sin (pi_from 4 (precise 3)) - sin (precise 2) * sin (precise 2)) + cos (precise 2)),
+    -- an argument that is not known with 64 bits
+    near 20 (x\ x = sin (q (ratio 10 1 ^ 30 + ratio 1 3) - q (ratio 10 1 ^ 30))),
+    -- the only solution of cos x = x; after the first step all is in [0.5, 0.86], where a step
+    -- makes the distance smaller by 0.76 or more, so three halve it
+    near 20 (x\ x = limit (n\ fixed (3 * n) (precise 1))).
+func fixed  int -> precise -> precise.
+fixed N X = (if N = 0 then X else fixed (N - 1) (cos X)).

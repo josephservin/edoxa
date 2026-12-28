@@ -390,7 +390,7 @@ rounding a result to the nearest decimal for certain.
 
 *Status: design of 2026-12-27. The examples marked "tried" ran in prototypes in Edoxa, without a change to the
 compiler. Two layers: the LRT core, for the theory, done 2026-12-27 (module `lrt`, reference §14.16), and `precise`, for
-speed, steps 1 and 2, `limit`, `sqrt`, `exp` and `log` done 2026-12-28 (module `precise_reals`, reference §14.17).*
+speed, steps 1 and 2, `limit`, `sqrt`, `exp`, `log`, `sin` and `cos` done 2026-12-28 (module `precise_reals`, reference §14.17).*
 
 #### The LRT core
 
@@ -498,7 +498,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 3. *Done 2026-12-28:* `sqrt`, and `limit`, which takes the largest n for which F n is known to 2^-n with the bits there are
    (it needs a process for each n it tries, since F may stop for too few bits). `exp` by its series, with the argument halved about √P times and the result
    squared as often; `log` from an uncertain value with a third of the bits, corrected by one `exp` with all of them. Both to 10,000 places
-   in about 1 s. Next: `sin`, `cos`, `arctan`, `precise_pi`, by series with range reduction; `from_exact`.
+   in about 1 s. `sin` and `cos` in the same way, by doubling the
+   angle, so that they need no pi. Next: `arctan`, `precise_pi`; `from_exact`.
 4. In the compiler: refuse `=` on `precise`, and goals that do more than compute.
 5. Only if measuring shows the need: the arithmetic in C++, and the precision in the process instead of in a clause.
 
