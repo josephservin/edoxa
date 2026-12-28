@@ -1,0 +1,57 @@
+-- Integers of any size (module bigints): values, the order, and their place in terms,
+-- maps, messages and closures.
+module bigint_test.
+accumulate bigints, lists, maps, processes.
+
+func fact  int -> bigint.
+fact N = (if N =< 1 then big 1 else big N * fact (N - 1)).
+
+func fib  int -> bigint -> bigint -> bigint.
+fib N A B = (if N = 0 then A else fib (N - 1) B (A + B)).
+
+kind money ::= money bigint string.
+
+type try  string -> (bigint -> o) -> o.
+try Name G :- start (G X, print X) H, await H R, print " ", print Name, print " ", print R, nl.
+
+type check_div  int -> int -> o.
+check_div A B :-
+    big_to_int (big A div big B) Q, big_to_int (big A mod big B) M,
+    (Q = A div B, M = A mod B -> true ; print "wrong", nl).
+
+type main o.
+main :-
+    print (fact 30), nl, print (fib 300 (big 0) (big 1)), nl,
+    X = big 2 ^ 200, Y = X - big 1,
+    print [X, Y, ~ Y, X - X, X div Y, Y mod (big 1000)], nl,
+    -- (^ binds as + does, so it needs parentheses) (a + b)^2 = a^2 + 2ab + b^2, on numbers long enough for Karatsuba; division undoes *
+    A = big 3 ^ 5000 + big 7, B = big 7 ^ 3000 - big 5,
+    ((A + B) ^ 2 = (A ^ 2) + big 2 * A * B + (B ^ 2) -> print "square" ; print "wrong"), nl,
+    ((A * B + big 4) div B = A, (A * B + big 4) mod B = big 4 -> print "quotient" ; print "wrong"), nl,
+    print (gcd (fact 25) (big 2 ^ 100)), nl,
+    -- div and mod are those of int, whatever the signs
+    forall (member P [7, ~ 7, 6, ~ 6, 0], member Q [3, ~ 3, 1, ~ 1]) (check_div P Q),
+    -- conversions
+    (string_to_big "-123456789012345678901234567890" C -> print C ; print "none"), nl,
+    (string_to_big "12x" D -> print D ; print "none"), nl,
+    Least = big (~ 9223372036854775807) - big 1,
+    (big_to_int Least E -> print E ; print "none"), nl,
+    (big_to_int (Least - big 1) F -> print F ; print "none"), nl,
+    print [big_to_real X, big_to_real (~ (big 5))], nl,
+    printf "%s\n" [s (big_to_string (fact 22))],
+    -- in terms, in order
+    print [money (big 5) "MXN", money (~ (big 5)) "MXN"], nl,
+    solutions (x\ member x [big 3, ~ X, X, big 0, ~ (big 3), Y, ~ Y, big 256, big 3]) L, print L, nl,
+    (~ X < ~ Y, ~ Y < big 0, big 0 < Y, Y =< X, X >= X, not (X > X) -> print "order" ; print "wrong"), nl,
+    print [min X Y, max (~ X) (~ Y), abs (~ (big 9))], nl,
+    -- keys of a map, a message, a closure
+    list_to_map [pr X "x", pr (big 2) "two"] M,
+    (get_map (Y + big 1) M V -> print V ; print "none"), nl,
+    nu ch\ ( spawn (ch ! (fact 25)), ch ? Got, print Got, nl ),
+    foldl (a\ s\ t\ t is s + a) [X, X, big 1] (big 0) T, print T, nl,
+    -- errors
+    try "div" (z\ z is big 1 div big 0),
+    try "pow" (z\ z is big 2 ^ ~ 1),
+    try "large" (z\ z is big 2 ^ 9000000000000),
+    try "real" (z\ print (big_to_real (big 10 ^ 400)), z = big 0),
+    try "unbound" (z\ z is Free + big 1).

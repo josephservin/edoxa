@@ -167,6 +167,8 @@ def show(mem, address, depth=0):
         if tail.startswith(" | ["):  # a pending substitution in the tail
             tail = ", " + tail[4:-1]
         return "[" + ", ".join(items) + tail + "]"
+    if name == "$big" and len(args) == 1:
+        return show_big(mem, Term(mem, args[0]))
     if name == "$map":
         items = []
 
@@ -201,6 +203,18 @@ def show(mem, address, depth=0):
     if len(args) == 2 and name in OPS:
         return "%s %s %s" % (show_arg(mem, args[0], depth + 1), name, show_arg(mem, args[1], depth + 1))
     return quote_name(name) + "".join(" " + show_arg(mem, a, depth + 1) for a in args)
+
+
+def show_big(mem, t):
+    """A bigint, from its string: the sign, 4 bytes of length, the magnitude (runtime/bigint.cc)."""
+    if t.tag != STR or t.arity < 5:
+        raise Bad()
+    if t.arity > 1000:  # Python refuses to print very long numbers
+        return "<<bigint of %d bytes>>" % (t.arity - 5)
+    data = mem.read(struct.unpack("<Q", mem.read(t.address + 8, 8))[0], t.arity)
+    if data[0] == 1:
+        return str(-int.from_bytes(bytes(b ^ 0xFF for b in data[5:]), "big"))
+    return str(int.from_bytes(data[5:], "big"))
 
 
 def show_constant(mem, t, depth):

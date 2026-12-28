@@ -255,6 +255,10 @@ edoxaTerm *copyTerm(edoxaTerm *t);
 edoxaTerm *copyTermWith(edoxaTerm *t, VarMap &vars);
 int compareTerms(edoxaTerm *a, edoxaTerm *b);
 std::string showTerm(edoxaTerm *t, bool quoteStrings = true);
+// Integers of any size (bigint.cc); t is dereferenced
+bool isBig(const edoxaTerm *t);
+bool isNegativeBig(edoxaTerm *t);
+std::string showBig(edoxaTerm *t);
 
 edoxaTerm *edoxa_list(const edoxaVec &elems);
 edoxaVec allSolutions(edoxaTerm *closure, int64_t limit = -1); // copies of the X with closure X (builtins.cc)

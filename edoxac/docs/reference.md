@@ -1193,7 +1193,7 @@ makes a cyclic term, and printing or comparing that does not end.
 the compiler knows that they are bound, which makes arithmetic and counting
 loops many times faster. This changes no result: an unbound variable in an
 expression is an instantiation error, and a result of `int` that does not fit 64 bits
-is the error "integer overflow". Where wrapping around is meant, as for a hash, use
+is the error "integer overflow" (integers of any size: §14.13). Where wrapping around is meant, as for a hash, use
 `wrap_add`, `wrap_sub` and `wrap_mul`; `edoxac --wrap-ints` lets all arithmetic of a
 program wrap around. A literal that does not fit is an error of the compiler, and
 `string_to_int` fails for such a text. A predicate gains most when:
@@ -1532,6 +1532,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
 | `samples` | values of any kind, for tests (§14.10) |
 | `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
+| `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, and the operators of `int` (§14.13) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2437,6 +2438,37 @@ main :- minimize clinic End Plan, print End, print Plan, nl.      -- 6[0, 0, 3, 
   constraint: write two clauses, or `;`.
 - After `label` in a loop that never backtracks, old domains stay in memory. Put
   each search in a `findall`, or in a process of its own.
+
+### 14.13 Integers of any size
+
+`accumulate bigints` gives the type `bigint`, whose numbers have as many digits as they
+need. `int` stays the type for counting and is much faster.
+
+```edoxa
+accumulate bigints.
+
+func fact  int -> bigint.
+fact N = (if N =< 1 then big 1 else big N * fact (N - 1)).
+
+main :- print (fact 30), nl.      -- 265252859812191058636308480000000
+```
+
+| Name | Meaning |
+|---|---|
+| `big N` | the `int` N as a `bigint`; there are no literals |
+| `string_to_big S B` | fails if S is not a number |
+| `big_to_int B N` | fails if B does not fit an `int` |
+| `big_to_string B`, `big_to_real B` | the digits; the nearest `real`, an error if B is too large for one |
+| `+` `-` `*` `div` `mod` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | as for `int`: `div` cuts off the fraction, `mod` has the sign of the divisor |
+| `B ^ N` | a power; N is an `int`, not negative. `^` binds as `+` does: write `A + (B ^ 2)` |
+| `gcd A B` | the greatest common divisor |
+
+- Equal numbers are equal terms, so `=`, maps, `solutions` and channels work, and the
+  standard order is that of the numbers.
+- `print` shows the digits. For `printf`, use `%s` with `s (big_to_string B)`.
+- `to_json` and the other predicates that need the constructors of a type refuse `bigint`:
+  send the string.
+- A number has at most 2^31 bits.
 
 ## 15. Diagnostics
 

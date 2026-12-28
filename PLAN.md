@@ -267,7 +267,8 @@ Open: a limit for `choose_or_break`; a way to stop in the middle of one long ste
 
 Smaller gaps:
 
-- **Numbers:** no big integers and no exact decimals, which money needs.
+- **Numbers:** no exact decimals, which money needs, and no rationals. (Overflow is an error and
+  there is `bigint` since 2026-12-27.) See "Exact numbers".
 - **Editor:** no "rename" and no "find all references".
 - **REPL:** `edoxa repl` compiles again for every query (see "From the LLVM toolkit").
 - **Platforms:** neither Windows nor the browser (WebAssembly).
@@ -343,7 +344,7 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
 **What was awkward or missing**, in the order in which it seems worth mending:
 
 1. **Overflow:** *done 2026-12-27.* 21! was wrong, without an error (`-4249290049419214848`). It is now an error
-   at run time (`--wrap-ints` and `wrap_add` ... wrap around). Next: big integers as a type of their own.
+   at run time (`--wrap-ints` and `wrap_add` ... wrap around), and `bigints` has integers of any size.
 2. **Memory of `map`.** A list of numbers takes about 100 bytes for an element; `map` over it adds about
    390 more, a loop of one's own about 170. The closure in `map` is called through a variable, so `map` is
    nondet, and probably keeps what it needs to come back. It is most of the memory of `word_count`.
@@ -354,6 +355,23 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
    function; lower case and classes of characters (letter, digit); a range of numbers `[A, ..., B]`.
 5. **Arrays** are persistent: each `set_array` copies a path. A mutable array that one
    process owns would make the sieve faster and smaller.
+
+### Exact numbers
+
+*Status: `bigint` done 2026-12-27; the rest is an idea of the user's, not decided.*
+
+1. **`rational`**: two `bigint` in lowest terms. Equal numbers are equal terms and the order is
+   decidable, so it fits unification. Every `real` is a rational, exactly.
+2. **Exact reals by continued fractions** (Gosper's arithmetic): the terms of the result are computed as
+   they are asked for. To settle first:
+   - with ordinary continued fractions some results never appear: for sqrt 2 * sqrt 2 no finite
+     number of terms tells whether the first term is 1 or 2. Redundant (signed) terms avoid it;
+   - whether two such numbers are equal cannot be decided, so `=` and `<` cannot be those of `real`:
+     compare up to a given error;
+   - Edoxa is strict: the terms need a representation on demand (a function from the position, or a process
+     that sends them on a channel), and one that keeps what was computed.
+
+   So it would be a type of its own beside `real`, not a new meaning of `real`.
 
 ### Private names in modules
 

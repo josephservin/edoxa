@@ -1,0 +1,36 @@
+-- bigints: integers of any size, computed exactly.
+-- The operators are those of int. There are no literals: big 5, and string_to_big for
+-- numbers that do not fit an int. print shows the digits.
+module bigints.
+
+kind bigint  type.
+
+extern runtime {
+    func big            int -> bigint    = "edoxa_big_of_int".
+    func big_to_string  bigint -> string = "edoxa_big_to_string".
+    -- the nearest real; an error if the number is too large for one
+    func big_to_real    bigint -> real   = "edoxa_big_to_float".
+    -- fails if the number does not fit an int
+    type big_to_int (in, out)     bigint -> int -> o    = "edoxa_big_to_int".
+    -- fails if the text is not a number: digits, perhaps after - or +
+    type string_to_big (in, out)  string -> bigint -> o = "edoxa_big_of_string".
+
+    func +    bigint -> bigint -> bigint = "edoxa_big_add".
+    func -    bigint -> bigint -> bigint = "edoxa_big_sub".
+    func *    bigint -> bigint -> bigint = "edoxa_big_mul".
+    func div  bigint -> bigint -> bigint = "edoxa_big_div".
+    func mod  bigint -> bigint -> bigint = "edoxa_big_mod".
+    func ~    bigint -> bigint           = "edoxa_big_neg".
+    func -    bigint -> bigint           = "edoxa_big_neg".
+    func abs  bigint -> bigint           = "edoxa_big_abs".
+    func min  bigint -> bigint -> bigint = "edoxa_big_min".
+    func max  bigint -> bigint -> bigint = "edoxa_big_max".
+    func ^    bigint -> int -> bigint    = "edoxa_big_pow".
+    -- the greatest common divisor, not negative
+    func gcd  bigint -> bigint -> bigint = "edoxa_big_gcd".
+
+    type <   bigint -> bigint -> o = "edoxa_big_lt".
+    type >   bigint -> bigint -> o = "edoxa_big_gt".
+    type =<  bigint -> bigint -> o = "edoxa_big_le".
+    type >=  bigint -> bigint -> o = "edoxa_big_ge".
+}

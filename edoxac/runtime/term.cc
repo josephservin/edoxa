@@ -1693,6 +1693,9 @@ std::string showTerm(edoxaTerm *t, bool quoteStrings) {
   case T_STRUCT:
     break;
   }
+  if (isBig(t)) {
+    return showBig(t);
+  }
   if (!strcmp(t->name(), "::") && t->arity == 2) {
     std::string s = "[" + showTerm(t->args()[0]);
     edoxaTerm *r = deref(t->args()[1]);
@@ -1753,7 +1756,7 @@ std::string showCall(const edoxaTraceInfo *info, edoxaTerm **args) {
 // An argument of an application: compound terms are parenthesised
 static std::string showArg(edoxaTerm *t) {
   t = deref(t);
-  bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && strcmp(t->name(), "::") && strcmp(t->name(), "{}")) ||
+  bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && (!isBig(t) || isNegativeBig(t)) && strcmp(t->name(), "::") && strcmp(t->name(), "{}")) ||
                   (t->tag == T_INT && t->i < 0) || (t->tag == T_FLOAT && t->f < 0);
   std::string s = showTerm(t);
   return compound ? "(" + s + ")" : s;
@@ -1781,7 +1784,7 @@ Doc docOf(edoxaTerm *t, bool arg) {
   t = deref(t);
   Doc D;
   edoxaVec xs;
-  bool st = t->tag == T_STRUCT && t->arity > 0;
+  bool st = t->tag == T_STRUCT && t->arity > 0 && !isBig(t);
   bool cons = st && t->arity == 2 && !strcmp(t->name(), "::");
   if (cons && listToVector(t, xs)) {
     D.open = "[", D.close = "]", D.list = true;
