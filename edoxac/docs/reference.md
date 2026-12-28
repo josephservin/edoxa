@@ -2644,7 +2644,7 @@ main :-
 
 | Name | Meaning |
 |---|---|
-| `precise N`, `precise_ratio Q` | an `int`, a `rational` |
+| `precise N`, `precise_ratio Q`, `from_exact X` | an `int`, a `rational`, an `exact` (§14.15) |
 | `+` `-` `*` `/` `~` `abs` `min` `max` | `/` by a number that is certainly 0 is an error |
 | `sqrt X` | an error if X is certainly negative; close to 0, a negative X counts as 0 |
 | `exp X`, `log X` | e^X and the natural logarithm. `log` of a number that is certainly not positive is an error, and so is `exp` of one beyond 2^61 or -2^61. X^Y is `exp (Y * log X)` |
@@ -2663,6 +2663,9 @@ main :-
   answer is `unknown`. Where it does not matter on which side a number close to a bound is put, use `rtest`: some number of bits
   always suffices for it. `not (rtest L R X left)` proves nothing, as in §14.16.
 - `=` compares the intervals, not the numbers. Do not use it.
+- `from_exact X` computes X again in each run and for each use: give the result a name if you use it twice. If X divides by a
+  number that is 0 but not known to be, as in `exact 1 / (y * y - exact 2)` with `y = exact_sqrt (ratio 2 1)`, it does not end in
+  any reasonable time. The same written with `precise` numbers gives `unknown` after some seconds.
 - **You answer for the bound of `limit`.** It is not checked, and a wrong one gives a wrong interval. `limit` runs F as a process,
   with one n or a few, the first of them close to the number of bits. The number e, whose rest after 1/(n+2)! is below 2^-n:
 

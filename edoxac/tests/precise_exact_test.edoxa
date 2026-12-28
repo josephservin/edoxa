@@ -1,0 +1,27 @@
+-- Exact numbers as precise ones: from_exact (module precise_reals).
+module precise_exact_test.
+accumulate precise_reals, lists.
+
+type near  int -> (precise -> o) -> o.
+near K G :- ( approximate G (ratio 1 10 ^ (K + 1)) = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) K) ; print "unknown" ), nl.
+type try  (enclosure -> o) -> o.
+try G :- start (G X, print X, nl) H, await H R, print R, nl.
+func root  int -> exact.
+root N = exact_sqrt (ratio N 1).
+
+type main  o.
+main :-
+    near 50 (x\ x = from_exact exact_pi), near 50 (x\ x = from_exact exact_pi - precise_pi), near 50 (x\ x = from_exact (exact_log (ratio 7 1)) - log (precise 7)),
+    near 30 (x\ x = from_exact (root 2 + root 3) - sqrt (precise 2) - sqrt (precise 3)),
+    -- rational, negative, large, small
+    near 20 (x\ x = from_exact (exact_ratio (ratio (~ 2) 7))), near 5 (x\ x = from_exact (exact 0)), near 10 (x\ x = from_exact (exact_ratio (ratio 10 1 ^ 40)) - precise_ratio (ratio 10 1 ^ 40)),
+    near 5 (x\ x = precise 1 / from_exact (exact_ratio (ratio 1 10 ^ 40))),
+    -- a product that is 2, though no term of its continued fraction is ever certain
+    near 20 (x\ sigma y\ (y = root 2, x = from_exact (y * y))),
+    -- what exact cannot do: a sine, and a number used twice in each step
+    near 20 (x\ x = sin (from_exact (exact_pi / exact 6))), near 6 (x\ x = steps 60 (from_exact (exact_ratio (ratio 43 64)))),
+    -- a fraction over a power of 2 is known exactly
+    near 5 (x\ ( below (from_exact (exact_ratio (ratio 3 8))) (precise_ratio (ratio 3 8)) -> x = precise 0 ; x = precise 1 )),
+    try (x\ x = approximate (y\ y = from_exact (exact 1 / exact 0)) (ratio 1 10)).
+func steps  int -> precise -> precise.
+steps N X = (if N = 0 then X else steps (N - 1) (precise 4 * X * (precise 1 - X))).

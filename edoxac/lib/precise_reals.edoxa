@@ -36,6 +36,14 @@ precise N = rounded (big N) zero 0.
 func precise_ratio  rational -> precise.
 precise_ratio Q = quotient (numerator Q) zero (denominator Q) zero 0.
 
+-- An exact number, to as many places after the point as there are bits. It is computed again in each run
+-- and for each use. The steps are limited, for enclose may never come to an end
+func from_exact  exact -> precise.
+from_exact Q = X :-
+    P = bits,
+    ( enclose Q (ratio 1 2 ^ P) (1000 + 100 * P) = between Lo Hi -> true ; error too_few ),
+    aligned (precise_ratio Lo) (precise_ratio Hi) M R N S E, X = between_ends (M - R) (N + S) E.
+
 func ~  precise -> precise.
 ~ (ball M R E) = ball (~ M) R E.
 func -  precise -> precise.
