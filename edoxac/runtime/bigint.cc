@@ -35,6 +35,21 @@ void trim(Mag &a) {
   }
 }
 
+size_t bitsOf(const Mag &a) { return a.empty() ? 0 : a.size() * 32 - (size_t)__builtin_clz(a.back()); }
+
+Mag shiftLeft(const Mag &a, size_t by) {
+  Mag r(a.empty() ? 0 : by / 32);
+  uint64_t c = 0;
+  for (uint32_t x : a) {
+    c |= (uint64_t)x << by % 32;
+    r.push_back((uint32_t)c);
+    c >>= 32;
+  }
+  r.push_back((uint32_t)c);
+  trim(r);
+  return r;
+}
+
 int cmpMag(const Mag &a, const Mag &b) {
   if (a.size() != b.size()) {
     return a.size() < b.size() ? -1 : 1;
@@ -472,6 +487,41 @@ EDOXA_FN edoxa_big_pow(edoxaTerm **a) {
   }
   return ret(a[2], power(get(a[0]), (uint64_t)e));
 }
+// a * 2^k; for k < 0 rounded down, also below 0
+EDOXA_FN edoxa_big_shift(edoxaTerm **a) {
+  Big b = get(a[0]), r;
+  int64_t k = edoxa_int_value(deref(a[1]));
+  uint64_t by = k < 0 ? 0 - (uint64_t)k : (uint64_t)k, limbs = by / 32;
+  unsigned bits = by % 32;
+  if (b.m.empty() || !k) {
+    return ret(a[2], b);
+  }
+  if (k > 0) {
+    if (limbs >= MaxLimbs || b.m.size() + limbs + 1 > MaxLimbs) {
+      edoxa_fatal("the bigint is too large");
+    }
+    r.m = shiftLeft(b.m, by);
+  } else {
+    bool lost = false;
+    for (size_t i = 0; i < b.m.size() && i < limbs; ++i) {
+      lost = lost || b.m[i];
+    }
+    for (size_t i = limbs; i < b.m.size(); ++i) {
+      uint64_t x = b.m[i] | (i + 1 < b.m.size() ? (uint64_t)b.m[i + 1] << 32 : 0);
+      r.m.push_back((uint32_t)(x >> bits));
+    }
+    lost = lost || (limbs < b.m.size() && (b.m[limbs] & ((1u << bits) - 1)));
+    trim(r.m);
+    if (b.neg && lost) {
+      r.m = addMag(r.m, Mag{1});
+    }
+  }
+  r.neg = b.neg && !r.m.empty();
+  return ret(a[2], r);
+}
+EDOXA_FN edoxa_big_bits(edoxaTerm **a) {
+  return edoxa_unify(a[1], edoxa_int((int64_t)bitsOf(get(a[0]).m)));
+}
 EDOXA_FN edoxa_big_lt(edoxaTerm **a) { return compareBig(a[0], a[1]) < 0; }
 EDOXA_FN edoxa_big_gt(edoxaTerm **a) { return compareBig(a[0], a[1]) > 0; }
 EDOXA_FN edoxa_big_le(edoxaTerm **a) { return compareBig(a[0], a[1]) <= 0; }
@@ -528,12 +578,6 @@ int32_t ret(edoxaTerm *out, Rat r) {
 int cmpBig(const Big &a, const Big &b) {
   return a.neg != b.neg ? (a.neg ? -1 : 1) : a.neg ? cmpMag(b.m, a.m) : cmpMag(a.m, b.m);
 }
-Mag shiftLeft(const Mag &a, size_t by) {
-  Mag one(by / 32 + 1);
-  one.back() = (uint32_t)1 << by % 32;
-  return mulMag(a, one);
-}
-size_t bitsOf(const Mag &a) { return a.empty() ? 0 : a.size() * 32 - (size_t)__builtin_clz(a.back()); }
 
 // |r| as an integer: the fraction cut off, or rounded with halves away from zero
 enum Rounding { CUT, NEAREST };

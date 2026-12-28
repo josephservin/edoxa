@@ -1532,10 +1532,11 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
 | `samples` | values of any kind, for tests (§14.10) |
 | `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
-| `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, and the operators of `int` (§14.13) |
+| `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, `shift`, `bit_length`, and the operators of `int` (§14.13) |
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
+| `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest` (§14.17) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2465,6 +2466,8 @@ main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 | `+` `-` `*` `div` `mod` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | as for `int`: `div` cuts off the fraction, `mod` has the sign of the divisor |
 | `B ^ N` | a power; N is an `int`, not negative. `^` binds as `+` does: write `A + (B ^ 2)` |
 | `gcd A B` | the greatest common divisor |
+| `shift B K` | B * 2^K, for an `int` K; rounded down if K < 0, also below 0: `shift (~ (big 5)) (~ 1)` is -3 |
+| `bit_length B` | the number of binary digits of `abs B`; 0 for 0 |
 
 - Equal numbers are equal terms, so `=`, maps, `solutions` and channels work, and the
   standard order is that of the numbers.
@@ -2619,7 +2622,43 @@ main :- evaluate_line (y\ y = f (f (line_ratio (ratio 43 64)))) (ratio 1 1000000
   is `unknown`, after a long time.
 - The operations are those of D. Plume's calculator (*A calculator for exact real number computation*, Edinburgh, 1998), with
   intervals in place of digits. They show how such programs are written, and are slow: the time for a product grows
-  with the square of the number of bits or faster. For results use `exact` (§14.15).
+  with the square of the number of bits or faster. For results use `precise` (§14.17) or `exact` (§14.15).
+
+### 14.17 Real numbers for computing
+
+`accumulate precise_reals` gives the type `precise`: an interval that holds the number, computed at once and rounded
+outwards. `approximate` runs a whole computation with 64 bits. If they do not suffice, it stops it and runs it again with twice
+as many.
+
+```edoxa
+accumulate precise_reals.
+
+type orbit  int -> precise -> precise -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+
+main :-
+    approximate (x\ orbit 60 (precise_ratio (ratio 43 64)) x) (ratio 1 1000000) = between Lo Hi,
+    print (rational_to_decimal Lo 5), nl.             -- 0.31545; with real it is 0.75715
+```
+
+| Name | Meaning |
+|---|---|
+| `precise N`, `precise_ratio Q` | an `int`, a `rational` |
+| `+` `-` `*` `/` `~` `abs` `min` `max` | `/` by a number that is certainly 0 is an error |
+| `approximate G Eps` | `between Lo Hi`: a number for which G holds is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice. G is a predicate of one `precise`. Fails if G is false |
+| `below X Y` | true if X < Y, false if X >= Y |
+| `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are right, and one or both are found |
+
+- **All numbers are made inside of `approximate`**, also the constants: `approximate (x\ p (precise 2) x) Eps`, not
+  `approximate (p (precise 2)) Eps`, which is an error.
+- **Too few bits is not false.** If `below` or `rtest` cannot tell, the run stops as a whole, also in a `not` or a
+  condition, and starts again. So G is run several times: it must not print, send or read, and it cannot bind variables outside.
+- **`below` on equal numbers** never ends well, unless both are known exactly, as 1/2 and `precise 3` are: the
+  answer is `unknown`. Where it does not matter on which side a number close to a bound is put, use `rtest`: some number of bits
+  always suffices for it. `not (rtest L R X left)` proves nothing, as in §14.16.
+- `=` compares the intervals, not the numbers. Do not use it.
+- A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.03 s, 3,000 take 0.3 s.
+  `examples/logistic.edoxa` compares it with `real`.
 
 ## 15. Diagnostics
 

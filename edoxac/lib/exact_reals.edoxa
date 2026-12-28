@@ -12,6 +12,8 @@ kind exact  type.
 kind enclosure ::= between rational rational | unknown.
 -- what compare_within finds
 kind comparison ::= less | greater | near | undecided.
+-- what the rtest of lrt and precise_reals finds; between its two bounds both are right
+kind side ::= left | right.
 
 -- The next step of a number x. In all of them the rest y is in [0, infinity]
 private kind step ::=

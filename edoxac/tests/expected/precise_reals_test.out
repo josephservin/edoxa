@@ -1,0 +1,27 @@
+0.6190476
+0.0476190
+-0.0952381
+-1.1666667
+-0.2500000
+0.4168053
+0.3154451
+0.5097670
+1.4142136
+0.3333333
+between (3/8) (3/8)
+between 5 5
+300 places
+1.0000000
+1.0000000
+1.0000000
+2.0000000
+1.0000000
+1.0000000
+0.6666667
+unknown
+unknown
+false
+failed "division by zero"
+failed "approximate: the width must be above 0"
+failed "rtest: the first bound must be below the second"
+failed "precise: only inside of approximate, as in approximate (x\\ x = precise 2) Eps"

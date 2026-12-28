@@ -7,8 +7,6 @@ accumulate exact_reals, processes.
 
 kind unit  type.
 private type in  rational -> rational -> unit.
--- what rtest answers; between the two bounds both are right
-kind side ::= left | right.
 
 -- How many cons may still be unfolded, one inside the other. evaluate sets it
 private type depth  int -> o.

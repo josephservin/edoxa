@@ -29,6 +29,11 @@ main :-
     ((A + B) ^ 2 = (A ^ 2) + big 2 * A * B + (B ^ 2) -> print "square" ; print "wrong"), nl,
     ((A * B + big 4) div B = A, (A * B + big 4) mod B = big 4 -> print "quotient" ; print "wrong"), nl,
     print (gcd (fact 25) (big 2 ^ 100)), nl,
+    -- shift: rounded down, also below 0
+    print [shift (big 5) 1, shift (big 5) (~ 1), shift (~ (big 5)) (~ 1), shift (~ (big 4)) (~ 2), shift (big 3) 100, shift (big 0) 40, shift (~ (big 1)) (~ 900)], nl,
+    forall (member A [big 0, big 1, big 4294967296, big 4294967295, ~ (big 4294967296), fact 40, ~ (fact 40)], member K [1, 31, 32, 33, 64, 100, 400])
+      ( Up = A * (big 2 ^ K), P2 = big 2 ^ K, Down = (A - A mod P2) div P2, shift A K = Up, shift A (~ K) = Down ), print "shift", nl,
+    print [bit_length (big 0), bit_length (big 1), bit_length (~ (big 255)), bit_length (big 256), bit_length (big 2 ^ 100)], nl,
     -- div and mod are those of int, whatever the signs
     forall (member P [7, ~ 7, 6, ~ 6, 0], member Q [3, ~ 3, 1, ~ 1]) (check_div P Q),
     -- conversions
@@ -54,4 +59,5 @@ main :-
     try "pow" (z\ z is big 2 ^ ~ 1),
     try "large" (z\ z is big 2 ^ 9000000000000),
     try "real" (z\ print (big_to_real (big 10 ^ 400)), z = big 0),
-    try "unbound" (z\ z is Free + big 1).
+    try "unbound" (z\ z is Free + big 1),
+    try "shift" (z\ z is shift (big 1) 9000000000000).

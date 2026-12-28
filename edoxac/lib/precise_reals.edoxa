@@ -1,0 +1,112 @@
+-- precise_reals: real numbers for computing. A number is an interval that holds it, computed at
+-- once with a fixed number of bits and rounded outwards. approximate runs the whole computation;
+-- if the bits do not suffice, it stops it and runs it again with twice as many (the method of
+-- N. Mueller's iRRAM). The test rtest is that of LRT (J. R. Marcial-Romero and M. H. Escardo, 2007).
+module precise_reals.
+accumulate exact_reals, processes.
+
+-- ball M R E: the number is in [M - R, M + R] * 2^E, with R >= 0
+kind precise  type.
+private type ball  bigint -> bigint -> int -> precise.
+
+-- How many binary digits M may have. approximate sets it
+private type precision  int -> o.
+private func bits  int.
+bits = N :- ( once (precision P) -> N = P ; error "precise: only inside of approximate, as in approximate (x\\ x = precise 2) Eps" ).
+-- The bits do not suffice. This must not be a failure: not and else would take it for "false"
+private func too_few  string.
+too_few = "precise: more bits are needed".
+
+private func zero  bigint.
+zero = big 0.
+private func shift_up  bigint -> int -> bigint.     -- B * 2^K, rounded up
+shift_up B K = ~ (shift (~ B) K).
+
+-- The ball with at most so many bits. One that says next to nothing, wider than 1 and than half
+-- of its number, stops the run: its exponent could grow beyond all bounds
+private func rounded  bigint -> bigint -> int -> precise.
+rounded M R E = X :-
+    K = max (bit_length M - bits) (bit_length R - 32),
+    ( K > 0 -> M1 = shift M (~ K), E1 = E + K, ( R = zero, shift M1 K = M -> R1 = zero ; R1 = shift_up R (~ K) + big 1 )
+    ; M1 = M, R1 = R, E1 = E ),
+    ( R1 > zero, R1 + R1 >= abs M1, bit_length R1 + E1 > 0 -> error too_few ; X = ball M1 R1 E1 ).
+
+func precise  int -> precise.
+precise N = rounded (big N) zero 0.
+func precise_ratio  rational -> precise.
+precise_ratio Q = quotient (numerator Q) zero (denominator Q) zero 0.
+
+func ~  precise -> precise.
+~ (ball M R E) = ball (~ M) R E.
+func -  precise -> precise.
+- X = ~ X.
+func +  precise -> precise -> precise.
+X + Y = rounded (M + N) (R + S) E :- aligned X Y M R N S E.
+func -  precise -> precise -> precise.
+X - Y = X + ~ Y.
+func *  precise -> precise -> precise.
+ball M R E * ball N S F = rounded (M * N) (abs M * S + abs N * R + R * S) (E + F).
+func /  precise -> precise -> precise.
+ball M R E / ball N S F = quotient M R N S (E - F).
+
+-- (M +- R) / (N +- S) * 2^E. The distance to M/N is at most (|M| S + |N| R) / (|N| (|N| - S))
+private func quotient  bigint -> bigint -> bigint -> bigint -> int -> precise.
+quotient M R N S E = X :-
+    ( N = zero, S = zero -> error "division by zero" ; abs N =< S -> error too_few ; true ),
+    K = max 0 (bits + bit_length N - bit_length M + 2), A = shift M K, Q = A div N,
+    D = abs N * (abs N - S), T = shift (abs M * S + abs N * R) K,
+    ( Q * N = A -> C = zero ; C = big 1 ),          -- div cuts off less than 1
+    X = rounded Q ((T + D - big 1) div D + C) (E - K).
+
+func abs  precise -> precise.
+abs (ball M R E) = ball (abs M) R E.
+func min  precise -> precise -> precise.
+min X Y = between_ends (min (M - R) (N - S)) (min (M + R) (N + S)) E :- aligned X Y M R N S E.
+func max  precise -> precise -> precise.
+max X Y = ~ (min (~ X) (~ Y)).
+private func between_ends  bigint -> bigint -> int -> precise.
+between_ends A B E = rounded (A + B) (B - A) (E - 1).
+
+-- Both with the same exponent. Digits far below the last one of the result are cut off
+private type aligned  precise -> precise -> bigint -> bigint -> bigint -> bigint -> int -> o.
+aligned (ball M R E) (ball N S F) M1 R1 N1 S1 G :-
+    ( M = zero, R = zero -> G = F ; N = zero, S = zero -> G = E
+    ; G = max (min E F) (max (E + bit_length M) (F + bit_length N) - bits - 2) ),
+    moved M R (E - G) M1 R1, moved N S (F - G) N1 S1.
+private type moved  bigint -> bigint -> int -> bigint -> bigint -> o.
+moved M R K M1 R1 :-
+    ( M = zero, R = zero -> M1 = M, R1 = R
+    ; M1 = shift M K, ( K >= 0 -> R1 = shift R K ; R1 = shift_up R K + big 1 ) ).
+
+-- below X Y: true if X < Y, false if X >= Y. For equal numbers no number of bits suffices,
+-- unless both are known exactly
+type below  precise -> precise -> o.
+below X Y :- X - Y = ball M R _, ( M + R < zero -> true ; M >= R -> fail ; error too_few ).
+
+-- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L
+type rtest  rational -> rational -> precise -> side -> o.
+rtest L R X S :-
+    ( L >= R -> error "rtest: the first bound must be below the second" ; true ),
+    X - precise_ratio R = ball M1 R1 _, X - precise_ratio L = ball M2 R2 _,
+    ( M1 + R1 >= zero, M2 - R2 =< zero -> error too_few ; true ),
+    ( M1 + R1 < zero, S = left ; M2 - R2 > zero, S = right ).
+
+-- approximate G Eps: a number for which G holds is in this interval, no wider than Eps.
+-- G is run several times and must only compute
+func approximate  (precise -> o) -> rational -> enclosure.
+approximate G Eps = R :-
+    ( Eps =< ratio 0 1 -> error "approximate: the width must be above 0" ; true ),
+    R = approximate_from G Eps (bit_length (numerator Eps) - bit_length (denominator Eps) - 4) 64.
+-- T: a unit of 2^T is at most Eps / 8. The answer is rounded to it
+private func approximate_from  (precise -> o) -> rational -> int -> int -> enclosure.
+approximate_from G Eps T P = R :-
+    ( P > 1048576 -> R = unknown
+    ; buffered 1 C, start (precision P => ( G X -> C ! found X ; C ! none )) H, await H Z,
+      ( Z = finished -> C ? found (ball M D E), narrow M D E T Lo Hi, ( Hi - Lo =< Eps -> R = between Lo Hi ; R = approximate_from G Eps T (2 * P) )
+      ; Z = failed Why, Why = too_few -> R = approximate_from G Eps T (2 * P)
+      ; Z = failed Why, error Why ) ).
+private kind result ::= found precise | none.
+private type narrow  bigint -> bigint -> int -> int -> rational -> rational -> o.
+narrow M D E T Lo Hi :-
+    F = max E T, U = ( if F >= 0 then ratio (big 2 ^ F) (big 1) else ratio (big 1) (big 2 ^ ~ F) ),
+    Lo = ratio (shift (M - D) (E - F)) (big 1) * U, Hi = ratio (shift_up (M + D) (E - F)) (big 1) * U.

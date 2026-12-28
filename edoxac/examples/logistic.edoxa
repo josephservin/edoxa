@@ -1,0 +1,20 @@
+-- The logistic map x := 4 x (1 - x) from 43/64, with real and with real numbers that are right
+-- (reference §14.17). Each step doubles an error, so real has lost all its digits after some
+-- fifty steps. This is table 2 of J. R. Marcial-Romero et al., Comparing implementations of a
+-- calculator for exact real number computation (2012).
+module logistic.
+accumulate precise_reals, lists.
+
+type orbit_real  int -> real -> real -> o.
+orbit_real N X R :- ( N = 0 -> R = X ; orbit_real (N - 1) (4.0 * X * (1.0 - X)) R ).
+
+type orbit  int -> precise -> precise -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+
+type main  o.
+main :-
+    print " step  real      precise", nl,
+    forall (member N [0, 10, 20, 30, 40, 50, 60, 63, 1000]) (
+      orbit_real N 0.671875 X,
+      approximate (r\ orbit N (precise_ratio (ratio 43 64)) r) (ratio 1 100000000) = between Lo Hi,
+      printf "%5d  %.6f  %s\n" [i N, r X, s (rational_to_decimal ((Lo + Hi) / ratio 2 1) 6)] ).

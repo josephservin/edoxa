@@ -390,7 +390,7 @@ rounding a result to the nearest decimal for certain.
 
 *Status: design of 2026-12-27. The examples marked "tried" ran in prototypes in Edoxa, without a change to the
 compiler. Two layers: the LRT core, for the theory, done 2026-12-27 (module `lrt`, reference §14.16), and `precise`, for
-speed, not begun.*
+speed, steps 1 and 2 done 2026-12-28 (module `precise_reals`, reference §14.17).*
 
 #### The LRT core
 
@@ -490,8 +490,11 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    whole line. The logistic map from 43/64 to 7 places, 10 steps: 32 s. A `cons` costs about 40 µs, half of it for giving the stack of
    its process back to the system (`freeStack` in `runtime/context.cc`), which could be done less often. Not done: Plume's
    transcendental functions.
-1. `bigint`: shifts by k bits, rounded down and up. The prototype divides by 2^k instead.
-2. `precise`, the operators, `approximate`, `below`, `rtest`; the logistic map as an example.
+1. *Done:* `shift` and `bit_length` of a `bigint`.
+2. *Done:* `precise`, the operators, `approximate`, `below`, `rtest`; the logistic map as an example (60 steps in 0.001 s,
+   3,000 in 0.3 s). Otherwise than planned: `rtest` gives `left` or `right`, as in `lrt`, and may be called with S known; the error R is
+   a `bigint` of at most 32 bits; a number that says next to nothing (wider than 1 and than half of itself) stops the run, or its
+   exponent would grow beyond all bounds.
 3. `limit`, `sqrt`, and the functions by series with range reduction; `from_exact`.
 4. In the compiler: refuse `=` on `precise`, and goals that do more than compute.
 5. Only if measuring shows the need: the arithmetic in C++, and the precision in the process instead of in a clause.

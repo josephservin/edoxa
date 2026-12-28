@@ -28,6 +28,10 @@ extern runtime {
     func ^    bigint -> int -> bigint    = "edoxa_big_pow".
     -- the greatest common divisor, not negative
     func gcd  bigint -> bigint -> bigint = "edoxa_big_gcd".
+    -- B * 2^K; for K < 0 rounded down
+    func shift  bigint -> int -> bigint  = "edoxa_big_shift".
+    -- the number of binary digits of abs B; 0 for 0
+    func bit_length  bigint -> int       = "edoxa_big_bits".
 
     type <   bigint -> bigint -> o = "edoxa_big_lt".
     type >   bigint -> bigint -> o = "edoxa_big_gt".

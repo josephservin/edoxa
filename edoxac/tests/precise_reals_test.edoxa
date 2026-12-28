@@ -1,0 +1,52 @@
+-- Real numbers by restarting with more bits (module precise_reals).
+module precise_reals_test.
+accumulate precise_reals, lists.
+
+func p  int -> int -> precise.
+p N D = precise_ratio (ratio N D).
+type show  enclosure -> o.
+show R :- ( R = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) 7) ; print "unknown" ), nl.
+type near  (precise -> o) -> o.
+near G :- show (approximate G (ratio 1 10 ^ 8)).
+type try  (enclosure -> o) -> o.
+try G :- start (G X, print X, nl) H, await H R, print R, nl.
+
+-- x := 4 x (1 - x), again and again: x is used twice, and computed once
+type orbit  int -> precise -> precise -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+-- the root of 2 between A and B, by halving. rtest may answer either way close to it
+type root  int -> rational -> rational -> precise -> o.
+root N A B X :-
+    ( N = 0 -> X = precise_ratio A
+    ; W = (B - A) / ratio 3 1, precise_ratio (ratio 1 1) = One, rtest (ratio (~ 1) 10 * W) (ratio 1 10 * W) (precise_ratio ((A + B) / ratio 2 1) - precise 2 * One / precise_ratio ((A + B) / ratio 2 1)) S,
+      ( S = left -> root (N - 1) (A + W) B X ; root (N - 1) A (B - W) X ) ).
+func tiny  rational.
+tiny = ratio 1 2 ^ 200.
+
+type main  o.
+main :-
+    near (x\ x = p 1 3 + p 2 7), near (x\ x = p 1 3 - p 2 7), near (x\ x = p (~ 1) 3 * p 2 7), near (x\ x = p 1 3 / p (~ 2) 7),
+    near (x\ x = abs (p (~ 1) 3) + ~ (p 1 4) - min (p 1 5) (p 1 6) * max (precise 2) (precise (~ 3))),
+    forall (member N [2, 60, 1000]) (near (x\ orbit N (p 43 64) x)),
+    near (root 60 (ratio 1 1) (ratio 2 1)),
+    -- large and small in one sum; nothing of the small number is lost if it is asked for
+    near (x\ sigma b\ (b = precise_ratio (ratio 10 1 ^ 40), x = (b + p 1 3) - b)),
+    print (approximate (x\ x = p 3 8) (ratio 1 8)), nl, print (approximate (x\ x = precise 5) (ratio 1 10 ^ 30)), nl,
+    approximate (x\ x = p 1 3) (ratio 1 10 ^ 300) = between Lo Hi, ( Lo < ratio 1 3, ratio 1 3 < Hi, Hi - Lo =< ratio 1 10 ^ 300 -> print "300 places" ; print "wrong" ), nl,
+    -- 64 bits cannot tell these apart, and "not" must not take that for false
+    near (x\ ( not (below (p 1 3) (precise_ratio (ratio 1 3 + tiny))) -> x = precise 0 ; x = precise 1 )),
+    near (x\ ( below (precise_ratio (ratio 1 3 + tiny)) (p 1 3) -> x = precise 0 ; x = precise 1 )),
+    -- numbers known exactly can be equal
+    near (x\ ( below (p 1 2) (p 1 2) -> x = precise 0 ; x = precise 1 )),
+    -- both answers between the bounds, one outside
+    forall (member Q [ratio 1 3, ratio 0 1, ratio 1 1]) ( near (x\ sigma l\ sigma n\ (findall (s\ rtest (ratio 1 4) (ratio 1 2) (precise_ratio Q) s) l, length l n, x = precise n)) ),
+    -- one inside the other
+    near (x\ sigma lo\ sigma hi\ (approximate (y\ y = p 1 3) (ratio 1 (10 ^ 9)) = between lo hi, x = precise_ratio lo + p 1 3)),
+    -- equal, but not exactly known; a divisor that is 0, but not known to be
+    show (approximate (x\ ( below (p 1 3) (p 1 3) -> x = precise 0 ; x = precise 1 )) (ratio 1 10)),
+    show (approximate (x\ x = precise 1 / (p 1 3 - p 1 3)) (ratio 1 10)),
+    ( approximate (x\ below (precise 2) (precise 1), x = precise 0) (ratio 1 10) = _ -> print "wrong" ; print "false" ), nl,
+    try (x\ x = approximate (y\ y = precise 1 / precise 0) (ratio 1 10)),
+    try (x\ x = approximate (y\ y = precise 1) (ratio 0 1)),
+    try (x\ x = approximate (y\ sigma s\ (rtest (ratio 1 1) (ratio 0 1) (precise 1) s, y = precise 1)) (ratio 1 10)),
+    try (x\ x = approximate (y\ y = precise 1) (ratio 1 10), precise 1 = _).
