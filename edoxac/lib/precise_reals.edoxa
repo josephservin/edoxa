@@ -78,6 +78,47 @@ sqrt (ball M R E) = X :-
     ; A = shift M K, S = isqrt A, ( S * S = A -> C = zero ; C = big 1 ),
       X = rounded S ((shift R K + S - big 1) div S + C) F ).
 
+-- e^X. With x = m +- r and r < 1, e^x is e^m (1 +- 2r); and e^m = (e^y)^(2^S), y = m / 2^S.
+-- The balls keep account of all rounding, so the extra bits only make the result narrow
+func exp  precise -> precise.
+exp (ball M R E) = X :-
+    B = bit_length M + E, P = bits,                 -- abs m < 2^B
+    ( bit_length R + E > 0 -> error too_few ; B > 61 -> error "exp: the exponent is too large" ; true ),
+    ( M = zero -> Z = precise 1
+    ; S = max 0 (B + root P), W = P + S + 2 * bit_length (big P) + 8,
+      precision W => ( Y = ball M zero (E - S), Z = squared S (exp_sum Y (S - B) W) ) ),
+    ( R = zero -> C = precise 1 ; C = precise 1 + ball zero R (E + 1) ), X = Z * C.
+private func root  int -> int.                      -- a number near the root of P, at least 1
+root P = R :- ( big_to_int (isqrt (big P)) R -> true ; R = 1 ).
+private func squared  int -> precise -> precise.
+squared S X = (if S = 0 then X else squared (S - 1) (X * X)).
+
+-- 1 + y + ... + y^N / N!, for abs y < 2^-Q, Q >= 1. The rest is below 2 abs y^(N+1) =< 2^(1 - Q (N+1))
+private func exp_sum  precise -> int -> int -> precise.
+exp_sum Y Q W = terms 1 N Y (precise 1) (precise 1) + ball zero (big 1) (1 - Q * (N + 1)) :- N = W div Q + 1.
+private func terms  int -> int -> precise -> precise -> precise -> precise.
+terms I N Y T S = X :- ( I > N -> X = S ; T1 = T * Y / precise I, X = terms (I + 1) N Y T1 (S + T1) ).
+
+-- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m
+func log  precise -> precise.
+log (ball M R E) = X :-
+    ( M + R =< zero -> error "log: the number is not positive" ; M =< R -> error too_few ; true ),
+    ( M = shift (big 1) (~ E) -> Z = precise 0
+    ; B = bit_length M, ( shift M 2 < shift (big 3) B -> K = B + E - 1 ; K = B + E ),     -- 3/4 =< m / 2^K < 3/2
+      P = bits, W = P + bit_length (big K) + 8, precision W => Z = log_near (ball M zero E) K P ),
+    ( R = zero -> X = Z + precise 0 ; X = Z + quotient zero R (M - R) zero 0 ).
+
+-- log m to about W bits, from any Y near it: with z = m / e^Y and u = (z - 1) / (z + 1) it is
+-- Y + log z = Y + 2u +- abs u^3, if abs u =< 1/2. So Y need not be proven, and W/3 bits of it are enough
+private func log_near  precise -> int -> int -> precise.
+log_near X K W = Y + U + U + ball zero (H * H * H) (3 * F) :-
+    ( W < 8 -> Y = ball (big K * log_2) zero (~ 100)
+    ; precision (W div 3 + bit_length (big K) + 10) => log_near X K (W div 3 + 2) = ball A _ G, Y = ball A zero G ),
+    Z = X * exp (~ Y), U = (Z - precise 1) / (Z + precise 1), U = ball M R E,
+    rounded zero (abs M + R) E = ball _ H F, ( bit_length H + F > ~ 1 -> error too_few ; true ).
+private func log_2  bigint.                         -- log 2 * 2^100, about
+log_2 = big 878668439483319 * (big 10 ^ 15) + big 573618263538048.
+
 -- limit F: the number x with abs (F n - x) =< 2^-n for all n >= 0. The caller answers for this.
 -- The largest n is taken for which F n is known as well as that with the bits there are; if there is
 -- none, the bits do not suffice

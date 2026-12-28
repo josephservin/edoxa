@@ -1,0 +1,32 @@
+-- exp and log of precise numbers (module precise_reals).
+module precise_exp_test.
+accumulate precise_reals, lists.
+
+type near  int -> (precise -> o) -> o.
+near K G :- ( approximate G (ratio 1 10 ^ (K + 1)) = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) K) ; print "unknown" ), nl.
+type try  (enclosure -> o) -> o.
+try G :- start (G X, print X, nl) H, await H R, print R, nl.
+func p  int -> int -> precise.
+p N D = precise_ratio (ratio N D).
+func q  rational -> precise.
+q R = precise_ratio R.
+-- X ^ Y
+func power  precise -> precise -> precise.
+power X Y = exp (Y * log X).
+
+type main  o.
+main :-
+    near 50 (x\ x = exp (precise 1)), near 30 (x\ x = exp (precise 50)), near 60 (x\ x = exp (p (~ 201) 2)), near 50 (x\ x = exp (q (ratio 1 10 ^ 30))),
+    near 50 (x\ x = log (precise 2)), near 50 (x\ x = log (precise 10)), near 30 (x\ x = log (q (ratio 1 10 ^ 40))), near 50 (x\ x = log (q (ratio 1 1 + (ratio 1 10 ^ 30)))),
+    -- exp of 0 and log of 1 are known exactly
+    near 5 (x\ ( below (exp (precise 0)) (precise 1) -> x = precise 5 ; below (precise 0) (log (precise 1)) -> x = precise 6 ; x = precise 7 )),
+    near 20 (x\ x = log (exp (precise 1000))), near 20 (x\ x = exp (log (p 1 7))), near 20 (x\ x = power (precise 2) (p 1 2) - sqrt (precise 2)),
+    near 20 (x\ x = exp (exp (exp (precise 1)))), near 20 (x\ x = log (q (ratio 2 1 ^ 100000))),
+    -- (1 + 1/n)^n for a large n is close to e
+    near 25 (x\ x = power (precise 1 + q (ratio 1 10 ^ 20)) (q (ratio 10 1 ^ 20))),
+    -- the sign, and the size, are not known with 64 bits: that is no error
+    near 10 (x\ x = log (p 1 3 + q (ratio 1 2 ^ 200) - p 1 3)),
+    near 10 (x\ x = exp (q (ratio 10 1 ^ 30 + ratio 1 3) - q (ratio 10 1 ^ 30))),
+    try (x\ x = approximate (y\ y = log (precise 0)) (ratio 1 10)),
+    try (x\ x = approximate (y\ y = log (p (~ 1) 3)) (ratio 1 10)),
+    try (x\ x = approximate (y\ y = exp (q (ratio 10 1 ^ 30))) (ratio 1 10)).

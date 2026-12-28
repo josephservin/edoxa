@@ -2647,6 +2647,7 @@ main :-
 | `precise N`, `precise_ratio Q` | an `int`, a `rational` |
 | `+` `-` `*` `/` `~` `abs` `min` `max` | `/` by a number that is certainly 0 is an error |
 | `sqrt X` | an error if X is certainly negative; close to 0, a negative X counts as 0 |
+| `exp X`, `log X` | e^X and the natural logarithm. `log` of a number that is certainly not positive is an error, and so is `exp` of one beyond 2^61 or -2^61. X^Y is `exp (Y * log X)` |
 | `limit F` | the number x with abs (F n - x) =< 2^-n for all n >= 0; F is a function from `int` to `precise` |
 | `approximate G Eps` | `between Lo Hi`: a number for which G holds is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice. G is a predicate of one `precise`. Fails if G is false |
 | `below X Y` | true if X < Y, false if X >= Y |
