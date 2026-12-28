@@ -19,6 +19,9 @@ fractions
 [between 0 0, between 0 0, between 1 1]
 [near, near, near, less]
 337.0633352695467496774897226139167831763412625731760017571351509277732436245462847452525801318503949694
+[greater, less]
+[unknown, unknown]
+[undecided, undecided]
  log failed "exact_log: the number is not above 0"
  sqrt failed "exact_sqrt: the number is negative"
  div failed "exact_to_decimal: the number cannot be found; is something divided by zero?"

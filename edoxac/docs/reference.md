@@ -2534,6 +2534,14 @@ main :-
 
 - **Equality cannot be decided**, so there are no `<` and `>=`, and `=` on two such numbers compares how
   they are computed: use `compare_within`.
+- **How two numbers are compared.** Each step that is read can only narrow the interval in which a
+  number lies, and two numbers are in order as soon as their intervals no longer overlap. If the
+  numbers are equal that never happens, so `compare_within` stops at a width of Eps and says
+  `near`. To compare the terms instead (at the first difference the smaller term is the smaller
+  number, or the larger one if an odd number of terms come before it) is not enough:
+  sqrt 2 * sqrt 2 never gives a first term, but its interval soon lies below 3.
+  With `P = exact_sqrt (ratio 2 1) * exact_sqrt (ratio 2 1)` and `Eps = ratio 1 1000`,
+  `compare_within P (exact 3) Eps` is `less` and `compare_within P (exact 2) Eps` is `near`.
 - Some terms can never be told: no part of sqrt 2 tells whether sqrt 2 * sqrt 2 begins with 1 or
   2. `exact_terms` gives `[]` for it, but `enclose` and `exact_to_decimal` work, also for what is computed from it.
 - A division by a number that is zero, or seems to be, gives `unknown`, and an error in
