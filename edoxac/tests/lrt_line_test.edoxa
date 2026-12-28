@@ -1,0 +1,50 @@
+-- Plume's operations in LRT: product, quotient, limit, and numbers of the whole line (module lrt).
+module lrt_line_test.
+accumulate lrt, lists.
+
+func u  int -> int -> unit.
+u N D = unit_ratio (ratio N D).
+func l  int -> int -> line.
+l N D = line_ratio (ratio N D).
+type print_middle  enclosure -> o.
+print_middle R :- ( R = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) 6) ; print "unknown" ), nl.
+type show  (unit -> o) -> o.
+show P :- print_middle (evaluate P (ratio 1 10 ^ 7)).
+type show_line  (line -> o) -> o.
+show_line P :- print_middle (evaluate_line P (ratio 1 10 ^ 7)).
+type try  (enclosure -> o) -> o.
+try G :- start (G X, print X, nl) H, await H R, print R, nl.
+
+-- Nested intervals: the partial sums of e, with a bound for the rest
+type sums  int -> line -> line -> o.
+sums N A B :- partial 0 N (ratio 1 1) (ratio 0 1) T S, A = line_ratio (S + T), B = line_ratio (S + T + T * ratio 2 (N + 1)).
+-- [0, 2], [1, 3], ...: not nested
+type not_nested  int -> line -> line -> o.
+not_nested N A B :- partial 0 N (ratio 1 1) (ratio 0 1) T S, A = line_ratio S, B = line_ratio (S + T * ratio 2 1).
+type partial  int -> int -> rational -> rational -> rational -> rational -> o.   -- T = 1/N!, S = the sum before it
+partial I N T0 S0 T S :- ( I = N -> T = T0, S = S0 ; partial (I + 1) N (T0 / ratio (I + 1) 1) (S0 + T0) T S ).
+type around_zero  int -> unit -> unit -> o.
+around_zero N A B :- E = ratio 1 2 ^ N, A = unit_ratio (~ E), B = unit_ratio E.
+type third_only  int -> unit -> unit -> o.
+third_only N A B :- A = u 1 3, B = u 1 3.
+
+-- 4 x (1 - x), again and again
+type logistic  int -> line -> line -> o.
+logistic N X Y :- ( N = 0 -> Y = X ; logistic (N - 1) (l 4 1 * X * (l 1 1 - X)) Y ).
+
+type main  o.
+main :-
+    show (product (u 1 3) (u (~ 2) 7)), show (product (u (~ 1) 1) (u (~ 1) 1)), show (x\ x = negate (u 1 3)),
+    show (z\ sigma y\ (y = unit_exact (exact_sqrt (ratio 1 2)), product y y z)),
+    -- X / (4 Y): the three positive digits, and below 0
+    show (quotient (u 1 1) (u 1 4)), show (quotient (u 1 2) (u 1 2)), show (quotient (u 2 5) (u 1 1)), show (quotient (u (~ 5) 7) (u 3 4)),
+    -- the second gives no two different ends, so the limit rests on the ends only
+    show (limit around_zero), show (limit third_only),
+    show_line (x\ x = (l 22 7 - l 1 3) * l 100 1 / l (~ 7) 10), show_line (x\ x = l 1 1000000 / l 1 3000000),
+    show_line (x\ x = line_exact exact_pi * line_exact exact_pi), show_line (x\ x = line_of (u 3 4) 5 + ~ (l 1 4)),
+    show_line (line_limit sums), show_line (logistic 2 (l 43 64)),
+    findall (s\ line_rtest (ratio 3 1) (ratio 5 1) (l 4 1) s) A, findall (s\ line_rtest (ratio 3 1) (ratio 5 1) (l 6 1) s) B, print [A, B], nl,
+    try (x\ x = evaluate_line (y\ y = l 1 1 / l 0 1) (ratio 1 10)),
+    try (x\ x = evaluate_line (line_limit not_nested) (ratio 1 10)),
+    try (x\ x = evaluate (limit (n\ a\ b\ (a = u n 4, b = u (n + 1) 4))) (ratio 1 100)),
+    try (x\ x = evaluate (quotient (u 1 2) (u 1 5)) (ratio 1 10)).

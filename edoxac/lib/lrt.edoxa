@@ -46,16 +46,20 @@ cons Ab P X :-
 
 -- What P gives; all of [-1, 1] if P had to stop because too little is known. So cons [A, B]
 -- of it is still [A, B]: without this, average (average x y) z would never end, for the
--- inner number is always known to so many bits only. P is a process of its own because an error
--- ends all of it, also a "not" or a condition around the test that could not be decided
+-- inner number is always known to so many bits only
 private type learn  int -> (unit -> o) -> unit -> o.
-learn N P Y :-
+learn N P Y :- attempt N P R, ( R = stopped -> Y = in (~ one) one ; R = found Y ).
+
+-- P is a process of its own because an error ends all of it, also a "not" or a condition
+-- around the test that could not be decided. If P is false, so is this
+private kind result A ::= found A | none | stopped.
+private type attempt  int -> (A -> o) -> result A -> o.
+attempt N P R :-
     buffered 1 C, start (depth N => send_first P C) H, await H Z,
-    ( Z = finished -> C ? found Y                -- if P is false, so is this
-    ; Z = failed Why, Why = too_little -> Y = in (~ one) one
+    ( Z = finished -> C ? R, not (R = none)
+    ; Z = failed Why, Why = too_little -> R = stopped
     ; Z = failed Why, error Why ).
-private kind result ::= found unit | none.
-private type send_first  (unit -> o) -> channel result -> o.
+private type send_first  (A -> o) -> channel (result A) -> o.
 send_first P C :- ( P X -> C ! found X ; C ! none ).
 
 -- tail [A, B] X: the inverse of cons [A, B]; -1 below A and 1 above B
@@ -95,3 +99,147 @@ third_of X I :-
     ( S = left -> I = 0 ; rtest (ratio 0 1) (ratio 1 2) X S1, ( S1 = left -> I = 1 ; I = 2 ) ).
 private func third  int -> list rational.
 third I = [ratio (I - 2) 2, ratio I 2].
+
+-- The other operations are those of D. Plume, A calculator for exact real number computation
+-- (University of Edinburgh, 1998), with intervals in place of digits.
+
+func negate  unit -> unit.
+negate (in Lo Hi) = in (~ Hi) (~ Lo).
+
+-- X * Y. Two digits of each are read, x = a/2 + b/4 + x'/4: with one digit the average below would
+-- ask for more than is known without the product of the rests, and never end
+type product  unit -> unit -> unit -> o.
+product X Y Z :-
+    digit X A0 X0, digit X0 A1 X1, digit Y B0 Y0, digit Y0 B1 Y1,
+    average (times B1 X1) (times A1 Y1) M, cons (digit_range (A0 * B1)) (z\ z = M) S,
+    average (times B0 X1) (times A0 Y1) T, average S T U,
+    C = ratio (4 * A0 * B0 + 2 * A1 * B0 + A1 * B1) 8,
+    cons [C - ratio 1 8, C + ratio 1 8] (product X1 Y1) V,
+    average U V Z.
+private type digit  unit -> int -> unit -> o.       -- X = (D + Rest) / 2
+digit X D Rest :- third_of X I, D = I - 1, Rest = tail (third I) X.
+private func digit_range  int -> list rational.
+digit_range D = third (D + 1).
+private func times  int -> unit -> unit.
+times D X = Y :- ( D = 0 -> Y = in (ratio 0 1) (ratio 0 1) ; D > 0 -> Y = X ; Y = negate X ).
+
+-- X / (4 Y), for Y in [1/4, 1]
+type quotient  unit -> unit -> unit -> o.
+quotient X Y Z :-
+    Y = in Lo Hi, ( Hi < ratio 1 4 -> error "quotient: the divisor is below 1/4" ; true ),
+    rtest (ratio (~ 1) 2) (ratio (~ 1) 4) X S,
+    ( S = left -> positive (negate X) Y W, Z = negate W
+    ; rtest (ratio 1 4) (ratio 1 2) X T,
+      ( T = right -> positive X Y Z ; quotient_step [ratio (~ 1) 2, ratio 1 2] (tail (around 2) X) Y Z ) ).
+
+-- For X in [1/4, 1]. The digit D is 1, 1/2 or 1/4, and the rest is 2 (X - 2 D Y) by 4 Y
+private type positive  unit -> unit -> unit -> o.
+positive X Y Z :-
+    Y1 = negate Y, cons (around 2) (z\ z = Y1) Y2, average X Y1 M,            -- M is (X - Y) / 2
+    rtest (ratio 1 8) (ratio 1 4) M S,
+    ( S = right -> average M Y2 R, quotient_step [ratio 0 1, one] (tail (around 8) R) Y Z
+    ; rtest (ratio (~ 1) 4) (ratio (~ 1) 8) M T,
+      ( T = right -> quotient_step [ratio (~ 1) 4, ratio 3 4] (tail (around 4) M) Y Z
+      ; average X Y2 R, quotient_step [ratio (~ 3) 8, ratio 5 8] (tail (around 4) R) Y Z ) ).
+private type quotient_step  list rational -> unit -> unit -> unit -> o.
+quotient_step Ab X Y Z :- cons Ab (quotient X Y) Z.
+private func around  int -> list rational.          -- [-1/N, 1/N]
+around N = [ratio (~ 1) N, ratio 1 N].
+
+-- limit P X: X is in all intervals [A, B] that P 0 A B, P 1 A B, ... give. Each must lie in
+-- the one before, and they must become as small as one likes
+type limit  (int -> unit -> unit -> o) -> unit -> o.
+limit P X :- limit_from P 0 (in (~ one) (~ one)) (in one one) X.
+private type limit_from  (int -> unit -> unit -> o) -> int -> unit -> unit -> unit -> o.
+limit_from P N A0 B0 X :-
+    P N A B, ( ( below A A0 ; below B0 B ; below B A ) -> error not_nested ; true ),
+    squeeze A (limit_from P (N + 1) A B) B X.
+private type below  unit -> unit -> o.              -- certainly
+below (in _ Hi) (in Lo _) :- Hi < Lo.
+private func not_nested  string.
+not_nested = "limit: an interval is not in the one before".
+
+-- X is what P gives, and A =< X =< B. As long as A and B allow it, only they are asked: P is run
+-- when they are certainly not equal. The cons around P changes nothing, but counts
+private type squeeze  unit -> (unit -> o) -> unit -> unit -> o.
+squeeze A P B X :-
+    ( common A B I -> T = third I, cons T (squeeze (tail T A) (z\ sigma y\ (P y, z = tail T y)) (tail T B)) X
+    ; cons (around 1) P X ).
+-- fails only if A < B is certain
+private type common  unit -> unit -> int -> o.
+common A B I :-
+    rtest (ratio (~ 1) 4) (ratio 0 1) B S,
+    ( S = left -> I = 0
+    ; rtest (ratio 0 1) (ratio 1 4) A T,
+      ( T = right -> I = 2
+      ; rtest (ratio (~ 1) 2) (ratio (~ 1) 4) A right, rtest (ratio 1 4) (ratio 1 2) B left, I = 1 ) ).
+
+-- The whole line: M * 2^E, with M in [-1, 1]. Its operations are for the inside of
+-- evaluate_line only
+kind line  type.
+private type at  unit -> int -> line.
+
+func line_of  unit -> int -> line.                  -- X * 2^E
+line_of X E = at X E.
+func line_ratio  rational -> line.
+line_ratio Q = normal (unit_ratio (Q / power E)) E :- E = exponent_of (abs Q) 0.
+func line_exact  exact -> line.
+line_exact X = R :-
+    ( enclose X one 1000 = between Lo Hi -> E = exponent_of (max (abs Lo) (abs Hi)) 0, R = at (unit_exact (X / exact_ratio (power E))) E
+    ; error too_little ).
+private func exponent_of  rational -> int -> int.   -- the first E with Q =< 2^E
+exponent_of Q E = R :- ( Q =< power E -> R = E ; R = exponent_of Q (E + 1) ).
+private func power  int -> rational.
+power E = P :- ( E >= 0 -> P = ratio 2 1 ^ E ; P = ratio 1 2 ^ (~ E) ).
+
+func ~  line -> line.
+~ (at M E) = at (negate M) E.
+func +  line -> line -> line.
+at M E + at N F = normal S (G + 1) :- G = max E F, average (lowered M (G - E)) (lowered N (G - F)) S.
+func -  line -> line -> line.
+X - Y = X + ~ Y.
+func *  line -> line -> line.
+at M E * at N F = normal P (E + F) :- product M N P.
+func /  line -> line -> line.
+at M E / Y = R :-
+    away Y N F S, quotient M N Q,
+    ( S = left -> R = at (negate Q) (E - F + 2) ; R = at Q (E - F + 2) ).
+
+-- M * 2^E with the smallest exponent that what is known of M allows: a large one costs a cons for
+-- each bit, in all that follows. It ends, for an interval that is not the point 0 grows to 1/2
+private func normal  unit -> int -> line.
+normal M E = R :-
+    M = in Lo Hi, H = ratio 1 2,
+    ( Hi =< H, Lo >= ~ H, not (Lo = Hi, Lo = ratio 0 1) -> R = normal (tail (around 2) M) (E - 1) ; R = at M E ).
+private func lowered  unit -> int -> unit.          -- M / 2^K
+lowered M K = R :- ( K = 0 -> R = M ; H = power (~ K), cons [~ H, H] (z\ z = M) R ).
+-- |Y| = N * 2^F with N in [1/4, 1], and the side of 0 where Y is
+private type away  line -> unit -> int -> side -> o.
+away (at M E) N F S :-
+    M = in Lo Hi, ( Lo = Hi, Lo = ratio 0 1 -> error "division by zero" ; true ),
+    rtest (ratio (~ 1) 2) (ratio (~ 1) 4) M A,
+    ( A = left -> N = negate M, F = E, S = left
+    ; rtest (ratio 1 4) (ratio 1 2) M B,
+      ( B = right -> N = M, F = E, S = right ; away (at (tail (around 2) M) (E - 1)) N F S ) ).
+
+-- as limit; the exponent of the first interval is enough for all
+type line_limit  (int -> line -> line -> o) -> line -> o.
+line_limit P (at X G) :- P 0 (at _ E) (at _ F), G = max E F, limit (n\ a\ b\ sigma u\ sigma v\ (P n u v, a = mantissa u G, b = mantissa v G)) X.
+private func mantissa  line -> int -> unit.
+mantissa (at M E) G = R :- 
+    ( E =< G -> R = lowered M (G - E)
+    ; H = power (G - E), ( ( below M (in (~ H) one) ; below (in one H) M ) -> error not_nested ; true ), R = tail [~ H, H] M ).
+
+-- as evaluate and rtest
+func evaluate_line  (line -> o) -> rational -> enclosure.
+evaluate_line P Eps = line_from P Eps 16.
+private func line_from  (line -> o) -> rational -> int -> enclosure.
+line_from P Eps N = R :-
+    ( N > 4096 -> R = unknown
+    ; attempt N P A, ( A = found (at (in Lo Hi) E), (Hi - Lo) * power E =< Eps -> R = between (Lo * power E) (Hi * power E) ; R = line_from P Eps (2 * N) ) ).
+type line_rtest  rational -> rational -> line -> side -> o.
+line_rtest L R (at M E) S :-
+    ( L >= R -> error "line_rtest: the first bound must be below the second" ; true ),
+    M = in Lo Hi, A = Lo * power E, B = Hi * power E,
+    ( A =< L, B >= R -> error too_little ; true ),
+    ( B < R, S = left ; A > L, S = right ).

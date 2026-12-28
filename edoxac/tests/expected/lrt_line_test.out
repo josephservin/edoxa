@@ -1,0 +1,21 @@
+-0.095238
+1.000000
+-0.333333
+0.500000
+1.000000
+0.250000
+0.100000
+-0.238095
+0.000000
+0.333333
+-401.360544
+3.000000
+9.869604
+23.750000
+2.718282
+0.416805
+[[left, right], [right]]
+failed "division by zero"
+failed "limit: an interval is not in the one before"
+failed "limit: an interval is not in the one before"
+failed "quotient: the divisor is below 1/4"

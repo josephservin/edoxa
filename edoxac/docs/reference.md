@@ -1535,7 +1535,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, and the operators of `int` (§14.13) |
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
-| `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average` (§14.16) |
+| `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2584,6 +2584,10 @@ main :-
 | `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are solutions |
 | `evaluate P Eps` | `between Lo Hi`: a number that P gives is in this interval, whose width is at most Eps; or `unknown` |
 | `average X Y Z` | Z is (X + Y) / 2, written with the constructs above |
+| `negate X` | -X |
+| `product X Y Z` | Z is X * Y |
+| `quotient X Y Z` | Z is X / (4 Y), for Y in [1/4, 1] |
+| `limit P X` | X lies in all intervals [A, B] that `P 0 A B`, `P 1 A B`, ... give. Each must lie in the one before, and they must become as small as one likes |
 
 - **A program needs no base case.** `cons` runs P only when more than [A, B] is asked for. `evaluate`
   allows 16 `cons`, one inside the other, then 32 and so on; after 4,096 it answers `unknown`.
@@ -2593,6 +2597,29 @@ main :-
 - Use the answer of `rtest` as it comes. That it does not give `left` does not prove that X >= R: between the bounds it may
   find only `right`. So `not (rtest L R X left)` proves nothing.
 - `=` on two of these numbers compares what is known of them, not the numbers.
+- `limit` reports an interval that certainly does not lie in the one before. That they do not become small it cannot
+  see: the answer is then `unknown`.
+
+**The whole line.** A number of the type `line` is M * 2^E, with M a `unit` and E an `int`. It has `+`, `-`, `*`, `/` and `~`;
+all of them, and `line_exact`, are for the inside of `evaluate_line`.
+
+```edoxa
+func f  line -> line.
+f X = line_ratio (ratio 4 1) * X * (line_ratio (ratio 1 1) - X).
+
+main :- evaluate_line (y\ y = f (f (line_ratio (ratio 43 64)))) (ratio 1 1000000) = R, print R, nl.      -- 0.416805...
+```
+
+| Name | Meaning |
+|---|---|
+| `line_ratio Q`, `line_exact X`, `line_of M E` | a `rational`, an `exact`, the number M * 2^E |
+| `evaluate_line P Eps`, `line_rtest L R X S`, `line_limit P X` | as `evaluate`, `rtest` and `limit` |
+
+- Division by a number that is 0 is an error if that is certain, as for `line_ratio (ratio 0 1)`; for `X - X` the answer
+  is `unknown`, after a long time.
+- The operations are those of D. Plume's calculator (*A calculator for exact real number computation*, Edinburgh, 1998), with
+  intervals in place of digits. They show how such programs are written, and are slow: the time for a product grows
+  with the square of the number of bits or faster. For results use `exact` (§14.15).
 
 ## 15. Diagnostics
 

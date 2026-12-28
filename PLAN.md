@@ -486,7 +486,10 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 
 **Steps**, each with its own tests
 
-0. *Done:* the LRT core as module `lrt`, with `average`. Next for it: the product and the quotient of the papers, and `limit`.
+0. *Done:* the LRT core as module `lrt`, with `average`, and with Plume's product, quotient, `limit` and numbers M * 2^E for the
+   whole line. The logistic map from 43/64 to 7 places, 10 steps: 32 s. A `cons` costs about 40 µs, half of it for giving the stack of
+   its process back to the system (`freeStack` in `runtime/context.cc`), which could be done less often. Not done: Plume's
+   transcendental functions.
 1. `bigint`: shifts by k bits, rounded down and up. The prototype divides by 2^k instead.
 2. `precise`, the operators, `approximate`, `below`, `rtest`; the logistic map as an example.
 3. `limit`, `sqrt`, and the functions by series with range reduction; `from_exact`.
