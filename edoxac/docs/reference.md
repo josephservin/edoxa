@@ -1534,6 +1534,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
 | `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, and the operators of `int` (§14.13) |
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
+| `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2502,6 +2503,41 @@ main :- X = ratio 1 3 + ratio 1 6, print X, nl.      -- 1/2
 - An `int` is not turned into a `rational` by itself: write `X + ratio 1 1`, not `X + 1`.
 - The numbers above and below the line can grow with every operation: for exact results, not for
   long numerical work.
+
+### 14.15 Real numbers without rounding
+
+`accumulate exact_reals` gives the type `exact`. A number is a continued fraction whose terms
+are computed when they are asked for, and `+` `-` `*` `/` work on the terms (Gosper's arithmetic).
+So an expression has no precision of its own: the request for its value says how exact it must be.
+
+```edoxa
+accumulate exact_reals.
+
+main :-
+    X = exact_sqrt (ratio 2 1) + exact_sqrt (ratio 6 1),
+    print (exact_to_decimal X 30), nl,          -- 3.863703305156273146998972798916
+    print (exact_terms X 6 100), nl.            -- [3, 1, 6, 2, 1, 30]
+```
+
+| Name | Meaning |
+|---|---|
+| `exact N`, `exact_ratio R` | an `int`; a `rational` (§14.14) |
+| `exact_sqrt R` | the square root of a `rational`; an error if R is negative |
+| `exact_pi`, `exact_e` | the constants |
+| `+` `-` `*` `/` `~` | exact |
+| `exact_to_decimal X N` | a text with N decimal places, wrong by less than one unit of the last |
+| `enclose X Eps Limit` | `between Lo Hi`: X is in this interval, whose width is at most Eps; wider if Limit steps were not enough, or `unknown` |
+| `compare_within X Y Eps` | `less` or `greater`, which is certain; `near`: they differ by at most Eps, and may be equal; `undecided` |
+| `exact_terms X N Limit` | the first N terms, fewer if they end or Limit steps do not tell them |
+
+- **Equality cannot be decided**, so there are no `<` and `>=`, and `=` on two such numbers compares how
+  they are computed: use `compare_within`.
+- Some terms can never be told: no part of sqrt 2 tells whether sqrt 2 * sqrt 2 begins with 1 or
+  2. `exact_terms` gives `[]` for it, but `enclose` and `exact_to_decimal` work, also for what is computed from it.
+- A division by a number that is zero, or seems to be, gives `unknown`, and an error in
+  `exact_to_decimal`.
+- A number does not keep its terms: each request computes them again, and so does each place where
+  a number is used twice. A thousand decimal places of sqrt 2 + sqrt 6 take about a second.
 
 ## 15. Diagnostics
 

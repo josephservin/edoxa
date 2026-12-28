@@ -1,0 +1,279 @@
+-- exact_reals: real numbers without rounding, by Gosper's arithmetic on continued
+-- fractions. A number is a goal that gives its next step and the rest, so its terms are
+-- computed when they are asked for. Whether two such numbers are equal cannot be
+-- decided, so there is no < and = says nothing: ask for an interval of rationals that
+-- holds the number (enclose, exact_to_decimal, compare_within).
+module exact_reals.
+accumulate rationals.
+
+kind exact  type.
+
+-- What a request finds: the number is in [Lo, Hi]
+kind enclosure ::= between rational rational | unknown.
+-- what compare_within finds
+kind comparison ::= less | greater | near | undecided.
+
+-- The next step of a number x. In all of them the rest y is in [0, infinity]
+private kind step ::=
+      term bigint exact                             -- x = A + 1/y
+    | bound bigint bigint bigint bigint exact       -- x = (P y + Q) / (R y + S)
+    | wait exact                                    -- nothing new yet; the rest is x itself
+    | last.                                         -- x is infinity: the terms have ended
+private type number  (step -> o) -> exact.
+
+private type next  exact -> step -> o.
+next (number G) S :- once (G S).
+
+-- ---------------------------------------------------------------------------
+-- Numbers
+
+func exact  int -> exact.
+exact N = terms_then_end [big N].
+func exact_ratio  rational -> exact.
+exact_ratio R = terms_then_end (continued_fraction R).
+
+private func terms_then_end  list bigint -> exact.
+terms_then_end [] = number (s\ s = last).
+terms_then_end (A :: L) = number (s\ s = term A (terms_then_end L)).
+
+-- The square root of a rational, which is not negative: of P/Q it is that of P*Q, over Q
+func exact_sqrt  rational -> exact.
+exact_sqrt R = X :-
+    ( R < ratio 0 1 -> error "exact_sqrt: the number is negative" ; true ),
+    P = numerator R, Q = denominator R, N = P * Q, A = isqrt N,
+    ( A * A = N -> X = exact_ratio (ratio A Q)
+    ; X = number (s\ s = bound (big 1) (big 0) (big 0) Q (sqrt_terms N A (big 0) (big 1) A)) ).
+
+-- The terms of sqrt N from (sqrt N + M) / D on, whose whole part is A
+private func sqrt_terms  bigint -> bigint -> bigint -> bigint -> bigint -> exact.
+sqrt_terms N A0 M D A = number (s\ sigma M1\ sigma D1\
+    (M1 = D * A - M, D1 = (N - M1 * M1) div D, s = term A (sqrt_terms N A0 M1 D1 ((A0 + M1) div D1)))).
+
+private func isqrt  bigint -> bigint.
+isqrt N = (if N < big 2 then N else isqrt_from N (big 2 ^ (size (big_to_string N) * 5 div 3 + 1))).
+private func isqrt_from  bigint -> bigint -> bigint.   -- Newton, from above
+isqrt_from N X = R :- Y = (X + N div X) div big 2, ( Y < X -> R = isqrt_from N Y ; R = X ).
+
+-- e = [2, 1, 2, 1, 1, 4, 1, 1, 6, ...]
+func exact_e  exact.
+exact_e = number (s\ s = term (big 2) (e_terms (big 2))).
+private func e_terms  bigint -> exact.
+e_terms K = number (s\ s = term (big 1) (number (t\ t = term K (number (u\ u = term (big 1) (e_terms (K + big 2))))))).
+
+-- pi = 4 / (1 + 1^2 / (3 + 2^2 / (5 + 3^2 / (7 + ...))))
+func exact_pi  exact.
+exact_pi = number (s\ s = bound (big 0) (big 4) (big 1) (big 0) (pi_from (big 1))).
+private func pi_from  bigint -> exact.
+pi_from K = number (s\ s = bound (big 2 * K - big 1) (K * K) (big 1) (big 0) (pi_from (K + big 1))).
+
+-- ---------------------------------------------------------------------------
+-- Arithmetic. z = (a xy + b x + c y + d) / (e xy + f x + g y + h), where x and y are the
+-- rests of two numbers. The value at each of the four corners, where x and y are 0 or
+-- infinity, is a pair: a/e, b/f, c/g, d/h.
+
+private kind frac ::= frac bigint bigint.
+private kind cube ::= cube frac frac frac frac.   -- at xy, x, y, 1
+
+private func small  int -> int -> frac.
+small N D = frac (big N) (big D).
+
+func +  exact -> exact -> exact.
+X + Y = combine (cube (small 0 0) (small 1 0) (small 1 0) (small 0 1)) X Y.
+func -  exact -> exact -> exact.
+X - Y = combine (cube (small 0 0) (small 1 0) (small (~ 1) 0) (small 0 1)) X Y.
+func *  exact -> exact -> exact.
+X * Y = combine (cube (small 1 0) (small 0 0) (small 0 0) (small 0 1)) X Y.
+func /  exact -> exact -> exact.
+X / Y = combine (cube (small 0 0) (small 1 0) (small 0 1) (small 0 0)) X Y.
+func ~  exact -> exact.
+~ X = exact 0 - X.
+func -  exact -> exact.
+- X = exact 0 - X.
+
+-- An input: not read yet (it can be any number), read (the rest is in [0, infinity]), ended
+private kind input ::= whole exact | rest exact | ended.
+
+private func combine  cube -> exact -> exact -> exact.
+combine T X Y = state T (whole X) (whole Y) first_next.
+
+private kind turn ::= first_next | second_next.   -- which input to read if nothing else decides
+
+private func state  cube -> input -> input -> turn -> exact.
+state T X Y W = number (s\ advance 4 T X Y W s).
+
+-- Put out a step if the corners tell one, else read; bounds only after N reads
+private type advance  int -> cube -> input -> input -> turn -> step -> o.
+advance N T X Y W S :-
+    ( X = whole X1 -> next X1 A, read_x N T X A Y W S
+    ; Y = whole Y1 -> next Y1 A, read_y N T X Y A W S
+    ; output N (upright T) X Y W S1 -> S = S1
+    ; N = 0 -> S = wait (state T X Y W)
+    ; reads_x (upright T) X Y W -> X = rest X1, next X1 A, read_x (N - 1) T X A Y second_next S
+    ; Y = rest Y1, next Y1 A, read_y (N - 1) T X Y A first_next S ).
+
+private type read_x  int -> cube -> input -> step -> input -> turn -> step -> o.
+read_x N T X A Y W S :-
+    ( A = wait X1 -> waited T (again X X1) Y W S
+    ; take A T T1 X2, advance N T1 X2 Y W S ).
+private type read_y  int -> cube -> input -> input -> step -> turn -> step -> o.
+read_y N T X Y A W S :-
+    ( A = wait Y1 -> waited T X (again Y Y1) W S
+    ; take A (turned T) T1 Y2, advance N (turned T1) X Y2 W S ).
+
+-- An input had nothing new: put out what is known without it
+private type waited  cube -> input -> input -> turn -> step -> o.
+waited T X Y W S :-
+    ( not (X = whole _), not (Y = whole _), output 0 (upright T) X Y W S1 -> S = S1
+    ; S = wait (state T X Y W) ).
+private func again  input -> exact -> input.
+again (whole _) X = whole X.
+again (rest _) X = rest X.
+again ended _ = ended.
+
+-- x and y exchanged
+private func turned  cube -> cube.
+turned (cube A B C D) = cube A C B D.
+
+-- The cube after a step of x
+private type take  step -> cube -> cube -> input -> o.
+take (term A X) (cube P Q R S) (cube (plus A P (big 1) R) (plus A Q (big 1) S) P Q) (rest X).
+take (bound A B C D X) (cube P Q R S) T (rest X) :-
+    T = lowest (cube (plus A P C R) (plus A Q C S) (plus B P D R) (plus B Q D S)).
+take last (cube P Q _ _) (cube P Q P Q) ended.
+
+private func plus  bigint -> frac -> bigint -> frac -> frac.   -- A*F + B*G, part by part
+plus A (frac N D) B (frac N1 D1) = frac (A * N + B * N1) (A * D + B * D1).
+
+private func each  (frac -> frac) -> cube -> cube.
+each F (cube A B C D) = cube (F A) (F B) (F C) (F D).
+
+private func lowest  cube -> cube.
+lowest (cube (frac A E) (frac B F) (frac C G) (frac D H)) = T :-
+    K = gcd (gcd (gcd A E) (gcd B F)) (gcd (gcd C G) (gcd D H)),
+    ( K > big 1 -> T = each (divide_by K) (cube (frac A E) (frac B F) (frac C G) (frac D H))
+    ; T = cube (frac A E) (frac B F) (frac C G) (frac D H) ).
+private func divide_by  bigint -> frac -> frac.
+divide_by K (frac N D) = frac (N div K) (D div K).
+
+-- The signs changed if that makes the denominators positive
+private func upright  cube -> cube.
+upright (cube (frac A E) (frac B F) (frac C G) (frac D H)) =
+    (if E + F + G + H < big 0
+     then cube (frac (~ A) (~ E)) (frac (~ B) (~ F)) (frac (~ C) (~ G)) (frac (~ D) (~ H))
+     else cube (frac A E) (frac B F) (frac C G) (frac D H)).
+
+-- The values of the corners lie in [Lo, Hi], where Hi may be infinity (1/0). All values
+-- between are averages of the corners with positive weights, so they lie there too if
+-- no corner is on the other side of infinity. A corner 0/0 has no weight.
+private type range  list frac -> frac -> frac -> o.
+range Fs Lo Hi :- Gs = proper Fs, Gs = [F | L], all_right Gs, extremes L F F Lo Hi.
+private func proper  list frac -> list frac.
+proper [] = [].
+proper (frac N D :: L) = (if (N = big 0, D = big 0) then proper L else [frac N D | proper L]).
+private type all_right  list frac -> o.
+all_right [].
+all_right (frac N D :: L) :- ( D = big 0 -> N > big 0 ; D > big 0 ), all_right L.
+private type extremes  list frac -> frac -> frac -> frac -> frac -> o.
+extremes [] Lo Hi Lo Hi.
+extremes (F :: L) Lo0 Hi0 Lo Hi :-
+    ( below F Lo0 -> extremes L F Hi0 Lo Hi
+    ; below Hi0 F -> extremes L Lo0 F Lo Hi
+    ; extremes L Lo0 Hi0 Lo Hi ).
+private type below  frac -> frac -> o.
+below (frac N D) (frac N1 D1) :- N * D1 < N1 * D.
+
+private func corners  cube -> list frac.
+corners (cube A B C D) = [A, B, C, D].
+
+private type output  int -> cube -> input -> input -> turn -> step -> o.
+output N T X Y W S :-
+    range (corners T) Lo Hi, Lo = frac Ln Ld, Hi = frac Hn Hd,
+    ( Ld = big 0 -> S = last                             -- all of them are infinity
+    ; Hd > big 0, Q = floor_of Ln Ld, Q = floor_of Hn Hd ->
+        S = term Q (state (each (after_term Q) T) X Y W)
+    ; N = 0, not (Ln = big 0, Hd = big 0) ->
+        S = bound Hn Ln Hd Ld (state (lowest (each (after_bound Ln Ld Hn Hd) T)) X Y W) ).
+
+private func floor_of  bigint -> bigint -> bigint.    -- D is positive
+floor_of N D = (N - N mod D) div D.
+private func after_term  bigint -> frac -> frac.      -- 1 / (z - Q)
+after_term Q (frac N D) = frac D (N - Q * D).
+private func after_bound  bigint -> bigint -> bigint -> bigint -> frac -> frac.
+after_bound Ln Ld Hn Hd (frac N D) = frac (Ld * N - Ln * D) (Hn * D - Hd * N).
+
+-- Read the input that the corners differ in most; if one is infinite, take turns
+private type reads_x  cube -> input -> input -> turn -> o.
+reads_x (cube A B C D) X Y W :-
+    ( X = ended -> fail
+    ; Y = ended -> true
+    ; distance A C P, distance B D Q, distance A B R, distance C D S ->
+        ( below P Q -> P1 = Q ; P1 = P ), not (below P1 R), not (below P1 S)
+    ; W = first_next ).
+private type distance  frac -> frac -> frac -> o.      -- not in lowest terms: a gcd costs more
+distance (frac N D) (frac N1 D1) (frac (abs (N * D1 - N1 * D)) (D * D1)) :- D > big 0, D1 > big 0.
+
+-- ---------------------------------------------------------------------------
+-- Requests. Each reads at most Limit steps of the number.
+
+-- enclose X Eps Limit: an interval no wider than Eps; a wider one if the limit is reached
+-- first, or unknown
+func enclose  exact -> rational -> int -> enclosure.
+enclose X Eps Limit = R :- narrow (cube (small 1 0) (small 1 0) (small 0 1) (small 0 1)) (whole X) Eps Limit R.
+
+-- x alone: a cube in which y has ended
+private type narrow  cube -> input -> rational -> int -> enclosure -> o.
+narrow T X Eps N R :-
+    ( not (X = whole _), found T Lo Hi, ( N =< 0 ; X = ended ; close_to Lo Hi Eps ) -> R = between (value Lo) (value Hi)
+    ; ( N =< 0 ; X = ended ) -> R = unknown
+    ; read_one T X T1 X1, narrow T1 X1 Eps (N - 1) R ).
+
+private type read_one  cube -> input -> cube -> input -> o.
+read_one T X T1 X1 :-
+    ( X = whole Y -> true ; X = rest Y ), next Y S,
+    ( S = wait Z -> T1 = T, X1 = again X Z ; take S T T1 X1 ).
+
+private type found  cube -> frac -> frac -> o.
+found T Lo Hi :- range (corners (upright T)) Lo Hi, Lo = frac _ Ld, Hi = frac _ Hd, Ld > big 0, Hd > big 0.
+private type close_to  frac -> frac -> rational -> o.
+close_to (frac Ln Ld) (frac Hn Hd) Eps :-
+    (Hn * Ld - Ln * Hd) * denominator Eps =< numerator Eps * Hd * Ld.
+private func value  frac -> rational.
+value (frac N D) = ratio N D.
+
+-- enclose, but if 100 steps tell nothing at all, more would not either, and each costs
+-- more than the one before: something is divided by what seems to be zero
+private func settle  exact -> rational -> int -> enclosure.
+settle X Eps Limit = R :-
+    ( enclose X Eps 100 = E, ( E = unknown ; E = between Lo Hi, Hi - Lo =< Eps ) -> R = E
+    ; R = enclose X Eps Limit ).
+
+-- exact_to_decimal X N: N decimal places, wrong by less than one unit of the last one
+func exact_to_decimal  exact -> int -> string.
+exact_to_decimal X N = S :-
+    Eps = ratio 1 10 ^ (N + 1),
+    ( settle X Eps (1000 + 100 * N) = between Lo Hi, Hi - Lo =< Eps -> S = rational_to_decimal ((Lo + Hi) / ratio 2 1) N
+    ; error "exact_to_decimal: the number cannot be found; is something divided by zero?" ).
+
+-- compare_within X Y Eps: near means that they differ by no more than Eps, and may be
+-- equal; undecided, that something is divided by what seems to be zero
+func compare_within  exact -> exact -> rational -> comparison.
+compare_within X Y Eps = R :-
+    ( settle (X - Y) Eps 100000 = between Lo Hi ->
+        ( Hi < ratio 0 1 -> R = less
+        ; Lo > ratio 0 1 -> R = greater
+        ; Hi - Lo =< Eps -> R = near
+        ; R = undecided )
+    ; R = undecided ).
+
+-- exact_terms X N Limit: the first N terms of the continued fraction, fewer if they end
+-- or cannot be told
+func exact_terms  exact -> int -> int -> list bigint.
+exact_terms X N Limit = L :- terms_from (cube (small 1 0) (small 1 0) (small 0 1) (small 0 1)) (whole X) N Limit L.
+private type terms_from  cube -> input -> int -> int -> list bigint -> o.
+terms_from T X N Limit L :-
+    ( N =< 0 -> L = []
+    ; not (X = whole _), output 1 (upright T) X ended first_next S ->
+        ( S = term Q _ -> L = [Q | L1], terms_from (each (after_term Q) (upright T)) X (N - 1) Limit L1
+        ; L = [] )
+    ; ( Limit =< 0 ; X = ended ) -> L = []
+    ; read_one T X T1 X1, terms_from T1 X1 N (Limit - 1) L ).

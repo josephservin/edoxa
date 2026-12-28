@@ -358,27 +358,24 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
 
 ### Exact numbers
 
-*Status: `bigint` and `rational` done 2026-12-27; exact reals are an idea of the user's, not decided.*
+*Status: done 2026-12-27*: `bigint`, `rational` and `exact` (reference §14.13 to §14.15).
 
-1. **`rational`**: *done.* Two `bigint` in lowest terms. Equal numbers are equal terms and the order is
-   decidable, so it fits unification. Every `real` is a rational, exactly.
-2. **Exact reals by continued fractions** (Gosper's arithmetic): the terms of the result are computed as
-   they are asked for. To settle first:
-   - with ordinary continued fractions some results never appear: for sqrt 2 * sqrt 2 no finite
-     number of terms tells whether the first term is 1 or 2. Redundant (signed) terms avoid it;
-   - whether two such numbers are equal cannot be decided, so `=` and `<` cannot be those of `real`:
-     compare up to a given error;
-   - Edoxa is strict: the terms need a representation on demand (a function from the position, or a process
-     that sends them on a channel), and one that keeps what was computed.
+**Design of `exact`** (`edoxac/lib/exact_reals.edoxa`, written in Edoxa). A number is a goal that gives its next step
+and the rest. An operation is a cube of eight `bigint`, (axy + bx + cy + d) / (exy + fx + gy + h), as Gosper
+describes it. The decisions:
 
-   So it would be a type of its own beside `real`, not a new meaning of `real`.
+- a step is a term, or *bounds* on the rest: without them nothing could be computed from sqrt 2 * sqrt 2,
+  whose first term can never be told. An operation puts out bounds if four steps of its inputs give no term;
+- an input that ends is set to infinity;
+- the corners are compared as exact fractions; the input that they differ in most is read next;
+- a request gives an interval that is proven, and has a limit;
+- a type of its own beside `real`, without `=` and `<`, which cannot be decided.
 
-   Read as a model: `cont_frac` of Hsin-Hao Yu, in Python (one 2x2x2 tensor for `+ - * /`; a term is put out when
-   the four corner ratios have the same whole part). Its values were right in 12,000 operations on random
-   fractions. Not to copy: numbers of 64 bits (they overflow after about 85 terms), ratios in floating
-   point (it "finds" sqrt 2 * sqrt 2 = 2 by rounding), an input that ends is not set to infinity
-   (sqrt 2 + 1 gives nothing), and some results end in a second form (`[33, 1]` for 34). Proposed: exact
-   ratios, a limit on every request with a proven interval as the answer, and `rational` to test against.
+`cont_frac` of Hsin-Hao Yu (Python) was read as a model, not copied: its 64-bit and floating-point numbers
+go wrong after some 85 terms, and an input that ends stops it.
+
+Checked against Python on 2,000 random expressions, a third of them on fractions. Not yet: roots, logarithms and sines of an
+`exact`; keeping the terms that were computed; rounding a result to the nearest decimal for certain.
 
 ### Private names in modules
 

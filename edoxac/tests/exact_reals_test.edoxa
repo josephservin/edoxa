@@ -1,0 +1,47 @@
+-- Real numbers without rounding (module exact_reals).
+module exact_reals_test.
+accumulate exact_reals, lists, processes.
+
+type try  string -> (string -> o) -> o.
+try Name G :- start (G X, print X) H, await H R, print " ", print Name, print " ", print R, nl.
+
+func root  int -> exact.
+root N = exact_sqrt (ratio N 1).
+
+-- a deep expression: sqrt 1 + sqrt 2 + ...
+func roots  int -> exact.
+roots N = (if N = 0 then exact 0 else root N + roots (N - 1)).
+
+-- on fractions the terms are those that module rationals finds, and the result is exact
+type same  rational -> rational -> o.
+same A B :-
+    X = exact_ratio A, Y = exact_ratio B,
+    agree (X + Y) (A + B), agree (X - Y) (A - B), agree (X * Y) (A * B),
+    ( B = ratio 0 1 -> true ; agree (X / Y) (A / B) ).
+type agree  exact -> rational -> o.
+agree X R :-
+    ( exact_terms X 100 500 = continued_fraction R, enclose X (ratio 0 1) 500 = between R R -> true
+    ; print "wrong: ", print R, nl ).
+
+type main o.
+main :-
+    Tiny = ratio 1 10 ^ 30,
+    print (exact_terms (root 2 + root 6) 12 200), nl,
+    print (exact_terms (root 2 + exact 1) 8 200), nl,          -- one input ends
+    print (exact_terms exact_pi 10 200), print (exact_terms exact_e 10 200), nl,
+    print (exact_terms (exact 2 / (exact 3 - root 2)) 6 200), nl,
+    print (exact_to_decimal exact_pi 100), nl, print (exact_to_decimal exact_e 50), nl,
+    print (exact_to_decimal (exact_pi * exact_pi / exact 6) 40), nl,
+    print (exact_to_decimal (roots 12) 30), nl,
+    print [exact_to_decimal (~ (root 2)) 5, exact_to_decimal (exact_sqrt (ratio 9 4)) 3, exact_to_decimal (exact_sqrt (ratio 1 2)) 10], nl,
+    -- no term of sqrt 2 * sqrt 2 can ever be told, but it lies in an interval
+    print (exact_terms (root 2 * root 2) 5 200), nl,
+    ( enclose (root 2 * root 2) Tiny 1000 = between Lo Hi, Lo < ratio 2 1, ratio 2 1 < Hi, Hi - Lo =< Tiny -> print "around 2" ; print "wrong" ), nl,
+    print (exact_to_decimal (root 2 * root 2 + exact 1) 30), nl,
+    print [compare_within (root 2 * root 2) (exact 2) Tiny, compare_within (root 2 + root 3) exact_pi Tiny,
+           compare_within exact_pi (exact_ratio (ratio 22 7)) Tiny], nl,
+    print [enclose exact_pi (ratio 1 100) 1, enclose (exact 1 / exact 0) Tiny 100, enclose (exact 1 / (root 2 - root 2)) Tiny 100], nl,
+    Fs = [ratio 53 2, ratio 15 2, ratio 4 15, ratio 5 2, ratio (~ 7) 3, ratio 0 1, ratio 1 1, ratio (~ 254) 100],
+    forall (member A Fs, member B Fs) (same A B), print "fractions", nl,
+    try "sqrt" (s\ s = exact_to_decimal (root (~ 2)) 3),
+    try "div" (s\ s = exact_to_decimal (exact 1 / (root 2 - root 2)) 3).
