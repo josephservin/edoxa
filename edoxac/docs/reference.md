@@ -1535,6 +1535,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, and the operators of `int` (§14.13) |
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
+| `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average` (§14.16) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2552,6 +2553,46 @@ main :-
   tangent of 101/100 take more than 15 seconds.
 - A number does not keep its terms: each request computes them again, and so does each place where
   a number is used twice. A thousand decimal places of sqrt 2 + sqrt 6 take about a second.
+
+### 14.16 LRT: programs on real numbers
+
+`accumulate lrt` gives the constructs of LRT, a language for exact real numbers (Marcial-Romero and Escardó, 2007).
+The rest of that language is in Edoxa already. A number of the type `unit` lies in [-1, 1], and a program says
+more and more exactly where.
+
+```
+P ::= ... | cons [a, b] P | tail [a, b] P | rtest l, r P        -- in the papers
+goal ::= ... | cons [A, B] P X | X = tail [A, B] Y | rtest L R X S   -- in Edoxa
+```
+
+```edoxa
+accumulate lrt.
+
+type one  unit -> o.
+one X :- cons [ratio 0 1, ratio 1 1] one X.          -- in the upper half of the upper half of ...
+
+main :-
+    evaluate one (ratio 1 1000) = between Lo Hi, print Hi, nl,                             -- 1
+    evaluate (average (unit_ratio (ratio 1 11)) (unit_ratio (ratio 2 13))) (ratio 1 1000) = R, print R, nl.
+```
+
+| Name | Meaning |
+|---|---|
+| `unit_ratio Q`, `unit_exact X` | a `rational`, an `exact` (§14.15) in [-1, 1]; `unit_exact` only inside of `evaluate` |
+| `cons [A, B] P X` | X is the number that P gives, moved from [-1, 1] to [A, B]: A for -1, B for 1. P is a predicate of one `unit` |
+| `tail [A, B] X` | the inverse; -1 for a number below A, 1 for one above B |
+| `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are solutions |
+| `evaluate P Eps` | `between Lo Hi`: a number that P gives is in this interval, whose width is at most Eps; or `unknown` |
+| `average X Y Z` | Z is (X + Y) / 2, written with the constructs above |
+
+- **A program needs no base case.** `cons` runs P only when more than [A, B] is asked for. `evaluate`
+  allows 16 `cons`, one inside the other, then 32 and so on; after 4,096 it answers `unknown`.
+- **Too little known is not false.** If `rtest` cannot tell, the `cons` around it ends with the interval [A, B], also
+  if the test stands in a `not` or a condition. So `cons` runs P as a process: P cannot bind variables
+  outside, and gives one solution. It may be run several times, and must not print or send.
+- Use the answer of `rtest` as it comes. That it does not give `left` does not prove that X >= R: between the bounds it may
+  find only `right`. So `not (rtest L R X left)` proves nothing.
+- `=` on two of these numbers compares what is known of them, not the numbers.
 
 ## 15. Diagnostics
 

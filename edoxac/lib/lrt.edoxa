@@ -1,0 +1,97 @@
+-- lrt: the constructs of LRT, a language for exact real numbers (J. R. Marcial-Romero and
+-- M. H. Escardó, Semantics of a sequential language for exact real-number computation, 2007).
+-- A number of the type unit lies in [-1, 1]. What is known of it is an interval, and a
+-- program makes the interval smaller with each cons.
+module lrt.
+accumulate exact_reals, processes.
+
+kind unit  type.
+private type in  rational -> rational -> unit.
+-- what rtest answers; between the two bounds both are right
+kind side ::= left | right.
+
+-- How many cons may still be unfolded, one inside the other. evaluate sets it
+private type depth  int -> o.
+private func left_over  int.
+left_over = N :- ( once (depth M) -> N = M ; error "lrt: only inside of evaluate" ).
+-- Too little is known. This must not be a failure: not and else would take it for "false"
+private func too_little  string.
+too_little = "lrt: more cons are needed".
+
+private func one  rational.
+one = ratio 1 1.
+private func cut  rational -> rational.
+cut X = max (~ one) (min one X).
+private func half  rational -> rational.
+half X = X / ratio 2 1.
+
+func unit_ratio  rational -> unit.
+unit_ratio Q = X :- ( abs Q > one -> error "unit_ratio: the number is not in [-1, 1]" ; X = in Q Q ).
+
+-- an exact number, which the caller knows to be in [-1, 1]
+func unit_exact  exact -> unit.
+unit_exact E = X :-
+    N = left_over,
+    ( enclose E (ratio 1 2 ^ (N + 2)) (1000 + 100 * N) = between Lo Hi ->
+        ( ( Lo > one ; Hi < ~ one ) -> error "unit_exact: the number is not in [-1, 1]" ; X = in (cut Lo) (cut Hi) )
+    ; error too_little ).
+
+-- cons [A, B] P X: X is A when P gives -1, B when it gives 1, and in proportion between.
+-- P is run only if more than [A, B] is asked for, so a program may call itself in it for ever
+type cons  list rational -> (unit -> o) -> unit -> o.
+cons Ab P X :-
+    interval Ab A B, N = left_over,
+    ( N =< 0 -> X = in A B
+    ; learn (N - 1) P Y, Y = in Lo Hi, H = half (B - A), M = half (B + A), X = in (H * Lo + M) (H * Hi + M) ).
+
+-- What P gives; all of [-1, 1] if P had to stop because too little is known. So cons [A, B]
+-- of it is still [A, B]: without this, average (average x y) z would never end, for the
+-- inner number is always known to so many bits only. P is a process of its own because an error
+-- ends all of it, also a "not" or a condition around the test that could not be decided
+private type learn  int -> (unit -> o) -> unit -> o.
+learn N P Y :-
+    buffered 1 C, start (depth N => send_first P C) H, await H Z,
+    ( Z = finished -> C ? found Y                -- if P is false, so is this
+    ; Z = failed Why, Why = too_little -> Y = in (~ one) one
+    ; Z = failed Why, error Why ).
+private kind result ::= found unit | none.
+private type send_first  (unit -> o) -> channel result -> o.
+send_first P C :- ( P X -> C ! found X ; C ! none ).
+
+-- tail [A, B] X: the inverse of cons [A, B]; -1 below A and 1 above B
+func tail  list rational -> unit -> unit.
+tail Ab (in Lo Hi) = X :-
+    interval Ab A B,
+    ( A = B -> error "tail: the interval is a point" ; H = half (B - A), M = half (B + A) ),
+    X = in (cut ((Lo - M) / H)) (cut ((Hi - M) / H)).
+
+private type interval  list rational -> rational -> rational -> o.
+interval Ab A B :- ( Ab = [A, B], ~ one =< A, A =< B, B =< one -> true ; error "lrt: an interval is [A, B] with -1 =< A =< B =< 1" ).
+
+-- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L
+type rtest  rational -> rational -> unit -> side -> o.
+rtest L R (in Lo Hi) S :-
+    ( L >= R -> error "rtest: the first bound must be below the second" ; Lo =< L, Hi >= R -> error too_little ; true ),
+    ( Hi < R, S = left ; Lo > L, S = right ).
+
+-- evaluate P Eps: a number that P gives is in this interval, no wider than Eps
+func evaluate  (unit -> o) -> rational -> enclosure.
+evaluate P Eps = evaluate_from P Eps 16.
+
+private func evaluate_from  (unit -> o) -> rational -> int -> enclosure.
+evaluate_from P Eps N = R :-
+    ( N > 4096 -> R = unknown
+    ; learn N P X, X = in Lo Hi, ( Hi - Lo =< Eps -> R = between Lo Hi ; R = evaluate_from P Eps (2 * N) ) ).
+
+-- (X + Y) / 2, the faverage of the papers: whether each of the two is in [-1, 0], [-1/2, 1/2]
+-- or [0, 1] tells an interval of length 1 for the result, so each cons gives one bit
+type average  unit -> unit -> unit -> o.
+average X Y Z :-
+    third_of X I, third_of Y J, S = I + J,
+    cons [ratio (S - 4) 4, ratio S 4] (average (tail (third I) X) (tail (third J) Y)) Z.
+private type third_of  unit -> int -> o.
+third_of X I :-
+    rtest (ratio (~ 1) 2) (ratio 0 1) X S,
+    ( S = left -> I = 0 ; rtest (ratio 0 1) (ratio 1 2) X S1, ( S1 = left -> I = 1 ; I = 2 ) ).
+private func third  int -> list rational.
+third I = [ratio (I - 2) 2, ratio I 2].

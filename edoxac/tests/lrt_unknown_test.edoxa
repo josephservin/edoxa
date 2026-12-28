@@ -1,0 +1,10 @@
+-- A program of LRT that never says anything: evaluate gives up. A test of its own, for it goes
+-- thousands of cons deep, which takes minutes with the collector at every opportunity.
+module lrt_unknown_test.
+accumulate lrt.
+
+type idle  unit -> o.
+idle X :- cons [ratio (~ 1) 1, ratio 1 1] idle X.
+
+type main  o.
+main :- print (evaluate idle (ratio 1 2)), nl.

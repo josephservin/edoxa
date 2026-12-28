@@ -57,6 +57,9 @@ done
 again exact_reals_test --quantum 50
 again exact_reals_test --gc-stress
 again exact_reals_test --workers 8 --quantum 100
+again lrt_test --quantum 50
+again lrt_test --gc-stress
+again lrt_test --workers 8 --quantum 100
 again memory --workers 4 --quantum 1000 --heap-mb 128
 again fair --quantum 1000
 again fair --workers 3

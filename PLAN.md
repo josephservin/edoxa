@@ -389,7 +389,8 @@ rounding a result to the nearest decimal for certain.
 ### Real numbers as a native type: precision by restarting
 
 *Status: design of 2026-12-27. The examples marked "tried" ran in prototypes in Edoxa, without a change to the
-compiler. Two layers: the LRT core, for the theory (first), and `precise`, for speed.*
+compiler. Two layers: the LRT core, for the theory, done 2026-12-27 (module `lrt`, reference §14.16), and `precise`, for
+speed, not begun.*
 
 #### The LRT core
 
@@ -409,10 +410,13 @@ has all the rest of its grammar:
 - **P in `cons` is a goal** (`unit -> o`), run only when it is needed: LRT is call by name, and its programs have no base
   case. `evaluate G Eps` allows so many `cons`, one inside the other, and starts again with twice as many if the interval is
   still too wide. This is the scheme of Marcial-Romero, Hernández et al. (2014), but with the number found by trying.
-- **Too few is not failure:** see decision 1 below; it holds here in the same way.
+- **Too few is not failure:** see decision 1 below. But here the whole run must not stop either: in the average of x and an
+  average, the inner number is known to N bits, the outer `cons` uses up one with each step, and no N is enough. So the
+  nearest `cons` ends there and keeps [A, B], which is what LRT says of `cons` of an undefined program. It runs P as a process,
+  since an error ends all of a process. 4,000 `cons`, one inside the other, take 0.3 s.
 - **The rules.** (1) cons of cons is the composition of the affine maps; (3) to (5), tail of cons, are the
   cut-off inverse; (10) and (11) are the two solutions of `rtest`; the others are those of the language. Rule (6), a tail
-  that needs more of its argument, is the start with more `cons`.
+  that needs more of its argument, is the next run of `evaluate`.
 - Tried: `faverage` of the papers, clause by clause; it gains one bit with each `cons`. For 1/4 and 1/4, `findall`
   goes four ways and finds one interval, which is what the papers prove: many paths, one number.
 - **For a proof:** whether the adequacy theorem of LRT holds for this reading, with `rtest` as a relation.
@@ -482,7 +486,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 
 **Steps**, each with its own tests
 
-0. The LRT core as module `lrt`, with `average` as the example.
+0. *Done:* the LRT core as module `lrt`, with `average`. Next for it: the product and the quotient of the papers, and `limit`.
 1. `bigint`: shifts by k bits, rounded down and up. The prototype divides by 2^k instead.
 2. `precise`, the operators, `approximate`, `below`, `rtest`; the logistic map as an example.
 3. `limit`, `sqrt`, and the functions by series with range reduction; `from_exact`.

@@ -1,0 +1,16 @@
+0.500000000000
+0.122377622378
+-0.333333333333
+1.000000000000
+0.746252472292
+0.421130952381
+0.333333333333
+-1.000000000000
+1.000000000000
+narrow enough
+[[left, right], [left], [right]]
+1.000000000000
+failed "unit_ratio: the number is not in [-1, 1]"
+failed "lrt: an interval is [A, B] with -1 =< A =< B =< 1"
+failed "rtest: the first bound must be below the second"
+false
