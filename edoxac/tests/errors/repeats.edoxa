@@ -1,0 +1,24 @@
+-- approximate runs its goal several times, so the goal must only compute (reference §14.17)
+module repeats.
+accumulate precise_reals, lrt, lists, processes.
+
+type shown  precise -> precise -> o.
+shown X Y :- print "a step", nl, Y = X + X.
+type near  (precise -> o) -> o.
+near G :- approximate G (ratio 1 10) = R, print R, nl.
+type nearer  int -> (precise -> o) -> o.
+nearer N G :- ( N = 0 -> true ; near (x\ G x) ).
+type send  channel int -> precise -> o.
+send C X :- C ! 1, X = precise 1.
+
+type main  o.
+main :-
+    approximate (x\ print "again", x = precise 2) (ratio 1 10) = _,
+    approximate (shown (precise 1)) (ratio 1 10) = _,
+    near (x\ shown (precise 1) x),
+    nearer 1 (x\ sigma l\ (read_line l, x = precise (size l))),
+    G = (x\ shown (precise 1) x), near G,
+    buffered 9 C, approximate (send C) (ratio 1 10) = _,
+    approximate (x\ C ? N, x = precise N) (ratio 1 10) = _,
+    evaluate (x\ print "again", x = unit_ratio (ratio 1 2)) (ratio 1 10) = _,
+    evaluate_line (x\ print "again", x = line_ratio (ratio 3 2)) (ratio 1 10) = _.

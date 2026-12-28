@@ -272,6 +272,9 @@ struct Module {
   // explain p, q.  (in a module of the library) An explanation looks into the
   // clauses of these predicates. With their lines
   std::vector<std::pair<std::string, int>> Explained;
+  // repeats p, q.  (in a module of the library) These run the goals that they are given several
+  // times, so that the goals must only compute (check/repeats.cc)
+  std::vector<std::pair<std::string, int>> Repeats;
   // extern c "sqlite3.h" link "sqlite3" { ... }  (see extern/extern.h)
   struct ExternBlock {
     bool C = true; // extern c; false: extern cpp

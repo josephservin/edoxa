@@ -2683,7 +2683,16 @@ main :-
 - **All numbers are made inside of `approximate`**, also the constants: `approximate (x\ p (precise 2) x) Eps`, not
   `approximate (p (precise 2)) Eps`, which is an error.
 - **Too few bits is not false.** If `below` or `rtest` cannot tell, the run stops as a whole, also in a `not` or a
-  condition, and starts again. So G is run several times: it must not print, send or read, and it cannot bind variables outside.
+  condition, and starts again. So G is run several times, and it cannot bind variables outside.
+- **G must only compute.** The compiler refuses a goal that reaches input or output, the clock or random numbers, or that uses a channel
+  from outside, and names the way there; also if G is passed on by predicates of your own. Processes and channels made inside of G
+  are allowed, and C code in `extern c` is taken at its word. Not seen are goals taken out of a data structure or a channel, and
+  clauses that `=>` adds outside of G. The same holds for `evaluate` and `evaluate_line` (§14.16).
+
+  ```
+  court.edoxa:12: error: approximate runs its goal several times, so the goal must only compute;
+  it reaches step, print, which does more than compute
+  ```
 - **`below` on equal numbers** never ends well, unless both are known exactly, as 1/2 and `precise 3` are: the
   answer is `unknown`. Where it does not matter on which side a number close to a bound is put, use `rtest`: some number of bits
   always suffices for it. `not (rtest L R X left)` proves nothing, as in §14.16.
@@ -2719,6 +2728,7 @@ main :-
 | a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | an incomparable type | `=` between two terms of it (§13.10) |
+| a goal that is run several times | in `approximate` and `evaluate`, it does more than compute (§14.17) |
 | a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |
 | a constraint | `constrain` with something else than comparisons of `int` (§14.12) |
 | blocks | an unknown template; a world not in its state; a nominal not in every state |

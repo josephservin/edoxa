@@ -61,6 +61,7 @@ bool runChecks(const Program &P, const std::string &Edoxac, const std::string &I
                const std::vector<std::string> &Includes, int Seconds, bool WrapInts);
 void checksMain(Program &P);
 bool checksPure(const Program &P);
+bool repeatsProgram(const Program &P); // the goals of repeats p only compute (repeats.cc)
 // table p (table.cc): tabledProgram marks the predicates; tableProgram gives them
 // their new clauses, when nothing needs the old ones any more
 bool tabledProgram(Program &P);

@@ -234,6 +234,7 @@ rtest L R X S :-
 -- approximate G Eps: a number for which G holds is in this interval, no wider than Eps.
 -- G is run several times and must only compute
 func approximate  (precise -> o) -> rational -> enclosure.
+repeats approximate.
 approximate G Eps = R :-
     ( Eps =< ratio 0 1 -> error "approximate: the width must be above 0" ; true ),
     R = approximate_from G Eps (bit_length (numerator Eps) - bit_length (denominator Eps) - 4) 64.

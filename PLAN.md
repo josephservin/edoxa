@@ -477,8 +477,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    `not (rtest L R X 0)` proves nothing: a call with S known is an error. If the interval reaches over all of
    [L, R], neither answer is proven, and the run starts again (the prototype wrongly fails there). For the same
    reason `findall` promises only answers that are right, not all of them.
-4. *G only computes.* It is run several times, so it must not print, send or read. The compiler has this check for
-   tabled predicates (reference §13.9). G cannot bind variables outside: the answer is the interval.
+4. *G only computes.* It is run several times, so it must not print, send or read. The compiler refuses such a goal
+   (reference §14.17). G cannot bind variables outside: the answer is the interval.
 5. *Equal numbers.* `below X X` starts again until the limit of bits, and the answer is `unknown`: equality cannot be decided.
    `=` on two `precise` is refused, by the declaration `incomparable precise.` (reference §13.10).
 6. *The form of an interval:* a middle and a small error with one exponent, (M ± R) 2^E, where M is a `bigint` and R an `int`.
@@ -503,7 +503,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    angle, so that they need no pi. `arctan` as `log`, by one sine and cosine; `precise_pi` by Gauss and Legendre with Salamin's bound for
    the error (Machin's formula took 18 s for 10,000 places, this takes 0.6 s). `from_exact`, by `enclose`.
 4. *Done 2026-12-28:* `=` on `precise`, `exact`, `unit` and `line` is refused, by a declaration for any kind: `incomparable t.`
-   (reference §13.10); when the program is compiled if both sides certainly have a value, else when it runs. To do: refuse goals that do more than compute.
+   (reference §13.10); when the program is compiled if both sides certainly have a value, else when it runs. Goals of `approximate`, `evaluate` and
+   `evaluate_line` that do more than compute are refused (`repeats p.` in the library, `edoxac/src/check/repeats.cc`; reference §14.17).
 5. Only if measuring shows the need: the arithmetic in C++, and the precision in the process instead of in a clause.
 
 **How to check it**

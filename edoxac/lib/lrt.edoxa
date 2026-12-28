@@ -79,6 +79,7 @@ rtest L R (in Lo Hi) S :-
 
 -- evaluate P Eps: a number that P gives is in this interval, no wider than Eps
 func evaluate  (unit -> o) -> rational -> enclosure.
+repeats evaluate, evaluate_line.
 evaluate P Eps = evaluate_from P Eps 16.
 
 private func evaluate_from  (unit -> o) -> rational -> int -> enclosure.

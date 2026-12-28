@@ -1,0 +1,18 @@
+-- What the goal of approximate may do: it may have processes and channels of its own
+module repeats_test.
+accumulate precise_reals, lists, processes.
+
+private type factor  int -> o.
+type near  (precise -> o) -> o.
+near G :- ( approximate G (ratio 1 10 ^ 30) = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) 20) ; print "unknown" ), nl.
+type later  (precise -> o) -> o -> o.                 -- the second goal is not run by approximate
+later G Then :- near G, Then.
+
+type main  o.
+main :-
+    near (x\ sigma c\ sigma h\ (buffered 1 c, start (c ! 20) h, await h _, c ? N, x = sqrt (precise N))),
+    near (x\ nu c\ ((c ! 3) | (c ? N, x = precise 1 / precise N))),
+    near (x\ sigma l\ (findall (y\ member y [1, 2, 3]) l, foldl (n\ s\ t\ t = s + precise n) l (precise 0) x)),
+    near (x\ factor 7 => (factor N, x = precise N)),
+    near (x\ sigma lo\ sigma hi\ (approximate (y\ y = precise 2) (ratio 1 10 ^ 40) = between lo hi, x = precise_ratio lo)),
+    later (x\ x = exp (precise 1)) (print "then", nl).

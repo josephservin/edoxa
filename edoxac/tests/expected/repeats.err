@@ -1,0 +1,9 @@
+repeats.edoxa:16: error: approximate runs its goal several times, so the goal must only compute; it reaches print, which does more than compute
+repeats.edoxa:17: error: approximate runs its goal several times, so the goal must only compute; it reaches shown, print, which does more than compute
+repeats.edoxa:18: error: near runs its goal several times, so the goal must only compute; it reaches shown, print, which does more than compute
+repeats.edoxa:19: error: nearer runs its goal several times, so the goal must only compute; it reaches read_line, which does more than compute
+repeats.edoxa:20: error: near runs its goal several times, so the goal must only compute; it reaches shown, print, which does more than compute
+repeats.edoxa:21: error: approximate runs its goal several times, so the goal must only compute; it uses a channel from outside, C
+repeats.edoxa:22: error: approximate runs its goal several times, so the goal must only compute; it uses a channel from outside, C
+repeats.edoxa:23: error: evaluate runs its goal several times, so the goal must only compute; it reaches print, which does more than compute
+repeats.edoxa:24: error: evaluate_line runs its goal several times, so the goal must only compute; it reaches print, which does more than compute

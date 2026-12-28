@@ -112,6 +112,7 @@ item        ::= 'module' name '.'
             |   'table' name { ',' name } '.'        (* a fact, if the module has a predicate table *)
             |   'incomparable' name { ',' name } '.' (* kinds of this module; a fact, if it has a predicate incomparable *)
             |   'explain' name { ',' name } '.'      (* only in the library: explanations look into them *)
+            |   'repeats' name { ',' name } '.'      (* only in the library: they run their goals several times *)
             |   externblock
             |   agentblock
             |   systemblock

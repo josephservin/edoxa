@@ -2668,6 +2668,15 @@ public:
         end();
         return;
       }
+      // repeats p, q.   (repeats(X) :- ... stays a clause)
+      if (K == "repeats" && M->IsLibrary && R.peek(1).Kind == tok_name) {
+        R.advance();
+        for (auto &N : names()) {
+          M->Repeats.push_back({N, Line});
+        }
+        end();
+        return;
+      }
       if (K == "agent" || K == "template") {
         R.advance();
         agentBlock(K == "template", Line);
