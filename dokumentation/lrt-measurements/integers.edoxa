@@ -1,0 +1,11 @@
+module integers.
+accumulate exact_reals, lists, dates.
+type rep int -> bigint -> bigint -> o.
+rep N A B :- ( N = 0 -> true ; C = A * B, C > big 0, rep (N - 1) A B ).
+type repd int -> bigint -> bigint -> o.
+repd N A B :- ( N = 0 -> true ; C = A div B, C > big 0, repd (N - 1) A B ).
+type go int -> int -> o.
+go D K :- A = big 3 ^ D, B = big 7 ^ (D * 1000 div 1771), stopwatch T, rep K A B, stopwatch U, P = A * B, repd K P B, stopwatch V,
+  printf "%d bits: mul %.3f us, div %.3f us\n" [i (bit_length A), r (int_to_real (U - T) / int_to_real K), r (int_to_real (V - U) / int_to_real K)].
+type main o.
+main :- go 40 20000, go 640 5000, go 2100 1000, go 21000 30, go 84000 3.

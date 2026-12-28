@@ -1,0 +1,404 @@
+---
+title: "LRT in Edoxa: exact real numbers in a logic programming language"
+date: "28 December 2026"
+geometry: margin=2.5cm
+fontsize: 11pt
+colorlinks: true
+numbersections: true
+bibliography: lrt-in-edoxa.bib
+link-citations: true
+abstract: |
+  LRT is a sequential language for exact real numbers: PCF with intervals and a test that may answer either way where both
+  answers are right. Its semantics has been settled since 2007, but its implementations have been slow or hungry for memory. We
+  describe how LRT is used in Edoxa, a compiled, statically typed logic programming language with processes. Its three
+  constructs are a library there, because clauses with several solutions express the test directly. We then
+  describe what was changed on the way to a usable type of real numbers: the depth of the computation is found by restarting,
+  too little information is kept apart from falsehood, the compiler refuses equality on real numbers and refuses side effects in
+  goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
+  Sixty steps of the logistic map take 1.4 ms with `precise`, while ten steps take 50 s in LRT itself. Against
+  iRRAM and Arb, `precise` is still 2 to 725 times slower than iRRAM, depending on the task; most of what we could trace lies in the integers
+  below it. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  the language.
+---
+
+# Introduction
+
+A program that computes with floating-point numbers gives an answer whether or not it has any correct digits. The
+logistic map $x \mapsto 4x(1-x)$, started at $43/64$, is the example used throughout the literature on LRT: after 60 steps the
+true value is $0.315445\ldots$, and double precision gives $0.757153$ [@MarcialRomero2012]. In exact real arithmetic the
+user says how exact the answer has to be, and the system finds out how exactly it has to compute.
+
+LRT, the *language for redundant test*, is a theoretical answer to the question of what such a language
+should look like [@MarcialRomeroEscardo2004; @MarcialRomero2004; @MarcialRomeroEscardo2007]. This paper is about its practical use in Edoxa. It makes three points:
+
+1. **LRT fits a logic programming language.** Its characteristic construct, a test with two right answers, is a relation. In a
+   functional language it has to be encoded or its freedom lost; in Edoxa it is a predicate with two solutions (section 4).
+2. **What an implementation adds is mostly protection.** The constructs take a few lines each. The work lies in finding the
+   precision, in never confusing "not yet known" with "false", and in refusing programs whose answer would mean nothing (section 5).
+3. **The reference and the fast type should be two types with one test.** `lrt` follows the papers and is slow. `precise` is
+   fast enough to be used, and its programs are still written with the test of LRT (section 6).
+
+Section 7 says what we believe can be proved. Section 8 compares with iRRAM and Arb. Section 9 proposes how the real numbers
+can become native to the language.
+
+What is described in sections 4 to 6 is implemented and tested, unless the text says otherwise. Section 7 is a draft with proof
+sketches, and section 9 is a proposal.
+
+# LRT
+
+## The language
+
+Real PCF [@Escardo1996] extends PCF [@Plotkin1977] with a type for real numbers, understood as intervals that become smaller.
+Its conditional is parallel. This is not an accident of the design: in the interval-domain model, addition itself is
+inherently parallel [@EscardoHofmannStreicher2004]. LRT gives up the single-valued model instead. It replaces the parallel
+conditional by a test that may return more than one value, and stays sequential. Its syntax is
+$$\begin{array}{rcl}
+t &::=& \mathtt{nat} \mid \mathtt{bool} \mid \mathtt I \mid t \to t\\
+P &::=& x \mid n \mid \mathtt{true} \mid \mathtt{false} \mid (+1)(P) \mid (-1)(P) \mid (=0)(P) \mid \mathtt{if}\ P\ \mathtt{then}\ P\ \mathtt{else}\ P\\
+  &\mid& \mathrm{cons}_{[a,b]}(P) \mid \mathrm{tail}_{[a,b]}(P) \mid \mathrm{rtest}_{l,r}(P) \mid \lambda x{:}t.P \mid P\,P \mid \mathrm Y P
+\end{array}$$
+We use the version on $[-1,1]$ of the later papers; the article of 2007 has $[0,1]$ in its examples. $\mathtt I$ is the type of the intervals in $[-1,1]$, and
+
+- $\mathrm{cons}_{[a,b]}$ is the increasing affine map of $[-1,1]$ onto $[a,b]$: it says that the number lies in $[a,b]$, and its argument says where;
+- $\mathrm{tail}_{[a,b]}$ is its left inverse, cut off at $-1$ and $1$;
+- $\mathrm{rtest}_{l,r}(x)$, for $l<r$, may be true if $x<r$ and false if $x>l$. Between $l$ and $r$ both are allowed. A sharp test $x<r$ need never
+  end if $x=r$; this one always ends for a number that converges.
+
+An infinite nesting of `cons` is a real number. For the ground types the model uses the Hoare powerdomain. The main theorem is
+computational adequacy: for closed terms of ground type the operational and the denotational meaning agree
+[@MarcialRomeroEscardo2007, theorem 5.10]. Since this model yields partial correctness only, the same paper introduces *strong
+convergence* (definition 6.5) to prove that programs also deliver. A variant, $\mathrm{LRT}_p$, has been related to the recursive
+relations of Brattka [@Brattka1996; @MarcialRomeroMoshier2008].
+
+## Its implementations so far
+
+| Work | Form | What it contributed |
+|-----|---|-----|
+| Marcial-Romero, Hernández-Servín, Montes-Venegas [-@MarcialRomero2009; -@MarcialRomero2012] | Haskell, lazy lists | a calculator on infinite lists of intervals, with an exponent for the whole line |
+| Lucatero, Marcial-Romero, Hernández-Servín [-@Lucatero2012] | FC++ and GMP | faster, with trigonometric functions; more memory |
+| Marcial-Romero et al. [-@MarcialRomero2014] | FC++, tail recursion | the number of `cons` is computed from the precision asked for; memory no longer grows out of bounds |
+| González-Ruiz, Hernández-Servín, Marcial-Romero [-@GonzalezRuiz2015] | an interpreter | its own lazy evaluation and memory management |
+
+The third of these is the starting point for what follows. For 60 steps of the logistic map it reports 15.7 minutes without tail
+recursion, 120 ms with it, and 1.64 ms for iRRAM, on the computer of that time.
+
+# Edoxa in a few words
+
+Edoxa is a compiled, statically typed language in the tradition of λProlog [@MillerNadathur2012], with processes and channels in
+the manner of the π-calculus [@Milner1999]. For this paper the following is enough.
+
+- A *predicate* has clauses and may have several solutions. `( C -> P ; Q )` commits to the first solution of `C`. `not G` holds if `G`
+  has none.
+- A *function*, declared with `func`, is written with equations. `x\ P` is $\lambda x.P$, and goals can be passed as arguments.
+- *Failure* means "false" and leads to backtracking. An *error* ends the whole process in which it happens, and another process
+  can observe that. This difference turns out to be essential.
+- `bigint` and `rational` are exact numbers of any size.
+
+# LRT in Edoxa
+
+## The constructs
+
+Most of the grammar of LRT exists in Edoxa already: numbers and truth values, abstraction, application and recursion. The module `lrt` adds
+one type and three operations:
+
+| LRT | Edoxa | |
+|---|----|------|
+| $\mathtt I$ | `unit` | an interval with rational ends |
+| $\mathrm{cons}_{[a,b]}(P)$ | `cons [A, B] P X` | X is the image of what the goal P gives |
+| $\mathrm{tail}_{[a,b]}(P)$ | `tail [A, B] X` | a function |
+| $\mathrm{rtest}_{l,r}(P)$ | `rtest L R X S` | S is `left` if X < R, `right` if X > L; both may be solutions |
+
+The test is, apart from its checks, a single line. The papers need a powerdomain to model it; here it is an ordinary
+predicate with two overlapping cases:
+
+```edoxa
+rtest L R (in Lo Hi) S :- ..., ( Hi < R, S = left ; Lo > L, S = right ).
+```
+
+The argument of `cons` is a *goal*, not a value. LRT is call by name, and its programs have no base case. The number 1, "in the upper
+half of the upper half of ...", is the term $\mathrm Y\,\mathrm{cons}_{[0,1]}$:
+
+```edoxa
+type one  unit -> o.
+one X :- cons [ratio 0 1, ratio 1 1] one X.
+
+evaluate one (ratio 1 1000)                       -- between (65535/65536) 1
+```
+
+## A program
+
+The average $x \oplus y = (x+y)/2$ is the running example of the papers, where it is written as a nest of eight tests around nine recursive
+calls. In the library, a helper asks in which of $[-1,0]$, $[-\frac12,\frac12]$ and $[0,1]$ a number lies, and the nine cases become one:
+
+```edoxa
+average X Y Z :-
+    third_of X I, third_of Y J, S = I + J,
+    cons [ratio (S - 4) 4, ratio S 4]
+         (average (tail (third I) X) (tail (third J) Y)) Z.
+```
+
+The interval has length 1, so each `cons` gives one more bit. For $x=y=\frac14$ the search for *all* solutions follows the different
+paths of the tests and finds one and the same interval. This is, in an instance, what the papers prove: many paths, one number.
+
+## More operations, and the whole line
+
+Product, quotient and limit follow the algorithms of Plume's calculator [@Plume1998], which work on signed digits, with intervals in their
+place. As in the calculators, a second type covers the whole line: `line` holds $M\cdot2^E$ with $M$ in $[-1,1]$, and has the usual operators. Not implemented on this level are the transcendental
+functions, which the calculators in Haskell and FC++ do have.
+
+# What has been improved
+
+Each of the following was a problem met while making the constructs usable. For each we say what is done now. "Improved" refers to the use of LRT as
+part of a programming language; the theory of LRT is unchanged.
+
+## The depth is found, not calculated
+
+Marcial-Romero et al. [-@MarcialRomero2014] compute from the precision asked for how many `cons` are to be unfolded. For the average this is easy, since each
+`cons` gives one bit. For a longer expression it needs an analysis of each operation, and the authors name the trigonometric functions as open. In Edoxa
+nobody has to know the number: `evaluate` allows 16 nested `cons`, and if the interval is too wide, it starts again with 32, 64, and so on up
+to 4,096. Then it answers `unknown`. If the cost grows at least linearly with the depth, all runs together cost at most about twice the last one.
+
+## Too little information is not falsehood
+
+In a logic programming language it is tempting to let `rtest` *fail* when the interval is still too wide, and to let backtracking try a greater
+depth. This is wrong. `not` and the else-branch of a condition take a failure for "false", so a program could conclude $x \ge r$ from the mere fact that little is known
+about $x$. In Edoxa, a test that cannot decide raises an *error*, which no `not` and no condition can catch.
+
+The error must also not end everything. In $(x \oplus y) \oplus z$ the inner number is known to $N$ bits, the outer average uses one with each
+step, and no $N$ is enough. LRT says that $\mathrm{cons}_a$ of an undefined term is still in $a$. So `cons` runs its goal as a process of its
+own; if that process stops for lack of information, `cons` answers with the interval $a$.
+
+## Equality is refused by the compiler
+
+Equality of real numbers cannot be decided. In a language with unification this is a real danger, since `=` is everywhere and would compare the
+representations: two intervals for the same number would count as different. Edoxa now has a declaration for this, usable for any type:
+
+```edoxa
+kind precise  type.
+incomparable precise.
+```
+
+If both sides of an equation certainly have values, the program is refused:
+
+```
+p.edoxa:4: error: = cannot tell whether two terms of type precise are equal:
+the type is incomparable, and both sides have a value here
+```
+
+Where the compiler cannot see it, as in a list membership test, the comparison is an error at run time, and again not a failure. Sorting such numbers
+and using them as keys of a map is refused in the same way. The declaration is not tied to real numbers: it also suits fractions that are not reduced, for example.
+
+## Goals that are run again must only compute
+
+A goal that is restarted with more precision runs several times. If it printed, sent a message or read input, it would do so several times. The library
+marks such predicates (`repeats approximate.`), and the compiler follows the calls of the goal and refuses it if it can reach an effect:
+
+```
+p.edoxa:4: error: approximate runs its goal several times,
+so the goal must only compute; it reaches print, which does more than compute
+```
+
+Goals that are taken out of data structures or channels, and foreign C code, are not seen by this check.
+
+## Errors in the input of a limit
+
+`limit` takes a sequence of intervals, each of which must lie in the one before. An interval that certainly does not is reported. That the
+intervals do not become small cannot be seen; the answer is then `unknown`.
+
+# `precise`: the same test, a faster number
+
+All this makes LRT usable, but not fast. Its numbers grow by about one bit per `cons`, and each `cons` starts a process. Three facts led to a second type:
+the information in a number is an interval; a whole computation can be repeated; and the test of LRT does not care how the interval was made.
+
+A `precise` is a *ball*, $(M \pm R)\cdot 2^E$, with an integer $M$ of a bounded number of bits and a small error $R$. Every operation computes at once and
+rounds outwards. `approximate G Eps` runs the goal `G` with 64 bits. If they do not suffice, it stops the run and repeats it with twice as many, up to $2^{20}$. This is the method of
+iRRAM [@Mueller2001], and balls are the representation of Arb [@Johansson2017]. We claim neither as new.
+
+```edoxa
+type orbit  int -> precise -> precise -> o.
+orbit N X R :-
+    ( N = 0 -> R = X
+    ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+
+approximate (x\ orbit 60 (precise_ratio (ratio 43 64)) x) (ratio 1 1000000)
+-- 0.315445...
+```
+
+From LRT it takes `rtest`, with the same meaning and the same two solutions, and the rule that lack of information is not falsehood. A
+sharp comparison, `below`, exists as well; on equal numbers it ends with `unknown`. Around this there are
+
+- `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$. `exp` and `sin` sum a series after halving the argument; `log` and `arctan` correct an unproven first value by one
+  proven step; $\pi$ uses the arithmetic-geometric mean [@Salamin1976; @Brent1976] with Salamin's bound for the error;
+- `limit F`, for a function with $|F(n)-x| \le 2^{-n}$. The programmer answers for this bound;
+- `from_exact`, a bridge from the third type of the library, `exact`. Its numbers are continued fractions, computed on demand by Gosper's arithmetic
+  [@Gosper1972; see also @Vuillemin1990], for which a program of Hsin-Hao Yu [@Yu] was the model, with the outward rounding of bounds taken from Edalat and Potts [-@EdalatPotts1997] and the
+  expansions of the functions from Jones and Thron [-@JonesThron1980]. That addition is hard in this representation is known since Ko [-@Ko1986].
+
+The three types compare as follows on the same map, to 7 decimal places (a single run each for `lrt` and `exact`):
+
+| Steps | `lrt` | `exact` | `precise` |
+|---:|---:|---:|---:|
+| 4 | 6.6 s | – | – |
+| 8 | 48 s | 0.08 s | – |
+| 10 | 50 s | – | – |
+| 13 | – | 3.1 s | – |
+| 15 | – | 13 s | – |
+| 60 | – | – | 0.0014 s |
+| 1,000 | – | – | 0.032 s |
+| 10,000 | – | – | 5.6 s |
+
+A dash means "not measured here". In `exact` a number that is used twice is computed twice, so its time doubles with each step. The time of `lrt` rises in jumps, as the depth does.
+
+# What remains of the adequacy theorem
+
+The library does not perform the reductions of the LRT paper; it runs a program with a budget and starts again. What can be said about its answers? We have a draft
+of the statement, for programs in which numbers are passed as goals, that is, by name. Write $M \Downarrow_N v$ if the evaluation of $M$ with $N$ nested `cons` can give $v$. Call $M$
+*budgeted* if for each $N$ all evaluations with budget $N$ end.
+
+- **Soundness.** If $M \Downarrow_N v$, then $v \in \lBrack M \rBrack$. No condition is needed. So an answer `between Lo Hi` is always one that LRT allows.
+- **Completeness.** If $M$ is budgeted, every approximation of a value of $M$ is reached with some $N$. The proof should go through theorem 5.10 of Marcial-Romero and Escardó [-@MarcialRomeroEscardo2007].
+- **`evaluate`** follows one path only. For it to succeed at every precision, $M$ must also be strongly convergent, and there must be no largest budget.
+
+**These are proof sketches, not proofs, and none of it is checked by machine.** The weakest is the third.
+
+The condition in the second is not an artefact. Let $\Omega$ be a term that never ends and
+$$M = \mathtt{if}\ \mathrm{rtest}_{0,1/2}(\mathrm{cons}_{[-1,-1/2]}\,\Omega)\ \mathtt{then}\ \mathsf{one}\ \mathtt{else}\ \mathsf{one}.$$
+In LRT the test is true at once, since $-\frac12<\frac12$, and $M$ converges to 1. Edoxa runs $\Omega$ inside of the `cons` first, and gave no answer within 25 s.
+
+The programs of the library pass numbers *by value*, which is faster. Soundness should still hold. For completeness we only have a conjecture. The
+LRT paper itself leaves call by value open, since there are no canonical forms for partial real numbers; a budget may offer a partial
+answer, because with a fixed budget every evaluation that ends gives either an interval or "too little is known".
+
+For `precise` no such statement has been worked out. Its intervals are tested against independent computations with more digits, which is evidence and not a proof.
+
+# Measurements
+
+**Set-up.** Apple M3 Max, macOS 27.4. iRRAM from the branch `iRRAM-2014_01-maintenance` (commit b87335b), built with GMP 6.3.0 [@GMP] and MPFR 4.2.2 [@Fousse2007]; its
+own seven tests pass. Arb as part of FLINT 3.6.0, in a loop that doubles the precision from 64 bits, as `precise` does. iRRAM
+uses its default settings, with a precision that grows by a factor of 1.25. Each number is the median of five fresh processes; the time is taken inside of the program, without its start. The logistic map is computed to an error of $10^{-6}$ and the
+constants to the given number of decimal places. The leading digits agree in all programs, 7 for the map and 21 or more for the constants; the later digits were not compared.
+
+| Task | Size | `precise` | iRRAM | Arb | `precise` / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| Logistic map, steps | 60 | 1.41 | 0.072 | 0.034 | 20 |
+| | 1,000 | 32.2 | 1.25 | 1.62 | 26 |
+| | 3,000 | 341 | 10.3 | 16.9 | 33 |
+| | 10,000 | 5,596 | 149 | 374 | 38 |
+| $\sqrt2$, places | 50 | 0.20 | 0.064 | 0.027 | 3 |
+| | 1,000 | 2.20 | 0.115 | 0.032 | 19 |
+| | 10,000 | 159 | 0.219 | 0.161 | 725 |
+| $e$ | 50 | 0.76 | 0.366 | 0.027 | 2 |
+| | 1,000 | 10.8 | 1.28 | 0.095 | 8 |
+| | 10,000 | 773 | 39.2 | 2.15 | 20 |
+| $\log 2$ | 50 | 2.33 | 0.341 | 0.019 | 7 |
+| | 1,000 | 20.6 | 1.20 | 0.022 | 17 |
+| | 10,000 | 1,207 | 29.0 | 3.57 | 42 |
+| $\sin 1$ | 50 | 1.06 | 0.113 | 0.027 | 9 |
+| | 1,000 | 17.4 | 0.473 | 0.180 | 37 |
+| | 10,000 | 1,425 | 15.3 | 15.3 | 93 |
+| $\arctan\frac13$ | 50 | 2.42 | 0.084 | 0.033 | 29 |
+| | 1,000 | 27.8 | 0.404 | 0.208 | 69 |
+| | 10,000 | 1,865 | 20.6 | 14.2 | 90 |
+| $\pi$ | 50 | 1.08 | 0.102 | 0.015 | 11 |
+| | 1,000 | 9.54 | 0.270 | 0.015 | 35 |
+| | 10,000 | 543 | 4.17 | 1.93 | 130 |
+
+: Times in milliseconds.
+
+**Reading.** `precise` is slower than iRRAM everywhere. On the logistic map the factor is moderate and grows slowly, from 20 to 38. On
+$\sqrt2$ it grows from 3 to 725 with the number of digits, which points to a slower algorithm and not to overhead. The short times, below about a tenth of a millisecond, say little.
+
+**Where the time goes.** We measured the integers alone:
+
+| Bits | product, Edoxa | product, GMP | factor | quotient, Edoxa | quotient, GMP | factor |
+|---:|---:|---:|---:|---:|---:|---:|
+| 64 | 0.188 | 0.0059 | 32 | 0.259 | 0.0088 | 29 |
+| 1,015 | 1.95 | 0.088 | 22 | 2.43 | 0.227 | 11 |
+| 3,329 | 9.84 | 0.676 | 15 | 15.9 | 1.50 | 11 |
+| 33,285 | 377 | 22.3 | 17 | 1,228 | 67.1 | 18 |
+| 133,137 | 3,304 | 171 | 19 | 20,184 | 501 | 40 |
+
+: Times in microseconds. The quotient divides a number of twice the length.
+
+Edoxa multiplies by Karatsuba's method and divides by the schoolbook method: from 33,000 to 133,000 bits the time of a quotient grows sixteenfold. This explains why the operations built on division, the square root above all, fall
+behind. It also explains most of the logistic map. Arb needs 32,768 bits for 10,000 steps, and the balls and the doubling are the same in `precise`; 10,000 products of that size take 3.8 s of the 5.6 s now, and would take 0.2 s with GMP.
+
+**An experiment.** A `bigint` is stored as a string of bytes and unpacked byte by byte for each operation. In a copy of the runtime we unpacked four bytes at a time, a change of some 15 lines:
+
+| Task | now | experiment |
+|:---|---:|---:|
+| Logistic map, 1,000 steps | 32.2 | 18.3 |
+| 3,000 steps | 341 | 134 |
+| 10,000 steps | 5,596 | 2,657 |
+| $e$, 10,000 places | 773 | 467 |
+| $\sin 1$, 10,000 places | 1,425 | 901 |
+| $\sqrt2$, 10,000 places | 159 | 156 |
+
+: Times in milliseconds. The change is not part of Edoxa.
+
+So a small change halves the time where many operations are done, and does nothing for the square root.
+
+**Against earlier LRT.** On 60 steps, `precise` takes 1.4 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
+iRRAM on the same computer is more telling: 73 there and 20 here.
+
+# Towards a native part of the language
+
+Today the real numbers are three library modules, and two declarations of the compiler that were made for them. What should "native" mean?
+
+**What is native already.** `incomparable` is part of the language and `repeats` part of the compiler. They could not have been written as a library, and they are what makes a real number behave like one: it
+cannot be compared by accident, and cannot be computed with effects.
+
+**What need not become native.** The grammar of LRT. `cons`, `tail` and `rtest` are ordinary names with ordinary types, and the grammar of the papers [@Lucatero2012] is available through the module without a change to that of Edoxa. New keywords would break
+existing programs and add no expressive power.
+
+**What should become native**, in this order:
+
+1. *The integers.* Section 8 shows that this matters most, and it helps every program that uses `bigint`. Either the present code gets a better storage format and a faster division, or the runtime uses GMP. GMP gives factors of 11 to 40 on the sizes measured. It
+   brings a dependency under the LGPL, which has to be weighed against a runtime that now builds without it.
+2. *The operations of a ball in the runtime.* Now each is an Edoxa function with several `bigint` intermediate results. As one runtime function, it would unpack its arguments once and round in place. The precision, now a clause that is looked up in each operation, would be
+   a field of the process. This matters for short numbers, where the overhead dominates. By how much has not been measured.
+3. *Literals.* `precise 4 * X * (precise 1 - X)` should be written `4 * X * (1 - X)`. Where the type `precise` is expected, the compiler would read `4` as an exact integer, and `0.1` as $1/10$ and not as the nearest floating-point number. This needs a rule for overloaded literals that keeps type inference predictable.
+4. *Printing and output.* A number should be shown with as many digits as are certain, and with a sign that it is an interval.
+
+**What LRT is for, then.** It keeps two tasks. It is the *specification*: a native `precise` has to give, for each program written with `rtest`, only answers that the relational reading of the program allows. And it is the *reference implementation*: slow, close to the papers, and usable to
+test the fast one. The adequacy theorem would then be proved for `lrt`, and `precise` related to it by an argument about intervals, instead of being proved from nothing.
+
+**An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
+
+**When to stop.** After steps 1 and 2 the comparison should be repeated. We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof.
+
+# Related work
+
+Exact real arithmetic has been programmed in several styles. Numbers as functions from a precision to an approximation go back to Boehm, Cartwright, Riggle and O'Donnell [-@Boehm1986]; Lester's
+program is a short descendant whose algorithms were validated in PVS [@Lester2012], and Boehm's later interface adds a partial decision of equality for the numbers of a calculator [@Boehm2020]. Di Gianantonio treats the reals as an abstract data type in an extension of
+PCF [@DiGianantonio1999]. Bauer and Kavkler derive an implementation from a specification with RZ [@BauerKavkler2008]. iRRAM made the restarting of a whole computation practical in C++ [@Mueller2001], and has multi-valued tests as well. Arb shows how fast balls can be, but leaves the choice of precision to
+its caller [@Johansson2017]. What we have not found elsewhere, without having searched systematically, is the combination of the redundant test as a relation in a logic programming language with a compiler that refuses equality and effects.
+
+# Conclusion
+
+LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is 20 to 38 times slower than iRRAM on the standard example and up to 725 times on others.
+
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And the integers of the runtime are slow. The last is the easiest to repair.
+
+# Appendix: how to repeat the measurements {-}
+
+iRRAM: `./configure --prefix=$HOME/.local/irram`, `make`, `make check`, `make install`, with GMP and MPFR in the path of the compiler. The measured kernels are, for the logistic map:
+
+```cpp
+REAL x = REAL(43)/64;                                  // iRRAM
+for (long i = 0; i < N; i++) x = 4*x*(1-x);
+approx(x, -20);
+```
+
+```edoxa
+orbit N X R :-
+    ( N = 0 -> R = X
+    ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
+-- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
+```
+
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. Edoxa is at commit 741904f. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+
+# References {-}

@@ -1,0 +1,16 @@
+module layers.
+accumulate lrt, lists, dates.
+func fl  line -> line.
+fl X = line_ratio (ratio 4 1) * X * (line_ratio (ratio 1 1) - X).
+func il  int -> line -> line.
+il N X = (if N = 0 then X else il (N - 1) (fl X)).
+func fe  exact -> exact.
+fe X = exact 4 * X * (exact 1 - X).
+func ie  int -> exact -> exact.
+ie N X = (if N = 0 then X else ie (N - 1) (fe X)).
+type run  int -> int -> enclosure -> o.
+run 0 N R :- evaluate_line (y\ y = il N (line_ratio (ratio 43 64))) (ratio 1 10000000) = R.
+run 1 N R :- enclose (ie N (exact_ratio (ratio 43 64))) (ratio 1 10000000) 1000000 = R.
+type main o.
+main :- program_args [A, B], string_to_int A Op, string_to_int B N,
+  stopwatch T, run Op N R, stopwatch U, printf "%d %d %.3f ms " [i Op, i N, r (int_to_real (U - T) / 1000.0)], print R, nl.
