@@ -267,8 +267,7 @@ Open: a limit for `choose_or_break`; a way to stop in the middle of one long ste
 
 Smaller gaps:
 
-- **Numbers:** `int` wraps around in silence when it overflows; there are no big
-  integers and no exact decimals, which money needs.
+- **Numbers:** no big integers and no exact decimals, which money needs.
 - **Editor:** no "rename" and no "find all references".
 - **REPL:** `edoxa repl` compiles again for every query (see "From the LLVM toolkit").
 - **Platforms:** neither Windows nor the browser (WebAssembly).
@@ -322,7 +321,7 @@ resources by way of `cumulative`; memory of old domains in a loop that never bac
 
 ### Classic programs as tests
 
-*Status: done 2026-12-27, except the decision on overflow.* Eight small programs that every language
+*Status: done 2026-12-27.* Eight small programs that every language
 is tried with, each a file of its own in `edoxac/examples/`, written as the reference suggests. `edoxac/tests/run.sh` runs each
 in a small size, and several in a larger one. An argument gives another size.
 
@@ -343,8 +342,8 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
 
 **What was awkward or missing**, in the order in which it seems worth mending:
 
-1. **Overflow.** 21! is wrong, without an error (`-4249290049419214848`). *To decide:* an error at run time
-   (proposed; measure its cost first), then big integers as a type of their own.
+1. **Overflow:** *done 2026-12-27.* 21! was wrong, without an error (`-4249290049419214848`). It is now an error
+   at run time (`--wrap-ints` and `wrap_add` ... wrap around). Next: big integers as a type of their own.
 2. **Memory of `map`.** A list of numbers takes about 100 bytes for an element; `map` over it adds about
    390 more, a loop of one's own about 170. The closure in `map` is called through a variable, so `map` is
    nondet, and probably keeps what it needs to come back. It is most of the memory of `word_count`.

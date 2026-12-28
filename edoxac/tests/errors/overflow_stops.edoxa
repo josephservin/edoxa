@@ -1,0 +1,6 @@
+-- overflow in the main process ends the program
+module overflow_stops.
+func fact  int -> int.
+fact N = (if N = 0 then 1 else N * fact (N - 1)).
+type main o.
+main :- print (fact 20), nl, print (fact 21), nl.

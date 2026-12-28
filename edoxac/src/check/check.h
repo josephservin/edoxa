@@ -58,7 +58,7 @@ bool explainProgram(Program &P, int OfMain = 0);
 // checksMain makes them its main and checksPure refuses what reaches outside
 bool hasChecks(const Program &P);
 bool runChecks(const Program &P, const std::string &Edoxac, const std::string &Input,
-               const std::vector<std::string> &Includes, int Seconds);
+               const std::vector<std::string> &Includes, int Seconds, bool WrapInts);
 void checksMain(Program &P);
 bool checksPure(const Program &P);
 // table p (table.cc): tabledProgram marks the predicates; tableProgram gives them

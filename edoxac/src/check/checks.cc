@@ -264,7 +264,7 @@ bool checksPure(const Program &P) {
 }
 
 bool runChecks(const Program &P, const std::string &Edoxac, const std::string &Input,
-               const std::vector<std::string> &Includes, int Seconds) {
+               const std::vector<std::string> &Includes, int Seconds, bool WrapInts) {
   using namespace llvm;
   SmallString<128> Dir;
   if (sys::fs::createUniqueDirectory("edoxa-checks", Dir)) {
@@ -278,6 +278,9 @@ bool runChecks(const Program &P, const std::string &Edoxac, const std::string &I
   } Clean{D};
 
   std::vector<std::string> Args{Edoxac, Input, "--compile-checks", "-O0", "-o", Exe};
+  if (WrapInts) {
+    Args.push_back("--wrap-ints");
+  }
   for (auto &I : Includes) {
     Args.push_back("-I");
     Args.push_back(I);

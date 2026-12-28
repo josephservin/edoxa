@@ -75,6 +75,7 @@ edoxac [options] main.edoxa [-- program arguments]
   --no-checks    do not run the checks of the program (check, never: §14.9)
   --check-seconds <n>  stop the checks after <n> seconds (default: 10)
   --warn-cases   warn of constructors that no clause of a predicate has (§13.2)
+  --wrap-ints    let int wrap around when it overflows, instead of an error (§13.2)
   --dump         print the inferred procedures (modes and determinism)
   --emit-llvm    write LLVM IR to <out>.ll and stop
   -c             write an object file <out>.o and stop
@@ -484,7 +485,7 @@ and the default is `det`. It still works, with a warning, and will be removed.
 | Type | Values |
 |---|---|
 | `o` | propositions: goals and processes |
-| `int` | 64-bit integers |
+| `int` | 64-bit integers; a result that does not fit is an error (§13.2) |
 | `real` | IEEE-754 doubles |
 | `string` | UTF-8 strings |
 | `char` | code points |
@@ -1190,9 +1191,12 @@ makes a cyclic term, and printing or comparing that does not end.
 
 **Numbers.** Values of type `int` and `real` are kept as machine numbers where
 the compiler knows that they are bound, which makes arithmetic and counting
-loops many times faster. This changes no result: integers have 64 bits and wrap
-around when they overflow, and an unbound variable in an expression is an
-instantiation error. A predicate gains most when:
+loops many times faster. This changes no result: an unbound variable in an
+expression is an instantiation error, and a result of `int` that does not fit 64 bits
+is the error "integer overflow". Where wrapping around is meant, as for a hash, use
+`wrap_add`, `wrap_sub` and `wrap_mul`; `edoxac --wrap-ints` lets all arithmetic of a
+program wrap around. A literal that does not fit is an error of the compiler, and
+`string_to_int` fails for such a text. A predicate gains most when:
 
 - its numbers are arguments of their own, not inside a list or another term;
 - it has at most one solution (see above);
@@ -1516,7 +1520,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `term_to_text` (the same on several indented lines, if one of 80 characters is too short), `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, `wrap_add`, `wrap_sub`, `wrap_mul`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `term_to_text` (the same on several indented lines, if one of 80 characters is too short), `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |

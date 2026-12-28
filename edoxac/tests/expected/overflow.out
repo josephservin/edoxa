@@ -1,0 +1,29 @@
+ add failed "integer overflow"
+9223372036854775807 add fits finished
+ sub failed "integer overflow"
+-9223372036854775807 sub fits finished
+ mul failed "integer overflow"
+ mul least failed "integer overflow"
+ neg failed "integer overflow"
+ abs failed "integer overflow"
+9223372036854775807 abs fits finished
+ div failed "integer overflow"
+0 mod finished
+ pow failed "integer overflow"
+4611686018427387904 pow fits finished
+-9223372036854775808 pow least finished
+4052555153018976267 pow of 3 finished
+ pow of 3 over failed "integer overflow"
+9223372036854775806 loop finished
+ loop over failed "integer overflow"
+2432902008176640000 20! finished
+ 21! failed "integer overflow"
+ closure failed "integer overflow"
+ closure mul failed "integer overflow"
+-9223372036854775808 wrap_add finished
+9223372036854775807 wrap_sub finished
+9223372036854775805 wrap_mul finished
+9223372036854775805 wrap closure finished
+9000000000000000000 truncate finished
+9223372036854775807
+none

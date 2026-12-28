@@ -1,0 +1,4 @@
+-- a number that does not fit an int
+module int_literal.
+type main o.
+main :- X = 9223372036854775807, print X, Y = 9223372036854775808, print Y.

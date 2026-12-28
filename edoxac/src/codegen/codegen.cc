@@ -47,6 +47,7 @@
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DIBuilder.h"
+#include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Verifier.h"
 
 #include <algorithm>
@@ -84,6 +85,8 @@ int ctorNum(const std::string &Name, int Index) {
   return N;
 }
 
+bool WrapInts = false; // --wrap-ints
+
 // Runtime functions: 'p' ptr, 'l' i64, 'i' i32, 'd' double, 'v' void
 FunctionCallee rt(const std::string &Name) {
   static const std::map<std::string, std::string> Sigs = {
@@ -102,6 +105,7 @@ FunctionCallee rt(const std::string &Name) {
       {"edoxa_run_pending", "i"},  {"edoxa_int_value", "lp"},     {"edoxa_float_value", "dp"},
       {"edoxa_deref", "pp"},       {"edoxa_idiv", "lll"},         {"edoxa_imod", "lll"},
       {"edoxa_fdiv", "ddd"},       {"edoxa_poll", "v"},
+      {"edoxa_int_overflow", "v"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -1339,6 +1343,35 @@ public:
     match(makeNum(X, K), T, Fail, true);
   }
 
+  // Go on if Ok; else the program stops with "integer overflow"
+  void noOverflow(Value *Ok) {
+    BasicBlock *Cont = newBlock("fits"), *Over = newBlock("overflow");
+    Builder.CreateCondBr(Ok, Cont, Over, MDBuilder(TheContext).createLikelyBranchWeights());
+    Builder.SetInsertPoint(Over);
+    FunctionCallee F = rt("edoxa_int_overflow");
+    if (auto *Fn = dyn_cast<Function>(F.getCallee())) {
+      Fn->setDoesNotReturn();
+      Fn->addFnAttr(Attribute::Cold);
+    }
+    Builder.CreateCall(F);
+    Builder.CreateUnreachable();
+    Builder.SetInsertPoint(Cont);
+  }
+
+  // X + Y, X - Y or X * Y of ints
+  Value *intOp(char Op, Value *X, Value *Y) {
+    auto &B = Builder;
+    if (WrapInts) {
+      return Op == '+' ? B.CreateAdd(X, Y) : Op == '-' ? B.CreateSub(X, Y) : B.CreateMul(X, Y);
+    }
+    Intrinsic::ID Id = Op == '+'   ? Intrinsic::sadd_with_overflow
+                       : Op == '-' ? Intrinsic::ssub_with_overflow
+                                   : Intrinsic::smul_with_overflow;
+    Value *P = B.CreateBinaryIntrinsic(Id, X, Y);
+    noOverflow(B.CreateNot(B.CreateExtractValue(P, 1)));
+    return B.CreateExtractValue(P, 0);
+  }
+
   // An operation of runtime/builtins.cc on numbers; false if it is another goal
   bool arithmetic(const GoalP &G, BasicBlock *Fail) {
     static const std::map<std::string, std::pair<char, const char *>> Ops = {
@@ -1350,6 +1383,7 @@ public:
         {"edoxa_float_mul", {'F', "*"}},  {"edoxa_float_div", {'F', "/"}},  {"edoxa_float_neg", {'F', "~"}},
         {"edoxa_float_abs", {'F', "a"}},  {"edoxa_float_min", {'F', "m"}},  {"edoxa_float_max", {'F', "M"}},
         {"edoxa_float_sqrt", {'F', "s"}}, {"edoxa_float_lt", {'F', "<"}},   {"edoxa_float_gt", {'F', ">"}},
+        {"edoxa_int_wrap_add", {'I', "A"}}, {"edoxa_int_wrap_sub", {'I', "S"}}, {"edoxa_int_wrap_mul", {'I', "T"}},
         {"edoxa_float_le", {'F', "l"}},   {"edoxa_float_ge", {'F', "g"}},   {"edoxa_int_to_float", {'I', "r"}},
     };
     auto It = Dbg ? Ops.end() : Ops.find(G->Pred->Foreign);
@@ -1366,8 +1400,11 @@ public:
     Value *X = num(G->Args[0], K), *R = nullptr;
     if (Op == '~' || Op == 'a' || Op == 's' || Op == 'r') {
       switch (Op) {
-      case '~': R = Int ? B.CreateNeg(X) : B.CreateFNeg(X); break;
+      case '~': R = Int ? intOp('-', i64c(0), X) : B.CreateFNeg(X); break;
       case 'a':
+        if (Int && !WrapInts) { // the least int has no absolute value
+          noOverflow(B.CreateICmpNE(X, i64c(INT64_MIN)));
+        }
         R = Int ? B.CreateSelect(B.CreateICmpSLT(X, i64c(0)), B.CreateNeg(X), X)
                 : (Value *)B.CreateUnaryIntrinsic(Intrinsic::fabs, X);
         break;
@@ -1385,9 +1422,12 @@ public:
     case '>': branchIf(Less(Y, X), Fail); return true;
     case 'l': branchIf(LessEq(X, Y), Fail); return true;
     case 'g': branchIf(LessEq(Y, X), Fail); return true;
-    case '+': R = Int ? B.CreateAdd(X, Y) : B.CreateFAdd(X, Y); break;
-    case '-': R = Int ? B.CreateSub(X, Y) : B.CreateFSub(X, Y); break;
-    case '*': R = Int ? B.CreateMul(X, Y) : B.CreateFMul(X, Y); break;
+    case '+': R = Int ? intOp('+', X, Y) : B.CreateFAdd(X, Y); break;
+    case '-': R = Int ? intOp('-', X, Y) : B.CreateFSub(X, Y); break;
+    case '*': R = Int ? intOp('*', X, Y) : B.CreateFMul(X, Y); break;
+    case 'A': R = B.CreateAdd(X, Y); break;
+    case 'S': R = B.CreateSub(X, Y); break;
+    case 'T': R = B.CreateMul(X, Y); break;
     case 'm': R = B.CreateSelect(Less(Y, X), Y, X); break;
     case 'M': R = B.CreateSelect(Less(X, Y), Y, X); break;
     case '/':
@@ -3359,6 +3399,9 @@ public:
                                      "trace.all");
       Builder.CreateCall(rt("edoxa_traceable"), {All, i32c((int)Traced.size())});
     }
+    if (WrapInts) { // for the operations that the runtime does
+      Builder.CreateStore(i32c(1), TheModule->getOrInsertGlobal("edoxa_wrap_ints", i32Ty()));
+    }
     Builder.CreateRet(Builder.CreateCall(rt("edoxa_main"), {CMain->getArg(0), CMain->getArg(1), MainOnce}));
     return ErrorCount == 0;
   }
@@ -3366,7 +3409,8 @@ public:
 
 } // namespace
 
-bool generateProgram(Program &P, bool Debug) {
+bool generateProgram(Program &P, bool Debug, bool Wrap) {
+  WrapInts = Wrap;
   if (Debug) {
     Dbg = std::make_unique<DebugInfo>(*TheModule, P.Main->File);
   }

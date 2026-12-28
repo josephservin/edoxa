@@ -105,20 +105,57 @@ extern "C" void edoxa_extern_error(const char *msg) { edoxa_fatal(msg); }
 // ---------------------------------------------------------------------------
 // int
 
-EDOXA_FN edoxa_int_add(edoxaTerm **a) { return retI(a[2], I(a[0]) + I(a[1])); }
-EDOXA_FN edoxa_int_sub(edoxaTerm **a) { return retI(a[2], I(a[0]) - I(a[1])); }
-EDOXA_FN edoxa_int_mul(edoxaTerm **a) { return retI(a[2], I(a[0]) * I(a[1])); }
+// A result that does not fit 64 bits is an error, or wraps around in a program
+// compiled with --wrap-ints, whose main sets this
+extern "C" int32_t edoxa_wrap_ints = 0;
+extern "C" [[noreturn]] void edoxa_int_overflow() { edoxa_fatal("integer overflow"); }
+
+static int64_t checkedI(bool overflow, int64_t r) {
+  if (__builtin_expect(overflow, 0) && !edoxa_wrap_ints) {
+    edoxa_int_overflow();
+  }
+  return r;
+}
+static int64_t addI(int64_t x, int64_t y) {
+  int64_t r;
+  bool o = __builtin_add_overflow(x, y, &r);
+  return checkedI(o, r);
+}
+static int64_t subI(int64_t x, int64_t y) {
+  int64_t r;
+  bool o = __builtin_sub_overflow(x, y, &r);
+  return checkedI(o, r);
+}
+static int64_t mulI(int64_t x, int64_t y) {
+  int64_t r;
+  bool o = __builtin_mul_overflow(x, y, &r);
+  return checkedI(o, r);
+}
+// a real that has lost its fraction, as an int
+static int64_t realI(double x) {
+  if (!(x >= -0x1p63 && x < 0x1p63)) { // nor a NaN
+    edoxa_fatal("the real number does not fit an int");
+  }
+  return (int64_t)x;
+}
+
+EDOXA_FN edoxa_int_add(edoxaTerm **a) { return retI(a[2], addI(I(a[0]), I(a[1]))); }
+EDOXA_FN edoxa_int_sub(edoxaTerm **a) { return retI(a[2], subI(I(a[0]), I(a[1]))); }
+EDOXA_FN edoxa_int_mul(edoxaTerm **a) { return retI(a[2], mulI(I(a[0]), I(a[1]))); }
+EDOXA_FN edoxa_int_wrap_add(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) + (uint64_t)I(a[1]))); }
+EDOXA_FN edoxa_int_wrap_sub(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) - (uint64_t)I(a[1]))); }
+EDOXA_FN edoxa_int_wrap_mul(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) * (uint64_t)I(a[1]))); }
 
 extern "C" int64_t edoxa_int_value(edoxaTerm *t) { return I(t); }
 extern "C" double edoxa_float_value(edoxaTerm *t) { return F(t); }
 extern "C" edoxaTerm *edoxa_deref(edoxaTerm *t) { return deref(t); }
 
-// The least int divided by -1 is itself, as it is when numbers overflow
+// The least int divided by -1 overflows
 extern "C" int64_t edoxa_idiv(int64_t x, int64_t d) {
   if (!d) {
     edoxa_fatal("integer division by zero");
   }
-  return d == -1 ? (int64_t)(0 - (uint64_t)x) : x / d;
+  return d == -1 ? subI(0, x) : x / d;
 }
 extern "C" int64_t edoxa_imod(int64_t x, int64_t d) {
   if (!d) {
@@ -144,20 +181,28 @@ EDOXA_FN edoxa_int_rem(edoxaTerm **a) {
   if (!d) {
     edoxa_fatal("integer division by zero");
   }
-  return retI(a[2], I(a[0]) % d);
+  return retI(a[2], d == -1 ? 0 : I(a[0]) % d);
 }
 EDOXA_FN edoxa_int_mod(edoxaTerm **a) {
   int64_t x = I(a[0]);
   return retI(a[2], edoxa_imod(x, I(a[1])));
 }
-EDOXA_FN edoxa_int_neg(edoxaTerm **a) { return retI(a[1], -I(a[0])); }
-EDOXA_FN edoxa_int_abs(edoxaTerm **a) { return retI(a[1], llabs(I(a[0]))); }
+EDOXA_FN edoxa_int_neg(edoxaTerm **a) { return retI(a[1], subI(0, I(a[0]))); }
+EDOXA_FN edoxa_int_abs(edoxaTerm **a) {
+  int64_t x = I(a[0]);
+  return retI(a[1], x < 0 ? subI(0, x) : x);
+}
 EDOXA_FN edoxa_int_min(edoxaTerm **a) { return retI(a[2], std::min(I(a[0]), I(a[1]))); }
 EDOXA_FN edoxa_int_max(edoxaTerm **a) { return retI(a[2], std::max(I(a[0]), I(a[1]))); }
 EDOXA_FN edoxa_int_pow(edoxaTerm **a) {
   int64_t b = I(a[0]), e = I(a[1]), r = 1;
-  for (; e > 0; --e) {
-    r *= b;
+  while (e > 0) { // by squaring; the last square is always used
+    if (e & 1) {
+      r = mulI(r, b);
+    }
+    if (e >>= 1) {
+      b = mulI(b, b);
+    }
   }
   return retI(a[2], r);
 }
@@ -184,10 +229,10 @@ EDOXA_FN edoxa_float_min(edoxaTerm **a) { return retF(a[2], std::min(F(a[0]), F(
 EDOXA_FN edoxa_float_max(edoxaTerm **a) { return retF(a[2], std::max(F(a[0]), F(a[1]))); }
 EDOXA_FN edoxa_float_sqrt(edoxaTerm **a) { return retF(a[1], sqrt(F(a[0]))); }
 EDOXA_FN edoxa_float_pow(edoxaTerm **a) { return retF(a[2], pow(F(a[0]), F(a[1]))); }
-EDOXA_FN edoxa_float_truncate(edoxaTerm **a) { return retI(a[1], (int64_t)F(a[0])); }
-EDOXA_FN edoxa_float_round(edoxaTerm **a) { return retI(a[1], (int64_t)llround(F(a[0]))); }
-EDOXA_FN edoxa_float_floor(edoxaTerm **a) { return retI(a[1], (int64_t)floor(F(a[0]))); }
-EDOXA_FN edoxa_float_ceiling(edoxaTerm **a) { return retI(a[1], (int64_t)ceil(F(a[0]))); }
+EDOXA_FN edoxa_float_truncate(edoxaTerm **a) { return retI(a[1], realI(trunc(F(a[0])))); }
+EDOXA_FN edoxa_float_round(edoxaTerm **a) { return retI(a[1], realI(round(F(a[0])))); }
+EDOXA_FN edoxa_float_floor(edoxaTerm **a) { return retI(a[1], realI(floor(F(a[0])))); }
+EDOXA_FN edoxa_float_ceiling(edoxaTerm **a) { return retI(a[1], realI(ceil(F(a[0])))); }
 EDOXA_FN edoxa_float_lt(edoxaTerm **a) { return F(a[0]) < F(a[1]); }
 EDOXA_FN edoxa_float_gt(edoxaTerm **a) { return F(a[0]) > F(a[1]); }
 EDOXA_FN edoxa_float_le(edoxaTerm **a) { return F(a[0]) <= F(a[1]); }
@@ -221,8 +266,9 @@ EDOXA_FN edoxa_str_to_int(edoxaTerm **a) {
   }
   const char *s = t.c_str();
   char *end;
+  errno = 0;
   long long v = strtoll(s, &end, 10);
-  if (!*s || *end) {
+  if (!*s || *end || errno == ERANGE) { // not a number, or not one of 64 bits
     return 0;
   }
   return retI(a[1], v);

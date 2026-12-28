@@ -36,6 +36,12 @@ extern runtime {
     func max  int -> int -> int = "edoxa_int_max".
     func ^    int -> int -> int = "edoxa_int_pow".
 
+    -- + - * of int stop the program when the result does not fit 64 bits; these
+    -- wrap around instead, as for a hash
+    func wrap_add  int -> int -> int = "edoxa_int_wrap_add".
+    func wrap_sub  int -> int -> int = "edoxa_int_wrap_sub".
+    func wrap_mul  int -> int -> int = "edoxa_int_wrap_mul".
+
     func +     real -> real -> real = "edoxa_float_add".
     func -     real -> real -> real = "edoxa_float_sub".
     func *     real -> real -> real = "edoxa_float_mul".

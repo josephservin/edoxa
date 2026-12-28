@@ -88,7 +88,13 @@ else
 fi
 $EDOXAC -O0 tests/numbers.edoxa -o "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1 && limit "$OUT/numbers-O0" > "$OUT/numbers-O0.out" 2>&1
 UPDATE= check numbers-O0 "$OUT/numbers-O0.out" tests/expected/numbers.out
-for n in patterns procs court logic faults data miller numbers delayed assume substitution scope; do # compiled for the debugger
+# int that wraps around instead of an error, in compiled arithmetic and in the runtime's
+for o in -O2 -g; do
+  $EDOXAC $o --wrap-ints tests/overflow.edoxa -o "$OUT/overflow_wrap$o" > "$OUT/overflow_wrap$o.out" 2>&1 &&
+    limit "$OUT/overflow_wrap$o" > "$OUT/overflow_wrap$o.out" 2>&1
+  check "overflow_wrap$o" "$OUT/overflow_wrap$o.out" tests/expected/overflow_wrap.out
+done
+for n in patterns procs court logic faults data miller numbers overflow delayed assume substitution scope; do # compiled for the debugger
   f=tests/$n.edoxa; [ -e "$f" ] || f=examples/$n.edoxa
   if $EDOXAC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
     limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null

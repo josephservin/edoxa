@@ -22,7 +22,8 @@ extern llvm::IRBuilder<> Builder;
 extern std::unique_ptr<llvm::Module> TheModule;
 
 // Generate LLVM IR for the whole program into TheModule; with Debug, also
-// source lines, predicates and variables for a debugger
-bool generateProgram(Program &P, bool Debug = false);
+// source lines, predicates and variables for a debugger. With WrapInts, int
+// arithmetic wraps around when it overflows; else that is an error at run time
+bool generateProgram(Program &P, bool Debug = false, bool WrapInts = false);
 
 #endif

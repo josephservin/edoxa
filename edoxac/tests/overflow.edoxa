@@ -1,0 +1,55 @@
+-- An int that does not fit 64 bits is an error, in compiled arithmetic and in that of
+-- the runtime (closures); with --wrap-ints it wraps around (overflow_wrap in run.sh).
+module overflow.
+accumulate lists, processes.
+
+-- the size of a number is not known to the compiler
+type try  string -> (int -> o) -> o.
+try Name G :-
+    start (G X, print X) H, await H R, print " ", print Name, print " ", print R, nl.
+
+func big  int -> int.
+big N = 9223372036854775807 - N.
+func least  int -> int.
+least N = ~ (big N) - 1.
+
+type total  int -> int -> int -> o.
+total N A R :- (N = 0 -> R = A ; total (N - 1) (A + big 0 div 3) R).
+
+type use  (int -> int -> int) -> int -> int -> int -> o.
+use F X Y R :- R = F X Y.
+
+func fact  int -> int.
+fact N = (if N = 0 then 1 else N * fact (N - 1)).
+
+type main  o.
+main :-
+    try "add" (x\ x is big 0 + 1),
+    try "add fits" (x\ x is big 1 + 1),
+    try "sub" (x\ x is least 0 - 1),
+    try "sub fits" (x\ x is least 0 - ~ 1),
+    try "mul" (x\ x is big 0 * 2),
+    try "mul least" (x\ x is least 0 * ~ 1),
+    try "neg" (x\ x is ~ (least 0)),
+    try "abs" (x\ x is abs (least 0)),
+    try "abs fits" (x\ x is abs (least 0 + 1)),
+    try "div" (x\ x is least 0 div ~ 1),
+    try "mod" (x\ x is least 0 mod ~ 1),
+    try "pow" (x\ x is 2 ^ 63),
+    try "pow fits" (x\ x is 2 ^ 62),
+    try "pow least" (x\ x is (~ 2) ^ 63),
+    try "pow of 3" (x\ x is 3 ^ 39),
+    try "pow of 3 over" (x\ x is 3 ^ 41),
+    try "loop" (x\ total 3 0 x),
+    try "loop over" (x\ total 4 0 x),
+    try "20!" (x\ x is fact 20),
+    try "21!" (x\ x is fact 21),
+    try "closure" (x\ use (a\ b\ a + b) (big 0) 1 x),
+    try "closure mul" (x\ use (a\ b\ a * b) (big 0) 3 x),
+    try "wrap_add" (x\ x is wrap_add (big 0) 1),
+    try "wrap_sub" (x\ x is wrap_sub (least 0) 1),
+    try "wrap_mul" (x\ x is wrap_mul (big 0) 3),
+    try "wrap closure" (x\ use wrap_mul (big 0) 3 x),
+    try "truncate" (x\ x is truncate 9.0e18),
+    (string_to_int "9223372036854775807" A, print A ; print "none"), nl,
+    (string_to_int "9223372036854775808" B, print B ; print "none"), nl.

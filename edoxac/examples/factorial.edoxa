@@ -1,5 +1,5 @@
 -- Factorial and Fibonacci: basic recursion. An argument is the size of fib (default 25).
--- int has 64 bits: 20! and fib 92 are the last that fit.
+-- int has 64 bits: 20! and fib 92 are the last that fit; 21! is an error.
 --   build/edoxac examples/factorial.edoxa --run -- 35
 module factorial.
 accumulate lists.
@@ -10,8 +10,9 @@ factorial N = (if N = 0 then 1 else N * factorial (N - 1)).
 func fib  int -> int.                       -- as it is defined: exponential
 fib N = (if N < 2 then N else fib (N - 1) + fib (N - 2)).
 
-func fast_fib  int -> int -> int -> int.    -- linear, by a last call
-fast_fib N A B = (if N = 0 then A else fast_fib (N - 1) B (A + B)).
+-- linear, by a last call; it stops at 1, since B is the next number, which may not fit
+func fast_fib  int -> int -> int -> int.
+fast_fib N A B = (if N = 0 then A else if N = 1 then B else fast_fib (N - 1) B (A + B)).
 
 type main o.
 main :-

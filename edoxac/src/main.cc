@@ -58,6 +58,7 @@ struct Options {
   int CheckSeconds = 10;                    // for check and never, together
   bool Expand = false; // show what macros make
   bool WarnCases = false; // of predicates too
+  bool WrapInts = false;
   bool NoChecks = false, CompileChecks = false; // CompileChecks: see check/checks.cc
   bool EmitLLVM = false, ObjectOnly = false, Run = false, Check = false, Dump = false, Debug = false;
   int OptLevel = -1; // not given: 2, or 0 with -g
@@ -80,6 +81,7 @@ static void usage() {
           "  --no-checks    do not run the checks of the program (check, never)\n"
           "  --check-seconds <n>  stop the checks after <n> seconds (default: 10)\n"
           "  --warn-cases   warn of constructors that no clause of a predicate has\n"
+          "  --wrap-ints    let int wrap around when it overflows, instead of an error\n"
           "  --dump         print the inferred procedures\n"
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
@@ -128,6 +130,8 @@ static bool parseArgs(int argc, char **argv, Options &O) {
       O.Expand = true;
     } else if (A == "--warn-cases") {
       O.WarnCases = true;
+    } else if (A == "--wrap-ints") {
+      O.WrapInts = true;
     } else if (A == "--no-checks") {
       O.NoChecks = true;
     } else if (A == "--check-seconds" && I + 1 < argc && atoi(argv[I + 1]) > 0) {
@@ -384,7 +388,7 @@ int main(int argc, char **argv) {
   auto Checked = [&] {
     return O.CompileChecks || O.NoChecks || !hasChecks(Prog) ||
            runChecks(Prog, sys::fs::getMainExecutable(argv[0], (void *)(intptr_t)&findToolchain), O.Input, O.Includes,
-                     O.CheckSeconds);
+                     O.CheckSeconds, O.WrapInts);
   };
   // a module without main cannot be compiled alone, but its checks can be run
   bool HasMain = Prog.Main->findPred("main", 0, false);
@@ -435,7 +439,7 @@ int main(int argc, char **argv) {
   TheModule = std::make_unique<llvm::Module>(Prog.Main->Name, TheContext);
   TheModule->setTargetTriple(TT);
   TheModule->setDataLayout(TM->createDataLayout());
-  if (!generateProgram(Prog, O.Debug)) {
+  if (!generateProgram(Prog, O.Debug, O.WrapInts)) {
     return 1;
   }
   if (verifyModule(*TheModule, &errs())) {
