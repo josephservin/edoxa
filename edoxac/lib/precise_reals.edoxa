@@ -67,6 +67,34 @@ max X Y = ~ (min (~ X) (~ Y)).
 private func between_ends  bigint -> bigint -> int -> precise.
 between_ends A B E = rounded (A + B) (B - A) (E - 1).
 
+-- The square root. A number that may be a little below 0 counts as 0 there, or that of X - X could not
+-- be computed. For x >= m - r >= 0, sqrt x is at most r / sqrt m away from sqrt m
+func sqrt  precise -> precise.
+sqrt (ball M R E) = X :-
+    ( M + R < zero -> error "sqrt: the number is negative" ; true ),
+    K = 2 * max 0 (bits - bit_length M div 2 + 2) + E mod 2, F = (E - K) div 2,
+    ( M < R -> X = between_ends zero (isqrt (shift (M + R) K) + big 1) F
+    ; M = zero -> X = ball zero zero 0
+    ; A = shift M K, S = isqrt A, ( S * S = A -> C = zero ; C = big 1 ),
+      X = rounded S ((shift R K + S - big 1) div S + C) F ).
+
+-- limit F: the number x with abs (F n - x) =< 2^-n for all n >= 0. The caller answers for this.
+-- The largest n is taken for which F n is known as well as that with the bits there are; if there is
+-- none, the bits do not suffice
+func limit  (int -> precise) -> precise.
+limit F = limit_from F (max 0 (bits - 2 * bit_length (big bits))).
+private func limit_from  (int -> precise) -> int -> precise.
+limit_from F N = X :-
+    P = bits, buffered 1 C, start (precision P => ( Y = F N, C ! found Y ; C ! none )) H, await H Z,
+    ( Z = finished -> C ? found (ball M R E), D = bit_length R + E, ( ( R = zero ; D =< ~ N ) -> X = widened M R E N ; X = limit_next F N )
+    ; Z = failed Why, Why = too_few -> X = limit_next F N
+    ; Z = failed Why, error Why ).
+private func limit_next  (int -> precise) -> int -> precise.
+limit_next F N = X :- ( N =< 0 -> error too_few ; X = limit_from F (N * 3 div 4) ).
+-- the ball and 2^-N more on each side
+private func widened  bigint -> bigint -> int -> int -> precise.
+widened M R E N = ball M R E + ball zero (big 1) (~ N).
+
 -- Both with the same exponent. Digits far below the last one of the result are cut off
 private type aligned  precise -> precise -> bigint -> bigint -> bigint -> bigint -> int -> o.
 aligned (ball M R E) (ball N S F) M1 R1 N1 S1 G :-

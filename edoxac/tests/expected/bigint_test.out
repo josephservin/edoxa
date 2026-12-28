@@ -6,6 +6,7 @@ quotient
 4194304
 [10, 2, -3, -1, 3802951800684688204490109616128, 0, -1]
 shift
+isqrt
 [0, 1, 8, 9, 101]
 -123456789012345678901234567890
 none
@@ -25,4 +26,5 @@ x
  large failed "the bigint is too large"
  real failed "the bigint does not fit a real"
  unbound failed "instantiation error: a bigint is needed, but the argument is an unbound variable"
+ isqrt failed "isqrt: the number is negative"
  shift failed "the bigint is too large"

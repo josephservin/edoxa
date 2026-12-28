@@ -51,11 +51,6 @@ private func sqrt_terms  bigint -> bigint -> bigint -> bigint -> bigint -> exact
 sqrt_terms N A0 M D A = number (s\ sigma M1\ sigma D1\
     (M1 = D * A - M, D1 = (N - M1 * M1) div D, s = term A (sqrt_terms N A0 M1 D1 ((A0 + M1) div D1)))).
 
-private func isqrt  bigint -> bigint.
-isqrt N = (if N < big 2 then N else isqrt_from N (big 2 ^ (size (big_to_string N) * 5 div 3 + 1))).
-private func isqrt_from  bigint -> bigint -> bigint.   -- Newton, from above
-isqrt_from N X = R :- Y = (X + N div X) div big 2, ( Y < X -> R = isqrt_from N Y ; R = X ).
-
 -- e = [2, 1, 2, 1, 1, 4, 1, 1, 6, ...]
 func exact_e  exact.
 exact_e = number (s\ s = term (big 2) (e_terms (big 2))).

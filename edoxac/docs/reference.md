@@ -1532,7 +1532,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
 | `samples` | values of any kind, for tests (§14.10) |
 | `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
-| `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, `shift`, `bit_length`, and the operators of `int` (§14.13) |
+| `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, `shift`, `bit_length`, `isqrt`, and the operators of `int` (§14.13) |
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
@@ -2468,6 +2468,7 @@ main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 | `gcd A B` | the greatest common divisor |
 | `shift B K` | B * 2^K, for an `int` K; rounded down if K < 0, also below 0: `shift (~ (big 5)) (~ 1)` is -3 |
 | `bit_length B` | the number of binary digits of `abs B`; 0 for 0 |
+| `isqrt B` | the whole part of the square root |
 
 - Equal numbers are equal terms, so `=`, maps, `solutions` and channels work, and the
   standard order is that of the numbers.
@@ -2645,6 +2646,8 @@ main :-
 |---|---|
 | `precise N`, `precise_ratio Q` | an `int`, a `rational` |
 | `+` `-` `*` `/` `~` `abs` `min` `max` | `/` by a number that is certainly 0 is an error |
+| `sqrt X` | an error if X is certainly negative; close to 0, a negative X counts as 0 |
+| `limit F` | the number x with abs (F n - x) =< 2^-n for all n >= 0; F is a function from `int` to `precise` |
 | `approximate G Eps` | `between Lo Hi`: a number for which G holds is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice. G is a predicate of one `precise`. Fails if G is false |
 | `below X Y` | true if X < Y, false if X >= Y |
 | `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are right, and one or both are found |
@@ -2657,6 +2660,17 @@ main :-
   answer is `unknown`. Where it does not matter on which side a number close to a bound is put, use `rtest`: some number of bits
   always suffices for it. `not (rtest L R X left)` proves nothing, as in §14.16.
 - `=` compares the intervals, not the numbers. Do not use it.
+- **You answer for the bound of `limit`.** It is not checked, and a wrong one gives a wrong interval. `limit` runs F as a process,
+  with one n or a few, the first of them close to the number of bits. The number e, whose rest after 1/(n+2)! is below 2^-n:
+
+  ```edoxa
+  func e_to  int -> precise.
+  e_to N = sum 1 (N + 2) (precise 1) (precise 1).
+  func sum  int -> int -> precise -> precise -> precise.
+  sum I N T S = (if I > N then S else sum (I + 1) N (T / precise I) (S + T / precise I)).
+
+  main :- approximate (x\ x = limit e_to) (ratio 1 10 ^ 50) = R, print R, nl.
+  ```
 - A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.03 s, 3,000 take 0.3 s.
   `examples/logistic.edoxa` compares it with `real`.
 

@@ -1,0 +1,47 @@
+-- sqrt and limit of precise numbers (module precise_reals).
+module precise_limit_test.
+accumulate precise_reals, lists.
+
+type near  int -> (precise -> o) -> o.
+near K G :- ( approximate G (ratio 1 10 ^ (K + 1)) = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) K) ; print "unknown" ), nl.
+type try  (enclosure -> o) -> o.
+try G :- start (G X, print X, nl) H, await H R, print R, nl.
+func p  int -> int -> precise.
+p N D = precise_ratio (ratio N D).
+
+-- e: the sum 1/0! + ... + 1/(n+2)!, whose rest is below 2^-n
+func e_to  int -> precise.
+e_to N = sum 1 (N + 2) (precise 1) (precise 1).
+func sum  int -> int -> precise -> precise -> precise.
+sum I N T S = (if I > N then S else sum (I + 1) N (T / precise I) (S + T / precise I)).
+
+-- pi by Gauss and Legendre: K steps give more than 2^K bits
+func pi_to  int -> precise.
+pi_to N = steps (bit_length (big N)) (precise 1) (sqrt (p 1 2)) (p 1 4) (precise 1).
+func steps  int -> precise -> precise -> precise -> precise -> precise.
+steps K A B T P = R :-
+    ( K = 0 -> R = (A + B) * (A + B) / (precise 4 * T)
+    ; A1 = (A + B) / precise 2, D = A - A1, R = steps (K - 1) A1 (sqrt (A * B)) (T - P * D * D) (precise 2 * P) ).
+
+-- needs 3 N bits for N: the first N that limit takes are too large
+func lossy  int -> precise.
+lossy N = B + p 1 3 - B :- B = precise_ratio (ratio 2 1 ^ (3 * N)).
+
+func nowhere  int -> precise.
+nowhere N = precise N :- below (precise N) (precise (~ 1)).
+
+type main  o.
+main :-
+    near 50 (x\ x = sqrt (precise 2)), near 10 (x\ x = sqrt (p 1 1000000) + sqrt (precise 1000000)),
+    -- exact roots are known exactly, and the root of 0 can be computed
+    near 5 (x\ ( below (sqrt (p 9 4)) (p 3 2) -> x = precise 0 ; x = precise 1 )), near 5 (x\ x = sqrt (precise 0)), near 5 (x\ x = sqrt (p 1 3 - p 1 3)),
+    -- the solutions of x^2 = x + 1
+    near 20 (x\ x = (precise 1 + sqrt (precise 5)) / precise 2), near 20 (x\ x = (precise 1 - sqrt (precise 5)) / precise 2),
+    near 50 (x\ x = limit e_to), near 50 (x\ x = limit pi_to), near 20 (x\ x = limit lossy),
+    -- a constant, a number that is large, a limit of limits
+    near 5 (x\ x = limit (n\ precise 3)), near 5 (x\ x = limit (n\ precise_ratio (ratio 10 1 ^ 30 + ratio 1 3))),
+    near 20 (x\ x = limit (n\ limit e_to + precise_ratio (ratio 1 2 ^ n))),
+    ( approximate (x\ x = limit nowhere) (ratio 1 10) = _ -> print "found" ; print "false" ), nl,
+    try (x\ x = approximate (y\ y = sqrt (precise (~ 1))) (ratio 1 10)),
+    try (x\ x = approximate (y\ y = sqrt (p 1 3 - p 2 3)) (ratio 1 10)),
+    try (x\ x = approximate (y\ y = limit (n\ precise n / precise 0)) (ratio 1 10)).
