@@ -259,6 +259,10 @@ std::string showTerm(edoxaTerm *t, bool quoteStrings = true);
 bool isBig(const edoxaTerm *t);
 bool isNegativeBig(edoxaTerm *t);
 std::string showBig(edoxaTerm *t);
+// Fractions of them
+bool isRat(const edoxaTerm *t);
+std::string showRat(edoxaTerm *t);
+int compareRat(edoxaTerm *a, edoxaTerm *b);
 
 edoxaTerm *edoxa_list(const edoxaVec &elems);
 edoxaVec allSolutions(edoxaTerm *closure, int64_t limit = -1); // copies of the X with closure X (builtins.cc)

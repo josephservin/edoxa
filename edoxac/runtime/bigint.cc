@@ -1,4 +1,5 @@
-// Integers of any size (lib/bigints.edoxa).
+// Integers of any size (lib/bigints.edoxa) and, below, fractions of them
+// (lib/rationals.edoxa).
 //
 // A bigint is the structure $big with one string, which no program can write. Its
 // bytes are chosen so that the order of the strings is the order of the numbers and
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -238,6 +240,19 @@ Big mul(const Big &a, const Big &b) {
   return r;
 }
 
+Big power(Big b, uint64_t e) {
+  Big r = ofInt(1);
+  while (e) {
+    if (e & 1) {
+      r = mul(r, b);
+    }
+    if (e >>= 1) {
+      b = mul(b, b);
+    }
+  }
+  return r;
+}
+
 // The structure behind t; an error if it has no value yet
 edoxaTerm *bytesOf(edoxaTerm *t) {
   t = deref(t);
@@ -261,7 +276,7 @@ Big get(edoxaTerm *t) {
   return b;
 }
 
-int32_t ret(edoxaTerm *out, const Big &b) {
+edoxaTerm *termOf(const Big &b) {
   size_t n = b.m.size() * 4;
   while (n && !(b.m[(n - 1) / 4] >> ((n - 1) % 4 * 8) & 0xff)) {
     --n;
@@ -276,7 +291,41 @@ int32_t ret(edoxaTerm *out, const Big &b) {
     s += (char)((uint8_t)(b.m[i / 4] >> (i % 4 * 8)) ^ flip);
   }
   edoxaTerm *a[1] = {stringTerm(s)};
-  return edoxa_unify(out, structOf(EDOXA_CTOR("$big", 0), 1, a));
+  return structOf(EDOXA_CTOR("$big", 0), 1, a);
+}
+int32_t ret(edoxaTerm *out, const Big &b) { return edoxa_unify(out, termOf(b)); }
+
+// The number that the digits s write; false if there are none, or something else
+bool digits(std::string_view s, Mag &m) {
+  if (s.empty()) {
+    return false;
+  }
+  for (size_t i = 0; i < s.size();) {
+    uint32_t part = 0, scale = 1;
+    for (; i < s.size() && scale < 1000000000; ++i, scale *= 10) {
+      if (s[i] < '0' || s[i] > '9') {
+        return false;
+      }
+      part = part * 10 + (uint32_t)(s[i] - '0');
+    }
+    uint64_t c = part;
+    for (auto &x : m) {
+      c += (uint64_t)x * scale;
+      x = (uint32_t)c;
+      c >>= 32;
+    }
+    if (c) {
+      m.push_back((uint32_t)c);
+    }
+  }
+  return true;
+}
+bool signOf(std::string_view &s) { // takes the sign off; is it negative?
+  bool neg = !s.empty() && s[0] == '-';
+  if (!s.empty() && (s[0] == '-' || s[0] == '+')) {
+    s.remove_prefix(1);
+  }
+  return neg;
 }
 
 std::string decimal(Big b) {
@@ -336,30 +385,9 @@ EDOXA_FN edoxa_big_of_string(edoxaTerm **a) {
   }
   std::string_view s = strView(t);
   Big b;
-  bool neg = !s.empty() && s[0] == '-';
-  if (!s.empty() && (s[0] == '-' || s[0] == '+')) {
-    s.remove_prefix(1);
-  }
-  if (s.empty()) {
+  bool neg = signOf(s);
+  if (!digits(s, b.m)) {
     return 0;
-  }
-  for (size_t i = 0; i < s.size();) {
-    uint32_t part = 0, scale = 1;
-    for (; i < s.size() && scale < 1000000000; ++i, scale *= 10) {
-      if (s[i] < '0' || s[i] > '9') {
-        return 0;
-      }
-      part = part * 10 + (uint32_t)(s[i] - '0');
-    }
-    uint64_t c = part;
-    for (auto &x : b.m) {
-      c += (uint64_t)x * scale;
-      x = (uint32_t)c;
-      c >>= 32;
-    }
-    if (c) {
-      b.m.push_back((uint32_t)c);
-    }
   }
   b.neg = neg && !b.m.empty();
   return ret(a[1], b);
@@ -414,16 +442,19 @@ EDOXA_FN edoxa_big_mod(edoxaTerm **a) {
   divide(a, x, d, q, r);
   return ret(a[2], !r.m.empty() && r.neg != d.neg ? add(r, d, false) : r);
 }
-EDOXA_FN edoxa_big_gcd(edoxaTerm **a) {
-  Mag x = get(a[0]).m, y = get(a[1]).m, q, r;
+static Mag gcdMag(Mag x, Mag y) {
+  Mag q, r;
   while (!y.empty()) {
     divMag(x, y, q, r);
     x = std::move(y);
     y = std::move(r);
     r.clear();
   }
+  return x;
+}
+EDOXA_FN edoxa_big_gcd(edoxaTerm **a) {
   Big g;
-  g.m = std::move(x);
+  g.m = gcdMag(get(a[0]).m, get(a[1]).m);
   return ret(a[2], g);
 }
 EDOXA_FN edoxa_big_neg(edoxaTerm **a) { return ret(a[1], add(Big(), get(a[0]), true)); }
@@ -435,22 +466,289 @@ EDOXA_FN edoxa_big_abs(edoxaTerm **a) {
 EDOXA_FN edoxa_big_min(edoxaTerm **a) { return edoxa_unify(a[2], compareBig(a[1], a[0]) < 0 ? a[1] : a[0]); }
 EDOXA_FN edoxa_big_max(edoxaTerm **a) { return edoxa_unify(a[2], compareBig(a[0], a[1]) < 0 ? a[1] : a[0]); }
 EDOXA_FN edoxa_big_pow(edoxaTerm **a) {
-  Big b = get(a[0]), r = ofInt(1);
   int64_t e = edoxa_int_value(deref(a[1]));
   if (e < 0) {
     edoxa_fatal("the exponent of a bigint is negative");
   }
-  while (e > 0) {
-    if (e & 1) {
-      r = mul(r, b);
-    }
-    if (e >>= 1) {
-      b = mul(b, b);
-    }
-  }
-  return ret(a[2], r);
+  return ret(a[2], power(get(a[0]), (uint64_t)e));
 }
 EDOXA_FN edoxa_big_lt(edoxaTerm **a) { return compareBig(a[0], a[1]) < 0; }
 EDOXA_FN edoxa_big_gt(edoxaTerm **a) { return compareBig(a[0], a[1]) > 0; }
 EDOXA_FN edoxa_big_le(edoxaTerm **a) { return compareBig(a[0], a[1]) <= 0; }
 EDOXA_FN edoxa_big_ge(edoxaTerm **a) { return compareBig(a[0], a[1]) >= 0; }
+
+// ---------------------------------------------------------------------------
+// Fractions: the structure $rat with two bigints in lowest terms, the second one
+// positive. So equal numbers are equal terms; only the order needs compareRat.
+
+namespace {
+
+struct Rat {
+  Big n, d;
+};
+
+edoxaTerm *ratOf(edoxaTerm *t) {
+  t = deref(t);
+  if (!isRat(t)) {
+    edoxa_fatal(t->tag == T_REF ? "instantiation error: a rational is needed, but the argument is an unbound variable"
+                                : "expected a rational, found " + showTerm(t));
+  }
+  return t;
+}
+Rat getRat(edoxaTerm *t) {
+  t = ratOf(t);
+  return {get(t->args()[0]), get(t->args()[1])};
+}
+bool isOne(const Big &b) { return !b.neg && b.m.size() == 1 && b.m[0] == 1; }
+
+int32_t retLowest(edoxaTerm *out, const Rat &r) { // already in lowest terms
+  edoxaTerm *a[2];
+  a[0] = termOf(r.n);
+  a[1] = termOf(r.d);
+  return edoxa_unify(out, structOf(EDOXA_CTOR("$rat", 0), 2, a));
+}
+int32_t ret(edoxaTerm *out, Rat r) {
+  if (r.d.m.empty()) {
+    edoxa_fatal("rational division by zero");
+  }
+  if (!isOne(r.d)) {
+    Mag g = gcdMag(r.n.m, r.d.m), rest;
+    if (g.size() > 1 || g[0] != 1) {
+      Mag q;
+      divMag(r.n.m, g, q, rest);
+      r.n.m = q;
+      divMag(r.d.m, g, q, rest);
+      r.d.m = q;
+    }
+  }
+  r.n.neg = r.n.neg != r.d.neg && !r.n.m.empty();
+  r.d.neg = false;
+  return retLowest(out, r);
+}
+int cmpBig(const Big &a, const Big &b) {
+  return a.neg != b.neg ? (a.neg ? -1 : 1) : a.neg ? cmpMag(b.m, a.m) : cmpMag(a.m, b.m);
+}
+Mag shiftLeft(const Mag &a, size_t by) {
+  Mag one(by / 32 + 1);
+  one.back() = (uint32_t)1 << by % 32;
+  return mulMag(a, one);
+}
+size_t bitsOf(const Mag &a) { return a.empty() ? 0 : a.size() * 32 - (size_t)__builtin_clz(a.back()); }
+
+// |r| as an integer: the fraction cut off, or rounded with halves away from zero
+enum Rounding { CUT, NEAREST };
+Big whole(const Rat &r, Rounding how) {
+  Big q;
+  Mag rest;
+  divMag(r.n.m, r.d.m, q.m, rest);
+  if (how == NEAREST && cmpMag(addMag(rest, rest), r.d.m) >= 0) {
+    q.m = addMag(q.m, {1});
+  }
+  q.neg = r.n.neg && !q.m.empty();
+  return q;
+}
+Big floorOf(const Rat &r) {
+  Big q = whole(r, CUT);
+  return r.n.neg && !isOne(r.d) ? add(q, ofInt(1), true) : q; // in lowest terms: there is a rest
+}
+
+} // namespace
+
+bool isRat(const edoxaTerm *t) {
+  return t->tag == T_STRUCT && t->arity == 2 && t->cid == EDOXA_CTOR("$rat", 0);
+}
+int compareRat(edoxaTerm *a, edoxaTerm *b) {
+  Rat x = getRat(a), y = getRat(b);
+  return x.n.neg != y.n.neg ? (x.n.neg ? -1 : 1) : cmpBig(mul(x.n, y.d), mul(y.n, x.d));
+}
+std::string showRat(edoxaTerm *t) { // 3/4, and 5 for a whole number
+  Rat r = getRat(t);
+  return isOne(r.d) ? decimal(r.n) : decimal(r.n) + "/" + decimal(r.d);
+}
+
+EDOXA_FN edoxa_rat_of_ints(edoxaTerm **a) {
+  int64_t n = edoxa_int_value(deref(a[0])), d = edoxa_int_value(deref(a[1]));
+  return ret(a[2], Rat{ofInt(n), ofInt(d)});
+}
+EDOXA_FN edoxa_rat_of_bigs(edoxaTerm **a) { return ret(a[2], Rat{get(a[0]), get(a[1])}); }
+EDOXA_FN edoxa_rat_numerator(edoxaTerm **a) { return edoxa_unify(a[1], ratOf(a[0])->args()[0]); }
+EDOXA_FN edoxa_rat_denominator(edoxaTerm **a) { return edoxa_unify(a[1], ratOf(a[0])->args()[1]); }
+
+static int32_t addRat(edoxaTerm **a, bool minus) {
+  Rat x = getRat(a[0]), y = getRat(a[1]);
+  return ret(a[2], Rat{add(mul(x.n, y.d), mul(y.n, x.d), minus), mul(x.d, y.d)});
+}
+EDOXA_FN edoxa_rat_add(edoxaTerm **a) { return addRat(a, false); }
+EDOXA_FN edoxa_rat_sub(edoxaTerm **a) { return addRat(a, true); }
+EDOXA_FN edoxa_rat_mul(edoxaTerm **a) {
+  Rat x = getRat(a[0]), y = getRat(a[1]);
+  return ret(a[2], Rat{mul(x.n, y.n), mul(x.d, y.d)});
+}
+EDOXA_FN edoxa_rat_div(edoxaTerm **a) {
+  Rat x = getRat(a[0]), y = getRat(a[1]);
+  return ret(a[2], Rat{mul(x.n, y.d), mul(x.d, y.n)});
+}
+EDOXA_FN edoxa_rat_neg(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  r.n.neg = !r.n.neg && !r.n.m.empty();
+  return retLowest(a[1], r);
+}
+EDOXA_FN edoxa_rat_abs(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  r.n.neg = false;
+  return retLowest(a[1], r);
+}
+EDOXA_FN edoxa_rat_min(edoxaTerm **a) { return edoxa_unify(a[2], compareRat(a[1], a[0]) < 0 ? a[1] : a[0]); }
+EDOXA_FN edoxa_rat_max(edoxaTerm **a) { return edoxa_unify(a[2], compareRat(a[0], a[1]) < 0 ? a[1] : a[0]); }
+EDOXA_FN edoxa_rat_pow(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  int64_t e = edoxa_int_value(deref(a[1]));
+  uint64_t u = e < 0 ? 0 - (uint64_t)e : (uint64_t)e;
+  if (e < 0) {
+    std::swap(r.n, r.d); // ret puts the sign right, and finds a zero
+  }
+  return ret(a[2], Rat{power(r.n, u), power(r.d, u)});
+}
+EDOXA_FN edoxa_rat_lt(edoxaTerm **a) { return compareRat(a[0], a[1]) < 0; }
+EDOXA_FN edoxa_rat_gt(edoxaTerm **a) { return compareRat(a[0], a[1]) > 0; }
+EDOXA_FN edoxa_rat_le(edoxaTerm **a) { return compareRat(a[0], a[1]) <= 0; }
+EDOXA_FN edoxa_rat_ge(edoxaTerm **a) { return compareRat(a[0], a[1]) >= 0; }
+
+EDOXA_FN edoxa_rat_truncate(edoxaTerm **a) { return ret(a[1], whole(getRat(a[0]), CUT)); }
+EDOXA_FN edoxa_rat_round(edoxaTerm **a) { return ret(a[1], whole(getRat(a[0]), NEAREST)); }
+EDOXA_FN edoxa_rat_floor(edoxaTerm **a) { return ret(a[1], floorOf(getRat(a[0]))); }
+EDOXA_FN edoxa_rat_ceiling(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  Big f = floorOf(r);
+  return ret(a[1], isOne(r.d) ? f : add(f, ofInt(1), false));
+}
+
+// exactly: every real is a whole number times a power of 2
+EDOXA_FN edoxa_rat_of_float(edoxaTerm **a) {
+  double x = edoxa_float_value(deref(a[0]));
+  if (!std::isfinite(x)) {
+    edoxa_fatal("real_to_rational: the real is not a finite number");
+  }
+  int e;
+  Rat r{ofInt((int64_t)ldexp(frexp(x, &e), 53)), ofInt(1)};
+  e -= 53;
+  Mag &m = e < 0 ? r.d.m : r.n.m;
+  m = shiftLeft(m, (size_t)abs(e));
+  return ret(a[1], r);
+}
+// the nearest real; of two as near, the even one
+EDOXA_FN edoxa_rat_to_float(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  double x = 0;
+  if (!r.n.m.empty()) {
+    // a quotient of 65 or 66 bits, whose unit is 2^-shift
+    int64_t shift = 66 - ((int64_t)bitsOf(r.n.m) - (int64_t)bitsOf(r.d.m));
+    Mag q, rest;
+    divMag(shift > 0 ? shiftLeft(r.n.m, (size_t)shift) : r.n.m, shift < 0 ? shiftLeft(r.d.m, (size_t)-shift) : r.d.m, q, rest);
+    unsigned __int128 v = 0;
+    for (size_t i = q.size(); i--;) {
+      v = v << 32 | q[i];
+    }
+    // keep 53 bits, or fewer if the last of them would be below 2^-1074
+    int64_t unit = std::max((int64_t)bitsOf(q) - 53 - shift, (int64_t)-1074), drop = unit + shift;
+    uint64_t kept = 0;
+    if (drop < 100) {
+      unsigned __int128 low = v & (((unsigned __int128)1 << drop) - 1), half = (unsigned __int128)1 << (drop - 1);
+      kept = (uint64_t)(v >> drop);
+      kept += low > half || (low == half && (!rest.empty() || kept & 1));
+    }
+    x = unit > 2000 ? INFINITY : ldexp((double)kept, (int)unit);
+    if (std::isinf(x)) {
+      edoxa_fatal("the rational does not fit a real");
+    }
+  }
+  return edoxa_unify(a[1], edoxa_float(r.n.neg ? -x : x));
+}
+
+EDOXA_FN edoxa_rat_to_string(edoxaTerm **a) { return edoxa_unify(a[1], stringTerm(showRat(a[0]))); }
+// 3/4, 5, 1.25, perhaps after - or +
+EDOXA_FN edoxa_rat_of_string(edoxaTerm **a) {
+  edoxaTerm *t = deref(a[0]);
+  if (t->tag != T_STR) {
+    edoxa_fatal("instantiation error: a string is needed");
+  }
+  std::string_view s = strView(t);
+  Rat r;
+  r.d = ofInt(1);
+  bool neg = signOf(s);
+  size_t slash = s.find('/'), dot = s.find('.');
+  if (slash != s.npos) {
+    r.d.m.clear();
+    if (!digits(s.substr(0, slash), r.n.m) || !digits(s.substr(slash + 1), r.d.m) || r.d.m.empty()) {
+      return 0;
+    }
+  } else if (dot != s.npos) {
+    std::string_view f = s.substr(dot + 1);
+    if (!dot || f.empty() || !digits(std::string(s.substr(0, dot)) + std::string(f), r.n.m)) {
+      return 0;
+    }
+    r.d = power(ofInt(10), f.size());
+  } else if (!digits(s, r.n.m)) {
+    return 0;
+  }
+  r.n.neg = neg && !r.n.m.empty();
+  return ret(a[1], r);
+}
+EDOXA_FN edoxa_rat_to_decimal(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  int64_t places = edoxa_int_value(deref(a[1]));
+  if (places < 0) {
+    edoxa_fatal("rational_to_decimal: the number of places is negative");
+  }
+  r.n = mul(r.n, power(ofInt(10), (uint64_t)places));
+  Big q = whole(r, NEAREST);
+  bool neg = q.neg;
+  q.neg = false;
+  std::string s = decimal(q);
+  if (places) {
+    if (s.size() <= (size_t)places) {
+      s.insert(0, (size_t)places + 1 - s.size(), '0');
+    }
+    s.insert(s.size() - (size_t)places, ".");
+  }
+  return edoxa_unify(a[2], stringTerm(neg ? "-" + s : s));
+}
+
+// The terms of the continued fraction; the last one is not 1, but for the number 1
+EDOXA_FN edoxa_rat_terms(edoxaTerm **a) {
+  Rat r = getRat(a[0]);
+  edoxaVec out;
+  Big f = floorOf(r);
+  out.push_back(termOf(f));
+  Mag x = add(r.n, mul(f, r.d), true).m, d = r.d.m;
+  while (!x.empty()) {
+    Big q;
+    Mag rest;
+    divMag(d, x, q.m, rest);
+    out.push_back(termOf(q));
+    d = std::move(x);
+    x = std::move(rest);
+  }
+  return edoxa_unify(a[1], edoxa_list(out));
+}
+// fails if there are no terms, or one after the first is not positive
+EDOXA_FN edoxa_rat_of_terms(edoxaTerm **a) {
+  Big p = ofInt(1), p0, q, q0 = ofInt(1); // the convergent p/q, and the one before
+  edoxaTerm *l = deref(a[0]);
+  bool first = true;
+  for (; l->tag == T_STRUCT && l->arity == 2; l = deref(l->args()[1]), first = false) {
+    Big t = get(l->args()[0]);
+    if (!first && (t.neg || t.m.empty())) {
+      return 0;
+    }
+    Big p1 = add(mul(t, p), p0, false), q1 = add(mul(t, q), q0, false);
+    p0 = std::move(p);
+    q0 = std::move(q);
+    p = std::move(p1);
+    q = std::move(q1);
+  }
+  if (l->tag != T_STRUCT) {
+    edoxa_fatal("from_continued_fraction: the list of terms has no end");
+  }
+  return !first && retLowest(a[1], Rat{p, q}); // convergents are in lowest terms
+}

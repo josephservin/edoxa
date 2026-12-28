@@ -169,6 +169,9 @@ def show(mem, address, depth=0):
         return "[" + ", ".join(items) + tail + "]"
     if name == "$big" and len(args) == 1:
         return show_big(mem, Term(mem, args[0]))
+    if name == "$rat" and len(args) == 2:
+        n, d = sub(args[0]), sub(args[1])
+        return n if d == "1" else n + "/" + d
     if name == "$map":
         items = []
 
@@ -237,7 +240,7 @@ def show_constant(mem, t, depth):
 
 def show_arg(mem, address, depth=0):
     s = show(mem, address, depth)
-    simple = s[0] in '"[' or s.startswith("<<") or not re.search(r"[ \\]", s)
+    simple = s[0] in '"[' or s.startswith("<<") or not re.search(r"[ \\/]", s)
     return s if simple and not s.startswith("-") else "(" + s + ")"
 
 

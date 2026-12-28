@@ -1,0 +1,1 @@
+rational_mix.edoxa:5: error: type error: no version of + fits ((ratio 1 2) + 1) (its versions: int -> int -> int, real -> real -> real, rational -> rational -> rational, bigint -> bigint -> bigint)

@@ -1,0 +1,5 @@
+-- int and rational do not mix without a conversion
+module rational_mix.
+accumulate rationals.
+type main o.
+main :- print (ratio 1 2 + 1).

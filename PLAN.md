@@ -267,8 +267,8 @@ Open: a limit for `choose_or_break`; a way to stop in the middle of one long ste
 
 Smaller gaps:
 
-- **Numbers:** no exact decimals, which money needs, and no rationals. (Overflow is an error and
-  there is `bigint` since 2026-12-27.) See "Exact numbers".
+- **Numbers:** no type for exact decimals; for money there are `rational` and `rational_to_decimal`.
+  See "Exact numbers".
 - **Editor:** no "rename" and no "find all references".
 - **REPL:** `edoxa repl` compiles again for every query (see "From the LLVM toolkit").
 - **Platforms:** neither Windows nor the browser (WebAssembly).
@@ -358,9 +358,9 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
 
 ### Exact numbers
 
-*Status: `bigint` done 2026-12-27; the rest is an idea of the user's, not decided.*
+*Status: `bigint` and `rational` done 2026-12-27; exact reals are an idea of the user's, not decided.*
 
-1. **`rational`**: two `bigint` in lowest terms. Equal numbers are equal terms and the order is
+1. **`rational`**: *done.* Two `bigint` in lowest terms. Equal numbers are equal terms and the order is
    decidable, so it fits unification. Every `real` is a rational, exactly.
 2. **Exact reals by continued fractions** (Gosper's arithmetic): the terms of the result are computed as
    they are asked for. To settle first:
@@ -372,6 +372,13 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
      that sends them on a channel), and one that keeps what was computed.
 
    So it would be a type of its own beside `real`, not a new meaning of `real`.
+
+   Read as a model: `cont_frac` of Hsin-Hao Yu, in Python (one 2x2x2 tensor for `+ - * /`; a term is put out when
+   the four corner ratios have the same whole part). Its values were right in 12,000 operations on random
+   fractions. Not to copy: numbers of 64 bits (they overflow after about 85 terms), ratios in floating
+   point (it "finds" sqrt 2 * sqrt 2 = 2 by rounding), an input that ends is not set to infinity
+   (sqrt 2 + 1 gives nothing), and some results end in a second form (`[33, 1]` for 34). Proposed: exact
+   ratios, a limit on every request with a proven interval as the answer, and `rational` to test against.
 
 ### Private names in modules
 

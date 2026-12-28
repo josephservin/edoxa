@@ -1533,6 +1533,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `samples` | values of any kind, for tests (§14.10) |
 | `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
 | `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, and the operators of `int` (§14.13) |
+| `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2469,6 +2470,38 @@ main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 - `to_json` and the other predicates that need the constructors of a type refuse `bigint`:
   send the string.
 - A number has at most 2^31 bits.
+
+### 14.14 Fractions
+
+`accumulate rationals` gives the type `rational`: fractions of two `bigint` (§14.13, which
+it accumulates too), computed exactly and always in lowest terms.
+
+```edoxa
+accumulate rationals.
+
+main :- X = ratio 1 3 + ratio 1 6, print X, nl.      -- 1/2
+```
+
+| Name | Meaning |
+|---|---|
+| `ratio N D` | N / D, of two `int` or two `bigint`; an error if D is 0 |
+| `numerator R`, `denominator R` | of the lowest terms, as `bigint`; the denominator is positive |
+| `+` `-` `*` `/` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | exact |
+| `R ^ N` | a power; the `int` N may be negative. `^` binds as `+` does |
+| `floor` `ceiling` `truncate` `round` | whole numbers, as `bigint`; `round` takes halves away from zero |
+| `string_to_rational S R` | reads `3/4`, `-1.25` and `5`; fails for another text |
+| `rational_to_string R` | `3/4`, or `5` for a whole number, as `print` shows it |
+| `rational_to_decimal R N` | a text with N decimal places, halves rounded away from zero |
+| `real_to_rational X` | exactly the value of the `real`: for `0.1` not 1/10 but 3602879701896397/36028797018963968 |
+| `rational_to_real R` | the nearest `real`; an error if R is too large for one |
+| `continued_fraction R` | its terms, a list of `bigint`; the last one is not 1, but for the number 1 |
+| `from_continued_fraction L R` | the inverse; fails for `[]`, and if a term after the first is not positive |
+
+- Equal numbers are equal terms, so `=`, maps and channels work; the standard order, and so
+  `solutions` and the keys of a map, is that of the numbers.
+- An `int` is not turned into a `rational` by itself: write `X + ratio 1 1`, not `X + 1`.
+- The numbers above and below the line can grow with every operation: for exact results, not for
+  long numerical work.
 
 ## 15. Diagnostics
 
