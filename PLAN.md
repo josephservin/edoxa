@@ -386,6 +386,129 @@ Not yet: roots, logarithms and sines of an `exact` (Lester's reals, functions fr
 suit them better); an arc tangent near 1 to a thousand places in little time; keeping the terms that were computed;
 rounding a result to the nearest decimal for certain.
 
+### Real numbers as a native type: precision by restarting
+
+*Status: design of 2026-12-27. The examples marked "tried" ran in prototypes in Edoxa, without a change to the
+compiler. Two layers: the LRT core, for the theory (first), and `precise`, for speed.*
+
+#### The LRT core
+
+LRT (Marcial-Romero and Escardó, 2007) is PCF with a type `I` of the reals in [-1, 1] and three constructs. Edoxa
+has all the rest of its grammar:
+
+| LRT | Edoxa |
+|---|---|
+| nat, bool, t -> t | `int`, a type with two constructors, `->` |
+| variables, constants, (+1), (-1), (= 0), if | the same or `+`, `-`, `=`, `( C -> P ; Q )` |
+| λx:t.P, application, Y | `x\ P`, application, recursion |
+| I | `unit`, new |
+| cons[a,b](P) | `cons [A, B] P R`, new: R is the image of P under the increasing affine map of [-1, 1] onto [A, B] |
+| tail[a,b](P) | `tail [A, B] X`, new: the left inverse, cut off at -1 and 1 |
+| rtest l,r (P) | `rtest L R X S`, new: S is `left` if X < R, `right` if X > L; between them both are solutions |
+
+- **P in `cons` is a goal** (`unit -> o`), run only when it is needed: LRT is call by name, and its programs have no base
+  case. `evaluate G Eps` allows so many `cons`, one inside the other, and starts again with twice as many if the interval is
+  still too wide. This is the scheme of Marcial-Romero, Hernández et al. (2014), but with the number found by trying.
+- **Too few is not failure:** see decision 1 below; it holds here in the same way.
+- **The rules.** (1) cons of cons is the composition of the affine maps; (3) to (5), tail of cons, are the
+  cut-off inverse; (10) and (11) are the two solutions of `rtest`; the others are those of the language. Rule (6), a tail
+  that needs more of its argument, is the start with more `cons`.
+- Tried: `faverage` of the papers, clause by clause; it gains one bit with each `cons`. For 1/4 and 1/4, `findall`
+  goes four ways and finds one interval, which is what the papers prove: many paths, one number.
+- **For a proof:** whether the adequacy theorem of LRT holds for this reading, with `rtest` as a relation.
+
+#### `precise`, for speed
+
+**Why a second type.** `exact` gives terms and proven intervals, but does not store them: a number that is used twice is
+computed twice. The logistic map, x := 4x(1 - x) from 43/64, uses x twice in each step. To 6 places:
+
+| Steps | `exact` | prototype |
+|---|---|---|
+| 15 | 16.5 s | < 0.1 s |
+| 60 | not feasible: the time doubles with each step | 0.001 s |
+| 1,000 | | 0.1 s |
+| 3,000 | | 2.8 s |
+
+`exact` also has no roots, logarithms or sines of its own numbers. It stays, for continued fractions.
+
+**The idea.** A `precise` is an interval that holds the number, with ends n/2^k, computed at once and rounded outwards. The
+whole computation runs with a fixed number of bits. If they do not suffice, it is stopped and run again with twice as many
+(iRRAM's method). Repeated doubling costs little more than the last run alone. The language around it is that of LRT
+(Marcial-Romero and Escardó, 2007): reals, and a test that may answer either way where both answers are right.
+
+```edoxa
+type orbit  int -> precise -> precise -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).   -- see "Open": literals
+
+main :- approximate (R\ orbit 1000 (precise_ratio (ratio 43 64)) R) (ratio 1 1000000) = between Lo Hi, ...
+```
+
+**Names** (module `precise_reals`)
+
+| Name | Meaning |
+|---|---|
+| `precise N`, `precise_ratio Q`, `from_exact X` | an `int`, a `rational`, an `exact` |
+| `+` `-` `*` `/` `~` `abs` `min` `max` | |
+| `limit F` | the number x with abs (F n - x) =< 2^-n for all n; F is a function from `int`. The caller answers for the bound |
+| `sqrt` `exp` `log` `sin` `cos` `arctan`, `precise_pi` | of any `precise` |
+| `below X Y` | true if X < Y, false if X >= Y; if the bits do not tell, the run stops and starts again |
+| `rtest L R X S` | for L < R: S = 0 is a right answer if X < R, S = 1 if X > L; between them either. It never runs for ever |
+| `approximate G Eps` | G is a predicate of one `precise`; the result is an `enclosure` no wider than Eps, or `unknown` at the limit of bits |
+
+**What it means.** Read G over the real numbers, `rtest` as a relation and `limit` as the limit. If `approximate G Eps` is
+`between Lo Hi`, there is a real x in [Lo, Hi] for which G holds. If G ends on every such reading, never
+compares equal numbers with `below` and never divides by zero, some number of bits suffices. This is what a correctness proof has to show, and what tests can check.
+
+**Decisions**
+
+1. *Too few bits is not failure.* It would be natural to let the goal fail and to backtrack to more bits, but `not` and
+   `else` would take the failure for "false". Tried: 1/3 < 1/3 + 2^-200 cannot be told with 64 bits, and
+   `( not (below X Y) -> ... ; ... )` must not take the first branch. So the run is stopped as a whole. An
+   error in a process does just that: `approximate` runs G as a process and starts it again. Failure keeps its
+   meaning: G is false.
+2. *The number of bits is a clause.* `precision 64 => G` holds inside G only, may be nested, and functions see it (tried).
+   Nothing has to be passed on. It is private in the module, or a result could depend on it.
+3. *`rtest` gives S and does not check it.* With few bits it may find only one of two right answers, so
+   `not (rtest L R X 0)` proves nothing: a call with S known is an error. If the interval reaches over all of
+   [L, R], neither answer is proven, and the run starts again (the prototype wrongly fails there). For the same
+   reason `findall` promises only answers that are right, not all of them.
+4. *G only computes.* It is run several times, so it must not print, send or read. The compiler has this check for
+   tabled predicates (reference §13.9). G cannot bind variables outside: the answer is the interval.
+5. *Equal numbers.* `below X X` starts again until the limit of bits, and the answer is `unknown`: equality cannot be decided.
+   `=` on two `precise` would compare intervals, and should be refused by the compiler.
+6. *The form of an interval:* a middle and a small error with one exponent, (M ± R) 2^E, where M is a `bigint` and R an `int`.
+   A product is then one large multiplication instead of four, and very large and very small numbers keep their digits. The
+   prototype has two ends and a fixed point, and loses both advantages.
+
+**Steps**, each with its own tests
+
+0. The LRT core as module `lrt`, with `average` as the example.
+1. `bigint`: shifts by k bits, rounded down and up. The prototype divides by 2^k instead.
+2. `precise`, the operators, `approximate`, `below`, `rtest`; the logistic map as an example.
+3. `limit`, `sqrt`, and the functions by series with range reduction; `from_exact`.
+4. In the compiler: refuse `=` on `precise`, and goals that do more than compute.
+5. Only if measuring shows the need: the arithmetic in C++, and the precision in the process instead of in a clause.
+
+**How to check it**
+
+- every interval holds the number, with few bits too, compared with Python at 100 digits more: the test that found the
+  wrong roundings of `exact`, which the decimals did not show;
+- `exact` and `precise` agree where both can compute;
+- deliberate errors in copies of the module are noticed;
+- time against iRRAM on the same computer: the logistic map of Marcial-Romero, Hernández et al. (2014). Not measured yet.
+
+**Limits.** A loop that runs until two equal numbers differ does not end. Bits that suffice for one part are used for
+all. A wrong bound given to `limit` gives a wrong interval: only a proof can exclude it.
+
+**Open, to decide**
+
+- *Native parts.* The grammar is that of the language, so steps 0 to 3 need no change to the compiler. To come last, when the
+  meaning is settled: literals (`4 * X`, `0.1` read as 1/10), and the checks of step 4.
+- *The names* `precise`, `below`, `approximate`; or those of LRT.
+- *What is new here?* Real PCF, LRT, ERC (Park et al., arXiv 1608.05787) and Clerical (Bauer, Park and Simpson, arXiv 2409.11946) are
+  functional or imperative. One search found no logic language with exact reals; that needs a proper review of
+  the literature. A candidate: answers of `rtest` as solutions of a relation, with failure kept apart from too few bits.
+
 ### Private names in modules
 
 *Status: designed 2026-12-27; done, all 8 steps.*
