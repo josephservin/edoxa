@@ -2524,6 +2524,8 @@ main :-
 | `exact N`, `exact_ratio R` | an `int`; a `rational` (§14.14) |
 | `exact_sqrt R` | the square root of a `rational`; an error if R is negative |
 | `exact_pi`, `exact_e` | the constants |
+| `exact_arctan R`, `exact_exp R` | the arc tangent, in radians, and the power of e, of a `rational` |
+| `exact_log R` | the natural logarithm of a `rational`; an error if R is not above 0 |
 | `+` `-` `*` `/` `~` | exact |
 | `exact_to_decimal X N` | a text with N decimal places, wrong by less than one unit of the last |
 | `enclose X Eps Limit` | `between Lo Hi`: X is in this interval, whose width is at most Eps; wider if Limit steps were not enough, or `unknown` |
@@ -2536,6 +2538,10 @@ main :-
   2. `exact_terms` gives `[]` for it, but `enclose` and `exact_to_decimal` work, also for what is computed from it.
 - A division by a number that is zero, or seems to be, gives `unknown`, and an error in
   `exact_to_decimal`.
+- The functions take a `rational`, not an `exact`: there is no `exact_log exact_pi`.
+- The functions are fastest for arguments near 0, for the logarithm near 1, and slowest for an
+  arc tangent near 1. A hundred places take a fraction of a second, but a thousand places of the arc
+  tangent of 101/100 take more than 15 seconds.
 - A number does not keep its terms: each request computes them again, and so does each place where
   a number is used twice. A thousand decimal places of sqrt 2 + sqrt 6 take about a second.
 

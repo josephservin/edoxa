@@ -67,6 +67,72 @@ private func pi_from  bigint -> exact.
 pi_from K = number (s\ s = bound (big 2 * K - big 1) (K * K) (big 1) (big 0) (pi_from (K + big 1))).
 
 -- ---------------------------------------------------------------------------
+-- Functions of a rational, by continued fractions whose parts are all positive: so each
+-- step is a bound, and no estimate of an error is needed. They need the fewer steps the
+-- smaller the argument is.
+
+-- arctan (U/V) = U / (V + U^2 / (3 V + (2 U)^2 / (5 V + (3 U)^2 / (7 V + ...)))), and above 1
+-- it is pi/2 - arctan (V/U)
+func exact_arctan  rational -> exact.
+exact_arctan R =
+    (if R < ratio 0 1 then ~ (exact_arctan (~ R))
+     else if R = ratio 0 1 then exact 0
+     else if R > ratio 1 1 then half_pi - arctan_small (ratio 1 1 / R)
+     else arctan_small R).
+private func half_pi  exact.
+half_pi = number (s\ s = bound (big 0) (big 2) (big 1) (big 0) (pi_from (big 1))).
+private func arctan_small  rational -> exact.
+arctan_small R = number (s\ sigma U\ sigma V\
+    (U = numerator R, V = denominator R, s = bound (big 0) U (big 1) (big 0) (arctan_from (big 1) (U * U) V))).
+private func arctan_from  bigint -> bigint -> bigint -> exact.
+arctan_from K UU V = number (s\
+    s = bound ((big 2 * K - big 1) * V) (K * K * UU) (big 1) (big 0) (arctan_from (K + big 1) UU V)).
+
+-- The natural logarithm of a number above 0. That of 2^K * M, where 1 =< M < 2, is
+-- K * log 2 + log M
+func exact_log  rational -> exact.
+exact_log R = X :-
+    ( R > ratio 0 1 -> true ; error "exact_log: the number is not above 0" ),
+    ( R < ratio 1 1 -> X = ~ (exact_log (ratio 1 1 / R))
+    ; K = halvings (numerator R div denominator R), M = R / (ratio 2 1 ^ K),
+      ( K = 0 -> X = log_times (big 1) M
+      ; M = ratio 1 1 -> X = log_times (big K) (ratio 2 1)
+      ; X = log_times (big K) (ratio 2 1) + log_times (big 1) M ) ).
+private func halvings  bigint -> int.   -- how often N can be halved before it is 1
+halvings N = (if N < big 2 then 0 else 1 + halvings (N div big 2)).
+
+-- T * log (1 + U/V) = T U / (V + U / (2 + U / (3 V + 4 U / (4 + 4 U / (5 V + 9 U / (6 + ...))))))
+private func log_times  bigint -> rational -> exact.
+log_times T R =
+    (if R = ratio 1 1 then exact 0
+     else number (s\ sigma U\ sigma V\ (V = denominator R, U = numerator R - V,
+         s = bound (big 0) (T * U) (big 1) (big 0) (log_odd (big 1) U V)))).
+private func log_odd  bigint -> bigint -> bigint -> exact.
+log_odd K U V = number (s\   -- the parts (2 K - 1) V and 2 K
+    s = bound ((big 2 * K - big 1) * V) (K * K * U) (big 1) (big 0)
+          (number (t\ t = bound (big 2 * K) (K * K * U) (big 1) (big 0) (log_odd (K + big 1) U V)))).
+
+-- e to the power R. With U/V = R/2 and W = V + U^2 / (3 V + U^2 / (5 V + ...)) it is
+-- (W + U) / (W - U). The first steps are put together until no number is negative: the
+-- larger R is, the more they are.
+func exact_exp  rational -> exact.
+exact_exp R =
+    (if R < ratio 0 1 then exact 1 / exact_exp (~ R)
+     else if R = ratio 0 1 then exact 1
+     else number (s\ sigma U\ sigma V\ (U = numerator R, V = big 2 * denominator R,
+         exp_start (big 1) U V (big 1) U (big 1) (~ U) s))).
+-- the number is (P w + Q) / (R w + S), where w is the rest from the part (2 K - 1) V on
+private type exp_start  bigint -> bigint -> bigint -> bigint -> bigint -> bigint -> bigint -> step -> o.
+exp_start K U V P Q R S T :-
+    A = (big 2 * K - big 1) * V, UU = U * U,
+    P1 = P * A + Q, Q1 = P * UU, R1 = R * A + S, S1 = R * UU,
+    ( R1 >= big 0, S1 >= big 0 -> T = bound P1 Q1 R1 S1 (exp_from (K + big 1) UU V)
+    ; exp_start (K + big 1) U V P1 Q1 R1 S1 T ).
+private func exp_from  bigint -> bigint -> bigint -> exact.
+exp_from K UU V = number (s\
+    s = bound ((big 2 * K - big 1) * V) UU (big 1) (big 0) (exp_from (K + big 1) UU V)).
+
+-- ---------------------------------------------------------------------------
 -- Arithmetic. z = (a xy + b x + c y + d) / (e xy + f x + g y + h), where x and y are the
 -- rests of two numbers. The value at each of the four corners, where x and y are 0 or
 -- infinity, is a pair: a/e, b/f, c/g, d/h.
@@ -192,7 +258,20 @@ output N T X Y W S :-
     ; Hd > big 0, Q = floor_of Ln Ld, Q = floor_of Hn Hd ->
         S = term Q (state (each (after_term Q) T) X Y W)
     ; N = 0, not (Ln = big 0, Hd = big 0) ->
-        S = bound Hn Ln Hd Ld (state (lowest (each (after_bound Ln Ld Hn Hd) T)) X Y W) ).
+        looser Lo Hi (frac Ln1 Ld1) (frac Hn1 Hd1),
+        S = bound Hn1 Ln1 Hd1 Ld1 (state (lowest (each (after_bound Ln1 Ld1 Hn1 Hd1) T)) X Y W) ).
+
+-- Bounds with shorter numbers, for the numbers of a bound go into all that is computed from
+-- it: each is moved outwards by at most an eighth of the width, to a multiple of 1/K
+private type looser  frac -> frac -> frac -> frac -> o.
+looser Lo Hi Lo1 Hi1 :-
+    Lo = frac Ln Ld, Hi = frac Hn Hd, W = Hn * Ld - Ln * Hd,
+    ( Hd > big 0, W > big 0 ->
+        K = power_over (big 8 * Ld * Hd) W (big 1),
+        Lo1 = frac (floor_of (Ln * K) Ld) K, Hi1 = frac (~ (floor_of (~ (Hn * K)) Hd)) K
+    ; Lo1 = Lo, Hi1 = Hi ).
+private func power_over  bigint -> bigint -> bigint -> bigint.   -- the first K, 2K, 4K ... with W*K >= A
+power_over A W K = (if W * K >= A then K else power_over A W (big 2 * K)).
 
 private func floor_of  bigint -> bigint -> bigint.    -- D is positive
 floor_of N D = (N - N mod D) div D.

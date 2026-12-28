@@ -368,14 +368,23 @@ describes it. The decisions:
   whose first term can never be told. An operation puts out bounds if four steps of its inputs give no term;
 - an input that ends is set to infinity;
 - the corners are compared as exact fractions; the input that they differ in most is read next;
+- bounds are rounded outwards, by at most an eighth of their width, to a multiple of 1/2^k (Edalat and Potts, 1997,
+  warn of integers much larger than what they say): deep expressions take less than half the time;
+- arctan, log and exp of a `rational` are continued fractions with positive parts only (Jones and Thron, 1980, §6.1),
+  so each step is a proven bound. arctan above 1 goes by pi/2, log by powers of 2; exp puts its first steps
+  together until no number is negative. Squaring e^(x/2) instead would compute it twice;
 - a request gives an interval that is proven, and has a limit;
 - a type of its own beside `real`, without `=` and `<`, which cannot be decided.
 
 `cont_frac` of Hsin-Hao Yu (Python) was read as a model, not copied: its 64-bit and floating-point numbers
 go wrong after some 85 terms, and an input that ends stops it.
 
-Checked against Python on 2,000 random expressions, a third of them on fractions. Not yet: roots, logarithms and sines of an
-`exact`; keeping the terms that were computed; rounding a result to the nearest decimal for certain.
+Checked against Python on random expressions, also with the functions: the decimals, and that the interval after a few
+steps holds the number. The second is needed: a wrong bound corrects itself when more is read, and the decimals do not show it.
+
+Not yet: roots, logarithms and sines of an `exact` (Lester's reals, functions from a precision to an integer, 2012, may
+suit them better); an arc tangent near 1 to a thousand places in little time; keeping the terms that were computed;
+rounding a result to the nearest decimal for certain.
 
 ### Private names in modules
 
