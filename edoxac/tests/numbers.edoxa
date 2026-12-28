@@ -67,6 +67,8 @@ main :-
    O2 is O1 div 1, O3 is O1 mod (~ 1), O4 is abs (O1 + 1), print [O2, O3, O4], nl,
    print [7 div 2, (~ 7) div 2, 7 mod 3, (~ 7) mod 3, 7 mod (~ 3), min 3 (~ 2), max 3 (~ 2)], nl,
    print [7.0 / 2.0, sqrt 2.0, min 0.5 (~ 0.5), abs (~ 1.5), int_to_real 3], nl,
+   -- as many digits as the number needs: what looks the same is the same
+   print [0.1, 0.1 + 0.2, 0.3, 297.95, 1.0e100, 1.0 / 3.0], nl,
    -- a constant of pi has the type int, but no value
    ( pi c\ ( not (c = 3), known c KC, KC = 0 ) -> print "constant" ; print "none" ), nl,
    ( pi c\ (Out = c) -> print "wrong" ; print "scope" ), nl,

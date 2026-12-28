@@ -1607,9 +1607,16 @@ static std::string quoteString(std::string_view s) {
   return r + "\"";
 }
 
+// With the fewest digits, from 15 on, that read back as the same number: so two
+// numbers that differ never look the same (17 always do)
 static std::string showFloat(double f) {
   char buf[64];
-  snprintf(buf, sizeof buf, "%.15g", f);
+  for (int digits = 15; digits <= 17; digits++) {
+    snprintf(buf, sizeof buf, "%.*g", digits, f);
+    if (strtod(buf, nullptr) == f) {
+      break;
+    }
+  }
   if (!strpbrk(buf, ".eEn")) {
     strcat(buf, ".0");
   }

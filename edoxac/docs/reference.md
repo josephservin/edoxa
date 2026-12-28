@@ -486,7 +486,7 @@ and the default is `det`. It still works, with a warning, and will be removed.
 |---|---|
 | `o` | propositions: goals and processes |
 | `int` | 64-bit integers; a result that does not fit is an error (§13.2) |
-| `real` | IEEE-754 doubles |
+| `real` | IEEE-754 doubles; printed with as many digits as it takes to read the same number back, so `0.1 + 0.2` is `0.30000000000000004`. Two decimals: `printf "%.2f" [r X]`. For decimal fractions without error: `rational` (§14.14) |
 | `string` | UTF-8 strings |
 | `char` | code points |
 | `list A` | `nil`, `X :: Xs`, `[a, b \| T]` |

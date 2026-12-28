@@ -119,7 +119,8 @@ def show(mem, address, depth=0):
     if t.tag == INT:
         return str(t.value)
     if t.tag == FLOAT:
-        s = "%.15g" % struct.unpack("<d", mem.read(t.address + 16, 8))[0]
+        f = struct.unpack("<d", mem.read(t.address + 16, 8))[0]
+        s = next((s for s in ("%.15g" % f, "%.16g" % f) if float(s) == f), "%.17g" % f)
         return s if re.search(r"[.eEn]", s) else s + ".0"
     if t.tag == STR:  # a cell of 16 bytes: the length in arity, the bytes at offset 8
         # (a string of 2^31 bytes or more: arity -1, the length in value); a
