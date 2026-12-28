@@ -1,26 +1,10 @@
 ---
 title: "The Edoxa Language — Manual"
 date: "2026-12-18"
-mainfont: STIXGeneral
-mathfont: STIX Two Math
-monofont: DejaVu Sans Mono
-monofontoptions: "Scale=0.8"
 geometry: margin=2.2cm
 fontsize: 11pt
 colorlinks: true
-header-includes:
-  - \usepackage{fvextra}
-  - \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
-  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
-  - \makeatletter
-  - \AtBeginDocument{\let\KOrigBackslash\textbackslash\DeclareRobustCommand{\textbackslash}[1]{\@ifnextchar\textbar{}{\KOrigBackslash}}}
-  - \usepackage[Latin,Greek]{ucharclasses}
-  - \newfontfamily\greekfont{DejaVu Serif}
-  - \setTransitionTo{Greek}{\greekfont}
-  - \setTransitionFrom{Greek}{\normalfont}
-  - \setTransitionTo{GreekExtended}{\greekfont}
-  - \setTransitionFrom{GreekExtended}{\normalfont}
-  - \makeatother
+documentclass: amsbook
 ---
 
 Edoxa is a logic programming language for agents. It combines

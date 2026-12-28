@@ -1,0 +1,35 @@
+% The look of the documents (make -C edoxac docs): XCharter with its mathematics, and Fira Mono for code.
+% Needs LuaLaTeX. The fonts are named by their files, which TeX Live finds without installing them.
+\usepackage{unicode-math}
+% characters that these fonts do not have, such as ≺ and ✓, are taken from DejaVu
+\directlua{luaotfload.add_fallback("edoxamono", {"DejaVuSansMono:mode=node;"})
+           luaotfload.add_fallback("edoxaserif", {"DejaVuSans:mode=node;"})}
+\setmainfont{XCharter-Roman.otf}[
+  BoldFont=XCharter-Bold.otf, ItalicFont=XCharter-Italic.otf, BoldItalicFont=XCharter-BoldItalic.otf,
+  RawFeature={fallback=edoxaserif}]
+\setmathfont{XCharter-Math.otf}
+\setmonofont{FiraMono-Regular.otf}[
+  BoldFont=FiraMono-Bold.otf, ItalicFont=FiraMono-Regular.otf, ItalicFeatures={FakeSlant=0.2},
+  BoldItalicFont=FiraMono-Bold.otf, BoldItalicFeatures={FakeSlant=0.2},
+  Scale=MatchLowercase, RawFeature={fallback=edoxamono}]
+% XCharter has no accents of ancient Greek: Greek words are set in Noto Serif
+\usepackage[english]{babel}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[greek]{rm}[
+  BoldFont=NotoSerif-Bold.ttf, ItalicFont=NotoSerif-Italic.ttf, BoldItalicFont=NotoSerif-BoldItalic.ttf,
+  Scale=MatchLowercase]{NotoSerif-Regular.ttf}
+\usepackage{microtype}
+% the line over the x of x̄(v), in code: Fira Mono has it only as a character of its own
+\usepackage{newunicodechar}
+\newunicodechar{^^^^0304}{\llap{^^^^00af}}
+% long lines of code are broken
+\usepackage{fvextra}
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
+% amsbook sets the heads of the pages in capitals, but capitals change names: o is not O. And it leaves
+% out the date: it goes below the title
+\makeatletter
+\@ifclassloaded{amsbook}{\AtBeginDocument{%
+  \let\uppercasenonmath\@gobble
+  \g@addto@macro\@title{\\[1.5em]\normalfont\normalsize\@date}}}{}
+\makeatother

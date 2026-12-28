@@ -40,7 +40,7 @@ RT_OBJ      = $(patsubst %.cc,$(BUILD)/%.o,$(RT_SOURCES))
 # frame pointers: the debugger follows them to where a process waits
 RT_CXXFLAGS = -std=c++17 -O2 -g -Wall -fno-omit-frame-pointer
 
-.PHONY: all clean test test-cli test-debugger test-install test-dist install dist
+.PHONY: all docs clean test test-cli test-debugger test-install test-dist install dist
 
 all: $(BUILD)/edoxac $(BUILD)/libedoxart.a $(BUILD)/edoxa
 
@@ -89,6 +89,16 @@ install: all
 	install -m 644 lib/*.edoxa "$(PREFIX)/share/edoxa/lib/"
 	install -m 644 lib/*.c lib/*.h "$(PREFIX)/share/edoxa/lib/"
 	@echo "Installed edoxac, edoxa, and edoxa-lldb in $(PREFIX)/bin, which should be in your PATH"
+
+# The PDFs of the manual and the reference. Needs pandoc and LuaLaTeX, with the fonts xcharter,
+# xcharter-math, fira, noto and dejavu of TeX Live
+DOCS   := ../dokumentation
+PANDOC := pandoc -f markdown+gfm_auto_identifiers --pdf-engine=lualatex -H $(DOCS)/preamble.tex -L $(DOCS)/tables.lua
+docs: $(DOCS)/edoxalang.pdf docs/reference.pdf
+$(DOCS)/edoxalang.pdf: $(DOCS)/edoxalang.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
+	$(PANDOC) --top-level-division=chapter --shift-heading-level-by=-1 $< -o $@
+docs/reference.pdf: docs/reference.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
+	$(PANDOC) $< -o $@
 
 # A package for other computers of the same system and processor:
 # build/edoxa-<version>-<system>-<processor>.tar.gz. Unpacked anywhere, its bin
