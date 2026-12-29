@@ -251,6 +251,28 @@ theorem point {n e : Int} : Holds ((n : K) * 2 ^ e) { m := n, r := 0, e := e } :
   simp only [Int.natCast_zero, Int.sub_zero, Int.add_zero]
   exact ⟨Std.IsPreorder.le_refl _, Std.IsPreorder.le_refl _⟩
 
+/-- |w| is no more than the radius of the ball that `rounded zero (abs M + R) E` gives. -/
+theorem radius_sound {w : K} {u h : Ball} {q : Int} (hu : Holds w u) (hh : round { m := 0, r := u.m.natAbs + u.r, e := u.e } q = .ok h) :
+    -(((h.r : Int) : K) * 2 ^ h.e) ≤ w ∧ w ≤ ((h.r : Int) : K) * 2 ^ h.e := by
+  have m0 := round_middle hh
+  have pw := zpow_pos (K := K) u.e
+  have big : Holds w { m := 0, r := u.m.natAbs + u.r, e := u.e } := by
+    obtain ⟨v, rfl, v1, v2⟩ := holds_iff.mp hu
+    have na := natAbs_bounds (K := K) u.m
+    apply holds_zero <;> rw [Int.natCast_add, Ring.intCast_add]
+    · have := OrderedRing.mul_le_mul_of_nonneg_right (show -(((u.m.natAbs : Int) : K) + ((u.r : Int) : K)) ≤ v by grind) (Std.le_of_lt pw)
+      grind
+    · exact OrderedRing.mul_le_mul_of_nonneg_right (by grind) (Std.le_of_lt pw)
+  have := round_sound big hh
+  unfold Holds at this
+  rw [m0, Int.zero_sub, Int.zero_add, Ring.intCast_neg] at this
+  constructor <;> grind
+
+theorem cube_ball (r : Nat) (e : Int) : ((r : Int) : K) * 2 ^ e * (((r : Int) : K) * 2 ^ e) * (((r : Int) : K) * 2 ^ e) =
+    (((r * r * r : Nat) : Int) : K) * 2 ^ (3 * e) := by
+  rw [show 3 * e = e + e + e by omega, Field.zpow_add two_ne, Field.zpow_add two_ne, Int.natCast_mul, Int.natCast_mul, Ring.intCast_mul, Ring.intCast_mul]
+  grind
+
 theorem logStep_sound {e : K → K} (he : IsExp e) (ar : Archimedean K) {l y : K} {x b c : Ball} {q : Int} (hq : 0 < q)
     (hx : Holds (e l) x) (hy : Holds y b) (r : logStep x b q = .ok c) : Holds l c := by
   unfold logStep at r
@@ -268,22 +290,7 @@ theorem logStep_sound {e : K → K} (he : IsExp e) (ar : Archimedean K) {l y : K
   obtain ⟨d0, hu⟩ := div_sound hn hd hu
   have ev : (1 - (e (l + -y) - 1) / (e (l + -y) + 1)) * e (l + -y) = 1 + (e (l + -y) - 1) / (e (l + -y) + 1) := by grind
   generalize (e (l + -y) - 1) / (e (l + -y) + 1) = w at *
-  -- |w| <= t = H 2^F
-  have m0 := round_middle hh
-  have pw := zpow_pos (K := K) u.e
-  have big : ∀ s : K, -(((u.m.natAbs + u.r : Nat) : Int) : K) * 2 ^ u.e ≤ s → s ≤ (((u.m.natAbs + u.r : Nat) : Int) : K) * 2 ^ u.e →
-      -(((h.r : Int) : K) * 2 ^ h.e) ≤ s ∧ s ≤ ((h.r : Int) : K) * 2 ^ h.e := by
-    intro s s1 s2
-    have := round_sound (holds_zero (by grind) s2) hh
-    unfold Holds at this
-    rw [m0, Int.zero_sub, Int.zero_add, Ring.intCast_neg] at this
-    constructor <;> grind
-  have hw : -(((h.r : Int) : K) * 2 ^ h.e) ≤ w ∧ w ≤ ((h.r : Int) : K) * 2 ^ h.e := by
-    obtain ⟨v, rfl, v1, v2⟩ := holds_iff.mp hu
-    have na := natAbs_bounds (K := K) u.m
-    apply big <;> rw [Int.natCast_add, Ring.intCast_add]
-    · exact OrderedRing.mul_le_mul_of_nonneg_right (by grind) (Std.le_of_lt pw)
-    · exact OrderedRing.mul_le_mul_of_nonneg_right (by grind) (Std.le_of_lt pw)
+  have hw := radius_sound hu hh
   split at r
   · cases r
   next hs =>
@@ -300,11 +307,7 @@ theorem logStep_sound {e : K → K} (he : IsExp e) (ar : Archimedean K) {l y : K
     rw [Field.zpow_neg_one] at this
     grind
   have s := log_step he ar (by grind) (by grind) ev hw.1 hw.2
-  have cu : ((h.r : Int) : K) * 2 ^ h.e * (((h.r : Int) : K) * 2 ^ h.e) * (((h.r : Int) : K) * 2 ^ h.e) =
-      (((h.r * h.r * h.r : Nat) : Int) : K) * 2 ^ (3 * h.e) := by
-    rw [show 3 * h.e = h.e + h.e + h.e by omega, Field.zpow_add two_ne, Field.zpow_add two_ne, Int.natCast_mul, Int.natCast_mul, Ring.intCast_mul, Ring.intCast_mul]
-    grind
-  rw [cu] at s
+  rw [cube_ball] at s
   have := add_sound (add_sound (add_sound hy hu ha1) hu ha2) (holds_zero s.1 s.2) r
   rwa [show y + w + w + (l + -y - (w + w)) = l by grind] at this
 

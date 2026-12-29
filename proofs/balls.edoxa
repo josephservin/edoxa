@@ -1,6 +1,6 @@
 -- Random balls and what the operations of the runtime make of them, for Compare.lean. One line for each: the operation, the number
 -- of bits, M R E of both balls, and M R E of the result, or "bits" "zero" "negative" or "large" if it stopped. precise_open is lib/precise_reals.edoxa with its
--- private names open (check.sh makes it): min, max, sqrt, exp, log, sin and cos are written there, in Edoxa.   Arguments: how many, and a seed
+-- private names open (check.sh makes it): min, max, sqrt, exp, log, sin, cos and arctan are written there, in Edoxa.   Arguments: how many, and a seed
 module balls.
 accumulate precise_open, bigints, processes, lists.
 func next  int -> int.                                          -- a simple random sequence
@@ -38,6 +38,11 @@ angles W A (ball M _ _) :-
     line "spieces" W X F, run (z\ precision W => sin_pieces Y A V (precise 0) (precise 1) z _),
     line "cpieces" W X F, run (z\ precision W => sin_pieces Y A V (precise 0) (precise 1) _ z).
 
+-- arctan_near by itself, for the middle of a ball, with W bits wanted and a precision of P
+type nears  int -> int -> precise -> o.
+nears P W (ball M _ E) :-
+    X = ball M zero E, line "anear" P X (ball zero zero W), run (z\ precision P => z = arctan_near X W).
+
 -- An argument for log: often a power of 2, or close to 1, and mostly above 0
 func positive  int -> precise -> precise.
 positive S (ball M R _) = ball N R1 E :-
@@ -65,6 +70,7 @@ rounds N S0 :-
       line "sqrt" P X Y, run (z\ precision P => z = sqrt X), line "sqrt" P Y X, run (z\ precision P => z = sqrt Y),
       line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
       line "sin" P T Y, run (z\ precision P => z = sin T), line "cos" P T Y, run (z\ precision P => z = cos T), angles (16 + P) (8 + pick S1 30) V, pieces (16 + P) (16 + pick S1 30) V (pick S3 2 * 2 - 1),
+      line "arctan" P V Y, run (z\ precision P => z = arctan V), line "arctan" P Y X, run (z\ precision P => z = arctan Y), nears (P + 10) (1 + pick S1 150) V,
       rounds (N - 1) (next S3) ).
 type main  o.
 main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

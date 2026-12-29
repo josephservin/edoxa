@@ -175,7 +175,8 @@ pi_steps N A B T P = X :-
     ( N = 0 -> X = (A + B) * (A + B) / (precise 4 * T)
     ; A1 = (A + B) / precise 2, D = A - A1, X = pi_steps (N - 1) A1 (sqrt (A * B)) (T - P * D * D) (P + P) ).
 
--- The arc tangent. For x = m +- r it is at most r away from that of m
+-- The arc tangent. For x = m +- r it is at most r away from that of m. Proved in proofs/EdoxaProofs/Arctan.lean,
+-- for a model that proofs/check.sh compares with this text: change both together
 func arctan  precise -> precise.
 arctan (ball M R E) = X :-
     ( bit_length R + E > 0 -> error too_few ; true ),

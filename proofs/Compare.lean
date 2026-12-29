@@ -1,8 +1,8 @@
-/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean and Trig.lean against the runtime and the library: reads the lines of balls.edoxa,
+/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean and Arctan.lean against the runtime and the library: reads the lines of balls.edoxa,
 loops.edoxa and slots.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
 import EdoxaProofs.Log
-import EdoxaProofs.Trig
+import EdoxaProofs.Arctan
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -26,6 +26,8 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "log" => some (log x p)
   | "sin" => some (sin x p)
   | "cos" => some (cos x p)
+  | "arctan" => some (arctan x p)
+  | "anear" => some (arctanNear x y.e.toNat p)
   | "spieces" => some ((·.1) <$> sinPieces x.m.toNat x.e.toNat y.e.toNat p (lit 0) (lit 1))
   | "cpieces" => some ((·.2) <$> sinPieces x.m.toNat x.e.toNat y.e.toNat p (lit 0) (lit 1))
   | "pieces" => some (expPieces x.m.toNat y.m x.e.toNat p.toNat (lit 1))
