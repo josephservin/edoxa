@@ -6,6 +6,7 @@
 // The slot holds a ball and the number of bits it was computed with. It never holds a wrong one, so it does not matter which
 // process stores or in which order, and backtracking undoes nothing. A trial run (a negative number of bits, see
 // lib/precise_reals.edoxa) proves nothing: its balls have a slot of their own, which only a trial with the same number reads.
+// proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
 #include "rt.h"
 
 #include <atomic>

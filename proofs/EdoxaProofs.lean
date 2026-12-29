@@ -7,3 +7,4 @@ import EdoxaProofs.Cancel
 import EdoxaProofs.Assume
 import EdoxaProofs.Ball
 import EdoxaProofs.Loop
+import EdoxaProofs.Graph

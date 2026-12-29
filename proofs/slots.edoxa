@@ -1,0 +1,34 @@
+-- The slots of the nodes below creal (../edoxac/runtime/nodes.cc), for Compare.lean: random sequences of storing, looking and
+-- cleaning, one in each line. A node has one operand, whose slots are watched. Numbers stand for the balls
+--   k P B  store B, made with P bits     ? P B  what is known for P bits, 0 if nothing
+--   o      clean after a request for the operand itself     n  after one for the node above it
+-- Arguments: how many, and a seed
+module slots.
+kind node  type.
+kind formula ::= start int | above node.
+extern runtime {
+    func node  formula -> node = "edoxa_node_new".
+    type node_known  node -> int -> int -> o = "edoxa_node_known".
+    type node_keep  node -> int -> int -> o = "edoxa_node_keep".
+    type node_clean  node -> o = "edoxa_node_clean".
+}
+func next  int -> int.
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func pick  int -> int -> int.
+pick S N = S div 1024 mod N.
+func bits_of  int -> int.                                       -- few different ones, so that they meet
+bits_of K = (if K = 0 then 9223372036854775807 else 32 * (K mod 10 - 5) + (if K mod 10 = 5 then 192 else 0)).
+
+type steps  int -> int -> node -> node -> o.
+steps N S X Y :-
+    ( N = 0 -> nl
+    ; S1 = next S, S2 = next S1, K = pick S1 20, P = bits_of (pick S2 60),
+      ( K < 8 -> node_keep X P N, printf "k %d %d " [i P, i N]
+      ; K < 18 -> ( node_known X P B -> true ; B = 0 ), printf "? %d %d " [i P, i B]
+      ; K = 18, pick S2 4 = 0 -> node_clean X, print "o "
+      ; node_clean Y, print "n " ),
+      steps (N - 1) S2 X Y ).
+type rounds  int -> int -> o.
+rounds N S :- ( N = 0 -> true ; X = node (start N), print "slots ", steps 40 S X (node (above X)), rounds (N - 1) (next (S + N)) ).
+type main  o.
+main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

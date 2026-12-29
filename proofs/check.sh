@@ -57,6 +57,11 @@ open Edoxa
 #print axioms Ball.approx_sound
 #print axioms Ball.approx_ends
 #print axioms Ball.eval_sound
+#print axioms Ball.known_sound
+#print axioms Ball.reach_sound
+#print axioms Ball.request_sound
+#print axioms Ball.request_ends
+#print axioms Ball.compare_sound
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"
@@ -65,16 +70,19 @@ if echo "$out" | tr ',[]' '\n\n\n' | grep -q -E "sorryAx|ofReduceBool|trustCompi
   echo "0 proved, 1 failed"; exit 1
 fi
 echo "$n proved, 0 failed"
-# The models of Ball.lean and Loop.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
+# The models of Ball.lean, Loop.lean and Graph.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
-  mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa .lake/balls.d/ || exit 1
+  mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa slots.edoxa .lake/balls.d/ || exit 1
   sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \
     > .lake/balls.d/precise_open.edoxa || exit 1
   ../edoxac/build/edoxac .lake/balls.d/balls.edoxa -o .lake/balls || exit 1
   ../edoxac/build/edoxac .lake/balls.d/loops.edoxa -o .lake/loops || exit 1
+  ../edoxac/build/edoxac .lake/balls.d/slots.edoxa -o .lake/slots || exit 1
   # loops makes a fifth as many: its runs are long
   n=${1:-5000}
   .lake/balls "$n" "${2:-1}" > .lake/balls.txt && .lake/loops $((n / 5)) "${2:-1}" > .lake/loops.txt || exit 1
+  .lake/slots "$n" "${2:-1}" > .lake/slots.txt || exit 1
+  lake env lean --run Compare.lean < .lake/slots.txt || exit 1
   lake env lean --run Compare.lean < .lake/balls.txt & balls=$!
   lake env lean --run Compare.lean < .lake/loops.txt; loops=$?
   wait $balls && [ $loops = 0 ] || exit 1

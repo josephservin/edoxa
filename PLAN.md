@@ -44,7 +44,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Debugger: `edoxac -g`, and LLDB with commands that follow clauses and processes | done (`edoxac/debug`; `edoxac/tests/debugger.sh`) |
 | Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cc`; `edoxac/tests/debugger/ports.edoxa`) |
 | Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cc`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
-| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (49 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
+| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (54 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
 | `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; GitHub Actions CI in `.github/workflows/ci.yml` |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
@@ -550,7 +550,7 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 
 ### `creal`: real numbers that can be kept
 
-Designed 2026-12-29; steps 1 to 4 are built (reference §14.19). *Computable reals*, for the name: `exact` is taken by the continued fractions, and `ereal` means the reals with +∞ and -∞ elsewhere.
+Designed 2026-12-29; all five steps are done (reference §14.19). *Computable reals*, for the name: `exact` is taken by the continued fractions, and `ereal` means the reals with +∞ and -∞ elsewhere.
 
 **Why.** `precise` computes without floating point, but only inside of `approximate`: a `precise` is an interval with a fixed number of bits, and has no meaning
 outside of the run. So √2 cannot be made in one place, put into a list, and asked for 50 digits in another. A `creal` can. It is the number itself, that is, how to
@@ -625,7 +625,9 @@ end. `=` between two of them is an error (`incomparable creal.`), and so is sort
    takes from outside are computed when F asks for them, not in the order of the nodes. 900 numbers from random formulas agree with `bc` to 35 places. A chain of 100,000 `sqrt (X + 1)` takes 0.37 s (`precise` 0.21), 10,000 `sin (X + 1)` 0.29 s (0.28), 10,000 digits of pi 6.4 ms (6.3).
 4. *Done 2026-12-29:* printing (`showCreal` in `edoxac/runtime/nodes.cc`). `print X` shows the formula as Edoxa writes it, cut at the greatest depth with which it has at most 200 characters. It computes nothing. 898 printed formulas were compiled again, and gave
    the same 35 digits. Not done: `to_json` of a `creal` (decision 7), which stops with an error.
-5. The proof in Lean: if every filled slot holds its number, so does the ball of every node, and the slots filled by a run do too (an extension of `eval_sound`); a trial leaves no slot that a run could use.
+5. *Done 2026-12-29:* the proof in Lean (`proofs/EdoxaProofs/Graph.lean`): whatever any number of processes have looked up, computed, stored and emptied, in any order, each ball that a run with p > 0 bits has for a node holds its number, and nothing below was divided by 0 (`reach_sound`). What a trial stores is any ball at all there.
+   So `approximation` is right (`request_sound`) and ends if its runs do (`request_ends`), and `less`, `greater`, `near` are true (`compare_sound`). Assumed: the functions such as `exp`, as for `precise`; that loading and storing a slot are atomic. The rules of the slots are compared with `edoxac/runtime/nodes.cc` on 5,000 random sequences of 40 steps
+   (`proofs/slots.edoxa`), which notice four deliberate mistakes. Not modelled: the order of the nodes, `digits`, and the text of `by_formula`.
 
 **When it is good enough.** 10,000 steps of the map take at most 1.2 times the time of `precise`, and 60 steps at most twice; a chain of 1,000,000 nodes does not overflow; a million small numbers in a list take less than 200 bytes each.
 

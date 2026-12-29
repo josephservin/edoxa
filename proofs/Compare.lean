@@ -1,6 +1,6 @@
-/- The models of EdoxaProofs/Ball.lean and Loop.lean against the runtime and the library: reads the lines of balls.edoxa and
-loops.edoxa, and computes each result again. -/
-import EdoxaProofs.Loop
+/- The models of EdoxaProofs/Ball.lean and Graph.lean against the runtime and the library: reads the lines of balls.edoxa,
+loops.edoxa and slots.edoxa, and computes each result again. -/
+import EdoxaProofs.Graph
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -37,8 +37,20 @@ def sameAnswer : Answer → List String → Option Bool
   | .unknown, r => some (r == ["unknown"])
   | _, _ => some false
 
+/-- slots.edoxa: the steps again; `asked` says whether there was a request for the node itself. -/
+def sameSlots (n : Node) (asked : Bool) : List String → Option Bool
+  | [] => some true
+  | "k" :: p :: b :: rest => do sameSlots (n.keep (← p.toInt?) (lit (← b.toInt?))) asked rest
+  | "?" :: p :: b :: rest => do
+    let b ← b.toInt?
+    if n.known (← p.toInt?) = (if b = 0 then none else some (lit b)) then sameSlots n asked rest else some false
+  | "o" :: rest => sameSlots (n.empty false) true rest
+  | "n" :: rest => sameSlots (n.empty (!asked)) asked rest
+  | _ => none
+
 def check1 (l : String) : Option Bool := do
   match l.splitOn " " with
+  | "slots" :: rest => sameSlots {} false rest
   | "limit" :: p :: a :: s :: b :: m :: r :: e :: rest =>
     let z := limit (madeLimit (← a.toInt?) (← s.toInt?) (← b.toInt?) (← m.toInt?) (← r.toInt?) (← e.toInt?)) (← p.toInt?)
     some (show' z == " ".intercalate rest)
