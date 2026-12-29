@@ -9,7 +9,7 @@ accumulate rationals.
 kind exact  type.
 incomparable exact.
 
--- What a request finds: the number is in [Lo, Hi]
+-- What a request finds: the number is in [Lo, Hi]. print shows it as 1.41421356 +- 5e-9 (showInterval in runtime/bigint.cc)
 kind enclosure ::= between rational rational | unknown.
 -- what compare_within finds
 kind comparison ::= less | greater | near | undecided.

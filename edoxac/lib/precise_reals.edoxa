@@ -265,6 +265,13 @@ repeats approximate.
 approximate G Eps = R :-
     ( Eps =< ratio 0 1 -> error "approximate: the width must be above 0" ; true ),
     R = approximate_from G Eps (bit_length (numerator Eps) - bit_length (denominator Eps) - 4) 64 no_run.
+-- precise_to_decimal G N: such a number to N decimal places, wrong by less than one unit of the last one
+func precise_to_decimal  (precise -> o) -> int -> string.
+repeats precise_to_decimal.
+precise_to_decimal G N = S :-
+    ( N < 0 -> error "precise_to_decimal: the number of places is negative" ; true ),
+    ( approximate G (ratio 1 10 ^ (N + 1)) = between Lo Hi -> S = rational_to_decimal ((Lo + Hi) / ratio 2 1) N
+    ; error "precise_to_decimal: 2^20 bits do not suffice, or the goal has no solution" ).
 -- T: a unit of 2^T is at most Eps / 8. The answer is rounded to it. L: the run before, if it came to an end
 private func approximate_from  (precise -> o) -> rational -> int -> int -> run -> enclosure.
 approximate_from G Eps T P L = R :-

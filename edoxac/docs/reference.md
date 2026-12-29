@@ -2626,6 +2626,10 @@ main :-
 | `compare_within X Y Eps` | `less` or `greater`, which is certain; `near`: they differ by at most Eps, and may be equal; `undecided` |
 | `exact_terms X N Limit` | the first N terms, fewer if they end or Limit steps do not tell them |
 
+- **`print` shows an interval as a number and its error**: `between Lo Hi` as `1.41421356 +- 5e-9`, or `1.5 +- 0.5` for the numbers
+  from 1 to 2. The error is one digit at the last place shown. It is rounded up, so that the number is always inside of what is
+  shown. An interval of one number is this number, exactly: `5`, `3/8`. So `+-` tells that a number is known only so far. The same
+  holds for `term_to_string` and `%s`; the bounds themselves are in the term, `R = between Lo Hi`.
 - **Equality cannot be decided**, so there are no `<` and `>=`, and `=` between two such numbers is an
   error (§13.10): use `compare_within`.
 - **How two numbers are compared.** Each step that is read can only narrow the interval in which a
@@ -2728,8 +2732,8 @@ type orbit  int -> precise -> precise -> o.
 orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).
 
 main :-
-    approximate (x\ orbit 60 (43 / 64) x) (ratio 1 1000000) = between Lo Hi,
-    print (rational_to_decimal Lo 5), nl.             -- 0.31545; with real it is 0.75715
+    print (approximate (x\ orbit 60 (43 / 64) x) (ratio 1 1000000)), nl,  -- 0.31544513 +- 7e-8; with real it is 0.75715
+    print (precise_to_decimal (x\ x = sqrt 2) 30), nl.                    -- 1.414213562373095048801688724210
 ```
 
 | Name | Meaning |
@@ -2742,7 +2746,8 @@ main :-
 | `sin X`, `cos X` | of an angle in radians, of any size |
 | `arctan X`, `precise_pi` | the angle between -π/2 and π/2 whose tangent is X; π |
 | `limit F` | the number x with abs (F n - x) =< 2^-n for all n >= 0; F is a function from `int` to `precise` |
-| `approximate G Eps` | `between Lo Hi`: a number for which G holds is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice. G is a predicate of one `precise`. Fails if G is false |
+| `approximate G Eps` | `between Lo Hi`: a number for which G holds is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice. G is a predicate of one `precise`. Fails if G is false. `print` shows the interval as `1.41421356 +- 5e-9` (§14.15) |
+| `precise_to_decimal G N` | such a number as a text with N decimal places, wrong by less than one unit of the last one; an error if there is none |
 | `below X Y` | true if X < Y, false if X >= Y |
 | `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are right, and one or both are found |
 

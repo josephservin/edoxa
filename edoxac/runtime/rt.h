@@ -267,6 +267,7 @@ std::string showBig(edoxaTerm *t);
 // Fractions of them
 bool isRat(const edoxaTerm *t);
 std::string showRat(edoxaTerm *t);
+std::string showInterval(edoxaTerm *t); // "" if it is none
 int compareRat(edoxaTerm *a, edoxaTerm *b);
 
 edoxaTerm *edoxa_list(const edoxaVec &elems, edoxaTerm *tail = nullptr); // tail: [] if not given

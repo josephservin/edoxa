@@ -627,6 +627,57 @@ std::string showRat(edoxaTerm *t) { // 3/4, and 5 for a whole number
   return isOne(r.d) ? decimal(r.n) : decimal(r.n) + "/" + decimal(r.d);
 }
 
+// q * 10^-d
+static std::string scaled(const Big &q, int64_t d) {
+  Big a = d < 0 ? mul(q, power(ofInt(10), (uint64_t)-d)) : q;
+  a.neg = false;
+  std::string s = decimal(a);
+  if (d > 0) {
+    if (s.size() <= (size_t)d) {
+      s.insert(0, (size_t)d + 1 - s.size(), '0');
+    }
+    s.insert(s.size() - (size_t)d, ".");
+  }
+  return q.neg ? "-" + s : s;
+}
+// between Lo Hi, for rationals Lo =< Hi (kind enclosure, lib/exact_reals.edoxa): the middle in decimals, and an error of one
+// digit at its last place, as in 1.41421 +- 0.00003, 1.41421356 +- 5e-9. The error is rounded up, so that what is shown
+// holds the whole interval. An interval of one number is this number. Else ""
+std::string showInterval(edoxaTerm *t) {
+  if (t->tag != T_STRUCT || t->arity != 2 || t->cid != EDOXA_CTOR("between", 0)) {
+    return "";
+  }
+  edoxaTerm *a = deref(t->args()[0]), *b = deref(t->args()[1]);
+  if (!isRat(a) || !isRat(b)) {
+    return "";
+  }
+  Rat lo = getRat(a), hi = getRat(b);
+  Big l = mul(lo.n, hi.d), h = mul(hi.n, lo.d), den = mul(ofInt(2), mul(lo.d, hi.d));
+  Big sum = add(l, h, false), width = add(h, l, true); // the middle is sum / den, the error width / den
+  if (width.neg) {
+    return "";
+  }
+  if (width.m.empty()) {
+    return showRat(a);
+  }
+  // the most places d for which the error, with that of rounding the middle, is at most 9 units of the last one
+  int64_t d = (int64_t)floor(((double)bitsOf(den.m) - (double)bitsOf(width.m) + 1) * 0.30102999566398120) + 1;
+  for (;; --d) {
+    Big up = power(ofInt(10), (uint64_t)std::max<int64_t>(d, 0)), down = power(ofInt(10), (uint64_t)std::max<int64_t>(-d, 0));
+    Rat mid{mul(sum, up), mul(den, down)};
+    Big q = whole(mid, NEAREST), off = add(mid.n, mul(q, mid.d), true);
+    off.neg = false;
+    Rat err{add(off, mul(width, up), false), mid.d};
+    Big e = whole(err, CUT);
+    if (cmpBig(mul(e, err.d), err.n) < 0) {
+      e = add(e, ofInt(1), false);
+    }
+    if (cmpBig(e, ofInt(9)) <= 0) {
+      return scaled(q, d) + " +- " + (d > 5 || d < -5 ? decimal(e) + "e" + std::to_string(-d) : scaled(e, d));
+    }
+  }
+}
+
 EDOXA_FN edoxa_rat_of_ints(edoxaTerm **a) {
   int64_t n = edoxa_int_value(deref(a[0])), d = edoxa_int_value(deref(a[1]));
   return ret(a[2], Rat{ofInt(n), ofInt(d)});

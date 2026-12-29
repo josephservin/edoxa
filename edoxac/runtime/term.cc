@@ -1728,6 +1728,9 @@ std::string showTerm(edoxaTerm *t, bool quoteStrings) {
   if (isRat(t)) {
     return showRat(t);
   }
+  if (std::string s = showInterval(t); !s.empty()) {
+    return s;
+  }
   if (!strcmp(t->name(), "::") && t->arity == 2) {
     std::string s = "[" + showTerm(t->args()[0]);
     edoxaTerm *r = deref(t->args()[1]);
@@ -1791,8 +1794,8 @@ static std::string showArg(edoxaTerm *t) {
   bool compound = t->tag == T_APP || (isFunVal(t) && printable(t)) || (t->tag == T_STRUCT && t->arity > 0 && (!isBig(t) || isNegativeBig(t)) && strcmp(t->name(), "::") && strcmp(t->name(), "{}")) ||
                   (t->tag == T_INT && t->i < 0) || (t->tag == T_FLOAT && t->f < 0);
   std::string s = showTerm(t);
-  if (isRat(t)) {
-    compound = s[0] == '-' || s.find('/') != s.npos;
+  if (isRat(t) || !showInterval(t).empty()) {
+    compound = s[0] == '-' || s.find_first_of("/ ") != s.npos;
   }
   return compound ? "(" + s + ")" : s;
 }
@@ -1819,7 +1822,7 @@ Doc docOf(edoxaTerm *t, bool arg) {
   t = deref(t);
   Doc D;
   edoxaVec xs;
-  bool st = t->tag == T_STRUCT && t->arity > 0 && !isBig(t) && !isRat(t);
+  bool st = t->tag == T_STRUCT && t->arity > 0 && !isBig(t) && !isRat(t) && showInterval(t).empty();
   bool cons = st && t->arity == 2 && !strcmp(t->name(), "::");
   if (cons && listToVector(t, xs)) {
     D.open = "[", D.close = "]", D.list = true;
