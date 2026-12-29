@@ -18,6 +18,8 @@ type main  o.
 main :-
     near 50 (x\ x = exp (precise 1)), near 30 (x\ x = exp (precise 50)), near 60 (x\ x = exp (p (~ 201) 2)), near 50 (x\ x = exp (q (ratio 1 10 ^ 30))),
     near 50 (x\ x = log (precise 2)), near 50 (x\ x = log (precise 10)), near 30 (x\ x = log (q (ratio 1 10 ^ 40))), near 50 (x\ x = log (q (ratio 1 1 + (ratio 1 10 ^ 30)))),
+    -- a long number: the digits were computed with Python
+    near 1000 (x\ x = exp (~ (sqrt (precise 2)) / precise 3)),
     -- exp of 0 and log of 1 are known exactly
     near 5 (x\ ( below (exp (precise 0)) (precise 1) -> x = precise 5 ; below (precise 0) (log (precise 1)) -> x = precise 6 ; x = precise 7 )),
     near 20 (x\ x = log (exp (precise 1000))), near 20 (x\ x = exp (log (p 1 7))), near 20 (x\ x = power (precise 2) (p 1 2) - sqrt (precise 2)),

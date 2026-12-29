@@ -88,22 +88,44 @@ exp (ball M R E) = X :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
     ( bit_length R + E > 0 -> error too_few ; B > 61 -> error "exp: the exponent is too large" ; true ),
     ( M = zero -> Z = precise 1
-    ; S = max 0 (B + root P), W = P + S + 2 * bit_length (big P) + 8,
-      precision W => ( Y = ball M zero (E - S), Z = squared S (exp_sum Y (S - B) W) ) ),
+    ; S = max 0 (B + 16), W = P + S + 2 * bit_length (big P) + 8,
+      precision W => ( exp_pieces (shift (abs M) (E - S + W)) (if M < zero then big (~ 1) else big 1) (S - B) W (precise 1) Y,
+                       Z = squared S (Y + Y * ball zero (big 1) (1 - W)) ) ),      -- the digits of y after the W-th are cut off
     ( R = zero -> C = precise 1 ; C = precise 1 + ball zero R (E + 1) ), X = Z * C.
-private func root  int -> int.                      -- a number near the root of P, at least 1
-root P = R :- ( big_to_int (isqrt (big P)) R -> true ; R = 1 ).
 private func squared  int -> precise -> precise.
 squared S X = (if S = 0 then X else squared (S - 1) (X * X)).
 
--- 1 + y + ... + y^N / N!, for abs y < 2^-Q, Q >= 1. The rest is below 2 abs y^(N+1) =< 2^(1 - Q (N+1))
-private func exp_sum  precise -> int -> int -> precise.
-exp_sum Y Q W = terms 1 N Y (precise 1) (precise 1) + ball zero (big 1) (1 - Q * (N + 1)) :- N = W div Q + 1.
-private func terms  int -> int -> precise -> precise -> precise -> precise.
-terms I N Y T S = X :- ( I > N -> X = S ; T1 = T * Y / precise I, X = terms (I + 1) N Y T1 (S + T1) ).
+-- "Bit-burst" (R. P. Brent and P. Zimmermann, Modern Computer Arithmetic, 2010, section 4.9): y = Y / 2^W < 2^-A is
+-- cut into pieces r = H / 2^B of growing length. A short one has short powers, a long one is small and needs few terms.
+-- Here Z = Z0 e^(G y), G = +-1
+private type exp_pieces  bigint -> bigint -> int -> int -> precise -> precise -> o.
+exp_pieces Y G A W Z0 Z :-
+    ( Y = zero -> Z = Z0
+    ; first_piece Y A W H B,
+      ( H = zero -> Z1 = Z0
+      ; F = (k\ big k), N = terms F (B - bit_length H) W 1 0, Z1 = Z0 * series F (G * H) B N W ),
+      exp_pieces (Y - shift H (W - B)) G B W Z1 Z ).
+private type first_piece  bigint -> int -> int -> bigint -> int -> o.
+first_piece Y A W H B :- B = min W (max (A + 8) (3 * A)), H = shift Y (B - W).
+
+-- 1 + t1 + ... + tN +- 2^-W with tk = h^k / (2^(B k) F 1 ... F k). terms finds the least N for which abs tN < 2^-W is
+-- certain, if abs h / 2^B < 2^-Q, Q >= 0. The rest is then below 2^-W too, for F k = k as for alternating signs
+private func terms  (int -> bigint) -> int -> int -> int -> int -> int.
+terms F Q W I L = X :- L1 = L + bit_length (F I) - 1, ( Q * I + L1 >= W -> X = I ; X = terms F Q W (I + 1) L1 ).
+private func series  (int -> bigint) -> bigint -> int -> int -> int -> precise.
+series F H B N W = precise 1 + ball T zero (~ (B * N)) / ball Q zero 0 + ball zero (big 1) (~ W) :- split F H B last 0 N _ Q T.
+
+-- Binary splitting: P = h^(C-A), Q = F (A+1) ... F C, and T / (2^(B (C-A)) Q) is the sum of the terms A+1 to C, divided by
+-- the term A. All is exact, and most products are of numbers of equal length. The last P of all is not needed
+private kind part ::= inner | last.
+private type split  (int -> bigint) -> bigint -> int -> part -> int -> int -> bigint -> bigint -> bigint -> o.
+split F H B L A C P Q T :-
+    ( C = A + 1 -> P = H, Q = F C, T = H
+    ; D = (A + C) div 2, split F H B inner A D P1 Q1 T1, split F H B L D C P2 Q2 T2,
+      ( L = last -> P = zero ; P = P1 * P2 ), Q = Q1 * Q2, T = shift (T1 * Q2) (B * (C - D)) + P1 * T2 ).
 
 -- Sine and cosine. For x = m +- r they are at most r away from those of m. No pi is needed: the angle
--- is halved S times and the pair doubled as often, which costs two bits each time
+-- is halved K times and the pair doubled as often, which costs two bits each time
 func sin  precise -> precise.
 sin X = S + precise 0 :- sin_cos X S _.
 func cos  precise -> precise.
@@ -113,18 +135,24 @@ sin_cos (ball M R E) S C :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
     ( ( bit_length R + E > 0 ; B > 1048576 ) -> error too_few ; true ),
     ( M = zero -> S0 = precise 0, C0 = precise 1
-    ; K = max 0 (B + root P), W = P + 2 * K + 2 * bit_length (big P) + 8,
-      precision W => ( S1 = sin_sum (ball M zero (E - K)) (K - B) W, C1 = sqrt (precise 1 - S1 * S1), doubled K S1 C1 S0 C0 ) ),
+    ; K = max 0 (B + 8), W = P + 2 * K + 2 * bit_length (big P) + 8, A = K - B, V = W + A, U = ball zero (big 1) (~ V),
+      precision W => ( sin_pieces (shift (abs M) (E - K + V)) A V (precise 0) (precise 1) S2 C2, S1 = S2 + U,
+                       doubled K (if M < zero then ~ S1 else S1) (C2 + U) S0 C0 ) ),
     ( R = zero -> S = S0, C = C0 ; S = S0 + ball zero R E, C = C0 + ball zero R E ).
 private type doubled  int -> precise -> precise -> precise -> precise -> o.
 doubled K S C S0 C0 :- ( K = 0 -> S0 = S, C0 = C ; T = S + S, doubled (K - 1) (T * C) (precise 1 - T * S) S0 C0 ).
 
--- y - y^3/3! + ... +- y^(2N+1) / (2N+1)!, for abs y < 2^-Q, Q >= 1. The terms become smaller and their
--- signs alternate, so the rest is below the next one, which is below 2^(-Q (2N+3))
-private func sin_sum  precise -> int -> int -> precise.
-sin_sum Y Q W = sin_terms 1 N (~ (Y * Y)) Y Y + ball zero (big 1) (~ (Q * (2 * N + 3))) :- N = W div (2 * Q) + 1.
-private func sin_terms  int -> int -> precise -> precise -> precise -> precise.
-sin_terms I N V T S = X :- ( I > N -> X = S ; T1 = T * V / precise (2 * I * (2 * I + 1)), X = sin_terms (I + 1) N V T1 (S + T1) ).
+-- Sine and cosine of y0 + y from those of y0, for y = Y / 2^V < 2^-A, in pieces as for exp. The sine of a piece r is
+-- r (1 - r^2 / (2 3) + r^4 / (2 3 4 5) - ...), and its cosine is positive
+private type sin_pieces  bigint -> int -> int -> precise -> precise -> precise -> precise -> o.
+sin_pieces Y A V S0 C0 S C :-
+    ( Y = zero -> S = S0, C = C0
+    ; first_piece Y A V H B,
+      ( H = zero -> S1 = S0, C1 = C0
+      ; F = (k\ big (2 * k * (2 * k + 1))), N = terms F (2 * (B - bit_length H)) (V - A) 1 0,
+        X = ball H zero (~ B) * series F (~ (H * H)) (2 * B) N (V - A), Z = sqrt (precise 1 - X * X),
+        S1 = S0 * Z + C0 * X, C1 = C0 * Z - S0 * X ),
+      sin_pieces (Y - shift H (V - B)) B V S1 C1 S C ).
 
 -- pi, by Gauss and Legendre. After N steps the error is below pi^2 2^(N+4) e^(-pi 2^(N+1)) (E. Salamin,
 -- Computation of pi using arithmetic-geometric mean, 1976), which for N >= 1 is below 2^(-2^(N+2))

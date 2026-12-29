@@ -511,9 +511,11 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    *Done 2026-12-28:* the operations of a ball in C++ (`runtime/bigint.cc`; `tests/ball_test.edoxa` has them in Edoxa and compares). 60 steps: 0.3 ms
    instead of 1.5, 1,000 steps 3.4 instead of 15; now 3 to 4 times slower than iRRAM on the map, 0.5 to 11 times on the constants. The precision stays in a
    clause: looking it up takes about 5% of the time.
-6. Not begun; from Brent and Zimmermann, *Modern Computer Arithmetic*, tried outside of the library (paper, section 8.3): binary splitting with bit-burst (§4.9) for
-   `exp`, `sin`, `cos`, `arctan` with many digits (e to 10,000 places in 9 ms instead of 59; no gain at 1,000; its error bound is to be proved), rectangular
-   splitting (§4.4.3) for the middle range, then Toom-Cook 3 and a transform for products (the transform wins from about 80,000 bits).
+6. *Done 2026-12-28:* binary splitting with bit-burst (Brent and Zimmermann, *Modern Computer Arithmetic*, §4.9) for `exp`, `sin`, `cos`, and so for `log` and `arctan`, at
+   every length; the proof of the bound and the tests are in the paper, section 8.4. 10,000 places: e 9 ms instead of 57, sin 1 12 instead of 154, log 2 35 instead
+   of 112, arctan 1/3 55 instead of 218. Rectangular splitting (§4.4.3) is not needed any more.
+7. Not begun: a number theoretic transform for products (tried: faster than Karatsuba from 50,000 to 80,000 bits, 4 times at 2^20). Toom-Cook 3 was tried in a simple
+   version and is not worth a step of its own: no gain below 250,000 bits.
 
 **How to check it**
 

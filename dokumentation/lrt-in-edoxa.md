@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten and the operations on balls moved into the runtime, the factor is 0.5 to 11. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten the operations on balls moved into the runtime, and the series summed by binary splitting, the factor is 0.2 to 6. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -228,7 +228,7 @@ approximate (x\ orbit 60 (precise_ratio (ratio 43 64)) x) (ratio 1 1000000)
 From LRT it takes `rtest`, with the same meaning and the same two solutions, and the rule that lack of information is not falsehood. A
 sharp comparison, `below`, exists as well; on equal numbers it ends with `unknown`. Around this there are
 
-- `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$. `exp` and `sin` sum a series after halving the argument; `log` and `arctan` correct an unproven first value by one
+- `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$. `exp` and `sin` sum a series after halving the argument, by binary splitting (section 8.4); `log` and `arctan` correct an unproven first value by one
   proven step; $\pi$ uses the arithmetic-geometric mean [@Salamin1976; @Brent1976] with Salamin's bound for the error;
 - `limit F`, for a function with $|F(n)-x| \le 2^{-n}$. The programmer answers for this bound;
 - `from_exact`, a bridge from the third type of the library, `exact`. Its numbers are continued fractions, computed on demand by Gosper's arithmetic
@@ -388,20 +388,43 @@ up to 640 bits without allocating memory, and rounds. The definitions in Edoxa w
 : Times in milliseconds: the first version, with the new integers, and with the ball operations in the runtime as well. A dash means that only the factor was recorded.
 
 The gain is largest where the numbers are short, as expected: 60 steps are five times faster than with the new integers alone, 10,000 steps one and a half times. On the logistic map `precise` is now about 3 to 4 times slower than iRRAM at every length. For
-$e$ up to 1,000 places it is faster. The largest factors, about 11, are those of $\sin 1$ and $\arctan\frac13$ at 10,000 places. There the series are the likely cause: `precise` sums them term by term, one long product for each term.
+$e$ up to 1,000 places it is faster. The largest factors, about 11, are those of $\sin 1$ and $\arctan\frac13$ at 10,000 places. There the series were the likely cause: at this stage `precise` summed them term by term, one long product for each term.
 
-**What the literature offers next.** Brent and Zimmermann describe two better ways to sum such a series [@BrentZimmermann2010, sections 4.4.3 and 4.9]. We tried both for the exponential function, as programs in Edoxa on the same integers; they are not part of the library, and the error bound of the second has not been worked out.
+## After the series are summed by binary splitting
 
-| Places | Number | library | rectangular splitting | binary splitting |
-|---:|:---|---:|---:|---:|
-| 1,000 | $e$ | 0.82 | – | 0.86 |
-| | $e^{\sqrt2-1}$ | 1.05 | 0.90 | 2.00 |
-| 10,000 | $e$ | 58.7 | – | 8.9 |
-| | $e^{\sqrt2-1}$ | 132 | 50 | 42 |
+`exp`, `sin` and `cos` now sum their series by *binary splitting* [@BrentZimmermann2010, section 4.9]; `log` and `arctan`, which correct a first value with them, gain as well. The reduced argument is cut into pieces $r = h/2^b$, each about three times as long
+as all before it. The first pieces are short numbers, the later ones are small and need few terms, and $\mathrm e^{x}$ is the product of the $\mathrm e^{r}$. For each piece the sum is computed exactly, as one fraction $T/(2^{bN}Q)$, by joining the
+two halves of the sum; so nearly all products are of integers of equal length, where fast multiplication pays.
 
-: Times in milliseconds, the best of three runs; for rectangular splitting the best of 20 settings. Binary splitting takes the argument in pieces of growing length ("bit-burst").
+**The bound.** Let $W$ be the number of bits, $|r| < 2^{-q}$ with $q \ge 0$, and let $N$ be such that $qN + \sum_{k\le N}\lfloor\log_2 k\rfloor \ge W$. Then $|r|^N/N! < 2^{-W}$, and since $|r|<1$ and $N \ge 1$ the terms left out are together at most
+$$\frac{|r|^N}{N!}\sum_{j\ge1}\Big(\frac{|r|}{N+1}\Big)^{j} = \frac{|r|^N}{N!}\cdot\frac{|r|}{N+1-|r|} < 2^{-W}.$$
+For the sine of $r$, divided by $r$, the terms alternate and decrease, so the rest is below the first one left out. The digits of the argument after the last piece are worth $\theta < 2^{-W}$; they change $\mathrm e^x$ by a factor $1 \pm 2^{1-W}$ at most, and
+sine and cosine by at most $\theta$. All these bounds are added to the ball. The other steps are operations on balls, which keep account of themselves.
 
-Binary splitting pays for long numbers only, so a library needs both and a threshold. Faster multiplication matters later still: a number theoretic transform, tried in C++, overtook our Karatsuba multiplication at about 80,000 bits, or 25,000 decimal places.
+We compared 2,400 random results, with 16 to 4,096 bits, with values computed independently in Python: every ball held the number. With the spare bits removed, again none was wrong. Deliberate errors in the sums, the signs and in the bound for the cut-off digits of $\mathrm e^x$ were found. The explicit bounds of the sine could be
+removed without being missed, because doubling the angle widens the ball by more; for them we rely on the argument above.
+
+| Task | Places | term by term | binary splitting | iRRAM | splitting / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| $e$ | 50 | 0.160 | 0.152 | 0.346 | 0.4 |
+|  | 1,000 | 0.826 | 0.650 | 1.34 | 0.5 |
+|  | 10,000 | 56.9 | 9.20 | 38.6 | 0.2 |
+| $\log 2$ | 50 | 0.389 | 0.357 | 0.347 | 1.0 |
+|  | 1,000 | 1.92 | 1.85 | 1.25 | 1.5 |
+|  | 10,000 | 112 | 35.2 | 29.0 | 1.2 |
+| $\sin 1$ | 50 | 0.207 | 0.205 | 0.112 | 1.8 |
+|  | 1,000 | 1.37 | 0.768 | 0.489 | 1.6 |
+|  | 10,000 | 154 | 11.9 | 15.5 | 0.8 |
+| $\arctan\frac13$ | 50 | 0.392 | 0.504 | 0.092 | 5.5 |
+|  | 1,000 | 2.53 | 2.58 | 0.432 | 6.0 |
+|  | 10,000 | 218 | 55.0 | 20.9 | 2.6 |
+
+: Times in milliseconds, both methods with the ball operations in the runtime.
+
+For $e$ and $\sin 1$ the argument has few digits, which is the best case for this method. For $\sqrt2-1$, a number with all its digits, $\mathrm e^x$ to 10,000 places takes 26 ms instead of 130, and $\sin x$ 44 ms instead of 190. No threshold is needed: with the argument halved 16 times for $\mathrm e^x$ and 8 times for the sine, the
+new method is about as fast as the old one for few digits. What remains slow is $\arctan$ with few digits, which computes sine and cosine several times.
+
+**What may come next** is the multiplication. A number theoretic transform, tried in C++, overtakes our Karatsuba multiplication at 50,000 to 80,000 bits, and is almost four times as fast at a million. A simple version of Toom and Cook's method with three pieces brought nothing below 250,000 bits, where the transform is already ahead.
 
 ## Against earlier LRT
 
@@ -442,9 +465,9 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and up to 11 times on others.
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 6 times on others; for $e$ it is faster.
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And for many digits its functions sum their series in a simple way. The last is the easiest to repair.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
 
 # Appendix: how to repeat the measurements {-}
 
@@ -464,6 +487,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, and those of section 8.3 with the commit after it. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}
