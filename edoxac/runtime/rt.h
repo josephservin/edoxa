@@ -268,6 +268,8 @@ std::string showBig(edoxaTerm *t);
 bool isRat(const edoxaTerm *t);
 std::string showRat(edoxaTerm *t);
 std::string showInterval(edoxaTerm *t); // "" if it is none
+std::string showCreal(edoxaTerm *t);    // "" if it is none
+std::string showArg(edoxaTerm *t);      // in parentheses, if it needs them as an argument
 int compareRat(edoxaTerm *a, edoxaTerm *b);
 
 edoxaTerm *edoxa_list(const edoxaVec &elems, edoxaTerm *tail = nullptr); // tail: [] if not given

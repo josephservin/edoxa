@@ -9,6 +9,8 @@
 #include "rt.h"
 
 #include <atomic>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #define EDOXA_FN extern "C" int32_t
@@ -210,4 +212,123 @@ EDOXA_FN edoxa_node_clean(edoxaTerm **a) {
     });
   }
   return 1;
+}
+
+// ---- a creal as text ----
+namespace {
+
+// The formula down to some depth, as Edoxa writes it, with ... for what is below. Nothing is computed. A number that is used twice
+// is written twice, so the text could be of any length, and writing it stops when it is longer than the limit
+struct FormulaText {
+  static constexpr size_t Limit = 200;
+  std::string out;
+  bool cut = false, unknown = false; // there is more below; a formula of another module
+
+  enum Level { SUM, PRODUCT, FACTOR, ARGUMENT }; // what may stand there without parentheses: 1 + 2, 1 * 2, sin 1, 1
+
+  void operation(edoxaTerm *x, const char *op, edoxaTerm *y, Level own, Level at, int depth) {
+    bool paren = own < at;
+    size_t start = out.size();
+    out += paren ? "(" : "";
+    size_t inner = out.size();
+    write(x, own, depth - 1);
+    out += op;
+    write(y, (Level)(own + 1), depth - 1);
+    if (out.compare(inner, out.npos, std::string("...") + op + "...") == 0) { // says nothing
+      out.resize(start);
+      out += "...";
+      return;
+    }
+    out += paren ? ")" : "";
+  }
+  void number(const std::string &s, Level at, bool whole) {
+    if (!whole && s.size() > Limit) {
+      out += "...";
+      return;
+    }
+    Level own = s[0] == '-' ? SUM : s.find('/') != s.npos ? PRODUCT : ARGUMENT; // -1/2 as an operand always gets parentheses
+    bool paren = own < at || (s[0] == '-' && !whole);
+    out += paren ? "(" + s + ")" : s;
+  }
+  void write(edoxaTerm *node, Level at, int depth, bool root = false) {
+    node = deref(node);
+    if (out.size() > Limit || unknown) {
+      return;
+    }
+    edoxaTerm *t = deref(nodeArg(node)->formula);
+    if (t->tag != T_STRUCT) {
+      unknown = true;
+      return;
+    }
+    std::string f = t->name();
+    edoxaTerm **a = t->args();
+    if (f == "whole" || f == "fraction") {
+      return number(showTerm(a[0]), at, root);
+    }
+    if (f == "pi") {
+      out += "creal_pi";
+      return;
+    }
+    if (depth == 0) {
+      out += "...";
+      cut = true;
+      return;
+    }
+    if (f == "plus" || f == "minus") {
+      return operation(a[0], f == "plus" ? " + " : " - ", a[1], SUM, at, depth);
+    }
+    if (f == "times" || f == "over") {
+      return operation(a[0], f == "times" ? " * " : " / ", a[1], PRODUCT, at, depth);
+    }
+    static const char *Names[][2] = {{"negated", "-"},     {"absolute", "abs"}, {"smaller", "min"}, {"larger", "max"},           {"root", "sqrt"},   {"power", "exp"},      {"logarithm", "log"},
+                                     {"sine", "sin"},      {"cosine", "cos"},   {"arc", "arctan"},  {"continued", "from_exact"}, {"limited", "limit"}, {"solution", "number"}};
+    for (auto &[name, shown] : Names) {
+      if (f != name) {
+        continue;
+      }
+      bool paren = !root && (at == ARGUMENT || shown[0] == '-');
+      out += paren ? "(" : "";
+      out += shown;
+      for (int32_t i = 0; i < t->arity; ++i) {
+        edoxaTerm *x = deref(a[i]);
+        out += " ";
+        if (x->tag == T_HANDLE && x->ctor() == HD_NODE) {
+          write(x, ARGUMENT, depth - 1);
+        } else {
+          std::string s = showArg(x); // a function, or an exact
+          out += s.size() > Limit ? "..." : s;
+        }
+      }
+      out += paren ? ")" : "";
+      return;
+    }
+    unknown = true;
+  }
+};
+
+} // namespace
+
+// made N, a creal of lib/creals.edoxa: its formula, at the greatest depth with which it has no more than 200 characters. Else ""
+std::string showCreal(edoxaTerm *t) {
+  if (t->tag != T_STRUCT || t->arity != 1 || strcmp(t->name(), "made")) {
+    return "";
+  }
+  edoxaTerm *n = deref(t->args()[0]);
+  if (n->tag != T_HANDLE || n->ctor() != HD_NODE) {
+    return "";
+  }
+  std::string best;
+  for (int depth = 1;; ++depth) {
+    FormulaText F;
+    F.write(n, FormulaText::SUM, depth, true);
+    if (F.unknown) {
+      return "";
+    }
+    if (depth == 1 || F.out.size() <= FormulaText::Limit) {
+      best = F.out;
+    }
+    if (!F.cut || F.out.size() > FormulaText::Limit) {
+      return best;
+    }
+  }
 }
