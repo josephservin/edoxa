@@ -1,6 +1,7 @@
-/- The models of EdoxaProofs/Ball.lean and Graph.lean against the runtime and the library: reads the lines of balls.edoxa,
+/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean and Exp.lean against the runtime and the library: reads the lines of balls.edoxa,
 loops.edoxa and slots.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
+import EdoxaProofs.Exp
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -8,6 +9,7 @@ def show' : Result Ball → String
   | .error .tooFew => "bits"
   | .error .zeroDivisor => "zero"
   | .error .negative => "negative"
+  | .error .tooLarge => "large"
 
 def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   match op with
@@ -19,6 +21,8 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "min" => some (min x y p)
   | "max" => some (max x y p)
   | "sqrt" => some (sqrt x p)
+  | "exp" => some (exp x p)
+  | "pieces" => some (expPieces x.m.toNat y.m x.e.toNat p.toNat (lit 1))
   | _ => none
 
 /-- The computations of loops.edoxa. -/
@@ -76,7 +80,7 @@ def main : IO UInt32 := do
     if l.isEmpty then break
     let l := l.trimAsciiEnd.toString
     n := n + 1
-    if l.endsWith "bits" || l.endsWith "zero" || l.endsWith "negative" then stops := stops + 1
+    if l.endsWith "bits" || l.endsWith "zero" || l.endsWith "negative" || l.endsWith "large" then stops := stops + 1
     if check1 l != some true then
       bad := bad + 1
       if bad ≤ 5 then IO.println s!"differs: {l}"

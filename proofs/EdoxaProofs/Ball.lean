@@ -36,6 +36,7 @@ inductive Stop where
   | tooFew
   | zeroDivisor
   | negative
+  | tooLarge
   deriving DecidableEq, Repr
 
 abbrev Result := Except Stop

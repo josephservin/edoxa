@@ -1,6 +1,6 @@
 -- Random balls and what the operations of the runtime make of them, for Compare.lean. One line for each: the operation, the number
--- of bits, M R E of both balls, and M R E of the result, or "bits" "zero" or "negative" if it stopped. precise_open is lib/precise_reals.edoxa with its
--- private names open (check.sh makes it): min, max and sqrt are written there, in Edoxa.   Arguments: how many, and a seed
+-- of bits, M R E of both balls, and M R E of the result, or "bits" "zero" "negative" or "large" if it stopped. precise_open is lib/precise_reals.edoxa with its
+-- private names open (check.sh makes it): min, max, sqrt and exp are written there, in Edoxa.   Arguments: how many, and a seed
 module balls.
 accumulate precise_open, bigints, processes, lists.
 func next  int -> int.                                          -- a simple random sequence
@@ -19,9 +19,21 @@ any S0 (ball M R1 E) S :-
     R1 = (if R < big 0 then big 0 else R),
     E = (if pick S1 3 = 0 then pick S5 5000 - 2500 else pick S5 80 - 40 - bit_length M div 2).
 
+-- An argument for exp: X, with a size between 2^-40 and 2^64, and mostly known well enough
+func sized  int -> precise -> precise.
+sized S (ball M _ _) = ball M R E :-
+    S1 = next S, L = bit_length M, E = pick S 105 - 40 - L, K = pick S1 4, J = pick (next S1) 60,
+    R = (if K = 0 then big 0 else if K = 1 then big J else shift (big (J + 1)) (max 0 (min (~ E - 6 - J) (L - 5)))).
+
+-- exp_pieces by itself: a mistake there is too small to be seen in most results of exp. A number below 2^-A, with W bits
+type pieces  int -> int -> precise -> int -> o.
+pieces W A (ball M _ _) G :-
+    Y = shift (abs M) (W - A - bit_length M),
+    line "pieces" W (ball Y zero A) (ball (big G) zero 0), run (z\ precision W => exp_pieces Y (big G) A W (precise 1) z).
+
 type run  (precise -> o) -> o.
 run G :- buffered 1 C, start (sigma x\ (G x, C ! x)) H, await H Z,
-    ( Z = failed Why -> ( Why = "division by zero" -> print "zero" ; Why = "sqrt: the number is negative" -> print "negative" ; Why = "precise: more bits are needed" -> print "bits" ; print Why )
+    ( Z = failed Why -> ( Why = "division by zero" -> print "zero" ; Why = "sqrt: the number is negative" -> print "negative" ; Why = "precise: more bits are needed" -> print "bits" ; Why = "exp: the exponent is too large" -> print "large" ; print Why )
     ; C ? ball M R E, printf "%s %s %d" [s (big_to_string M), s (big_to_string R), i E] ), nl.
 type line  string -> int -> precise -> precise -> o.
 line Op P (ball M R E) (ball N S F) :-
@@ -36,6 +48,7 @@ rounds N S0 :-
       line "div" P X Y, run (z\ z = ball_div X Y P),
       line "min" P X Y, run (z\ precision P => z = min X Y), line "max" P X Y, run (z\ precision P => z = max X Y),
       line "sqrt" P X Y, run (z\ precision P => z = sqrt X), line "sqrt" P Y X, run (z\ precision P => z = sqrt Y),
+      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), pieces (16 + P) (16 + pick S1 30) V (pick S3 2 * 2 - 1),
       rounds (N - 1) (next S3) ).
 type main  o.
 main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

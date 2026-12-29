@@ -90,7 +90,8 @@ sqrt (ball M R E) = X :-
       X = rounded S ((shift R K + S - big 1) div S + C) F ).
 
 -- e^X. With x = m +- r and r < 1, e^x is e^m (1 +- 2r); and e^m = (e^y)^(2^S), y = m / 2^S.
--- The balls keep account of all rounding, so the extra bits only make the result narrow
+-- The balls keep account of all rounding, so the extra bits only make the result narrow. Proved in proofs/EdoxaProofs/Exp.lean,
+-- for a model that proofs/check.sh compares with this text: change both together
 func exp  precise -> precise.
 exp (ball M R E) = X :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
