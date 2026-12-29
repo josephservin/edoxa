@@ -2682,8 +2682,9 @@ main :- evaluate_line (y\ y = f (f (line_ratio (ratio 43 64)))) (ratio 1 1000000
 ### 14.17 Real numbers for computing
 
 `accumulate precise_reals` gives the type `precise`: an interval that holds the number, computed at once and rounded
-outwards. `approximate` runs a whole computation with 64 bits. If they do not suffice, it stops it and runs it again with twice
-as many.
+outwards. `approximate` runs a whole computation with 64 bits. If they do not suffice, it runs it again
+with more: as many as the width of the interval shows to be missing, or twice as many if the run had to stop at a comparison or
+at a number that is hardly known.
 
 ```edoxa
 accumulate precise_reals.

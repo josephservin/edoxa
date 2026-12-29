@@ -1,0 +1,35 @@
+-- approximate chooses the bits of the next run by the width that the last one has reached (lib/precise_reals.edoxa).
+-- Numbers for which a bit more does not make the ball half as wide; the interval must be narrow enough and hold the number
+module precise_bits_test.
+accumulate precise_reals, lists.
+
+func third  precise.
+third = precise 1 / precise 3.
+func root  int -> precise -> precise.               -- the square root, K times
+root K X = (if K = 0 then X else root (K - 1) (sqrt X)).
+
+type holds  string -> (precise -> o) -> rational -> int -> o.
+holds S G Q D :-
+    Eps = ratio (big 1) (big 10 ^ D),
+    ( approximate G Eps = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< Eps -> true ; printf "wrong: %s, %d places\n" [s S, i D] ).
+
+type each  list A -> (A -> o) -> o.
+each [] _.
+each [X | L] G :- G X, each L G.
+
+type main  o.
+main :-
+    each [0, 1, 6, 50, 1000, 10000] (d\ (
+        holds "third" (x\ x = third) (ratio 1 3) d,
+        holds "exact" (x\ x = precise 5) (ratio 5 1) d,
+        holds "large" (x\ x = precise_ratio (ratio (big 10 ^ 300) (big 7))) (ratio (big 10 ^ 300) (big 7)) d,
+        holds "sqrt 0" (x\ x = root 1 (third - third)) (ratio 0 1) d,
+        holds "sqrt sqrt 0" (x\ x = root 2 (third - third)) (ratio 0 1) d,
+        holds "four roots of 0" (x\ x = root 4 (third - third)) (ratio 0 1) d,
+        holds "a small number" (x\ x = sqrt (root 1 (third - third) + precise_ratio (ratio 1 1000000))) (ratio 1 1000) d,
+        holds "cancelled" (x\ x = exp (precise 30 + third) - exp (precise 30 + third) + third) (ratio 1 3) d,
+        holds "limit" (x\ x = limit (n\ third + precise_ratio (ratio (big 1) (big 2 ^ (n + 1))))) (ratio 1 3) d )),
+    print "awkward numbers", nl,
+    -- the limit of 2^20 bits is tried before the answer is unknown
+    ( approximate (x\ x = root 6 (third - third)) (ratio (big 1) (big 10 ^ 9000)) = unknown -> print "unknown" ; print "known" ), nl,
+    ( approximate (x\ ( below (third - third) (precise 0) -> x = precise 1 ; x = precise 2 )) (ratio 1 2) = unknown -> print "unknown" ; print "known" ), nl.

@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten the operations on balls moved into the runtime, and the series summed by binary splitting, the factor is 0.2 to 6 for results of up to 10,000 decimal places. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -212,7 +212,7 @@ All this makes LRT usable, but not fast. Its numbers grow by about one bit per `
 the information in a number is an interval; a whole computation can be repeated; and the test of LRT does not care how the interval was made.
 
 A `precise` is a *ball*, $(M \pm R)\cdot 2^E$, with an integer $M$ of a bounded number of bits and a small error $R$. Every operation computes at once and
-rounds outwards. `approximate G Eps` runs the goal `G` with 64 bits. If they do not suffice, it stops the run and repeats it with twice as many, up to $2^{20}$. This is the method of
+rounds outwards. `approximate G Eps` runs the goal `G` with 64 bits. If they do not suffice, it stops the run and repeats it with more, up to $2^{20}$ (section 8.6). This is the method of
 iRRAM [@Mueller2001], and balls are the representation of Arb [@Johansson2017]. We claim neither as new.
 
 ```edoxa
@@ -277,7 +277,7 @@ For `precise` no such statement has been worked out. Its intervals are tested ag
 ## Before the integers were rewritten
 
 **Set-up.** Apple M3 Max, macOS 27.4. iRRAM from the branch `iRRAM-2014_01-maintenance` (commit b87335b), built with GMP 6.3.0 [@GMP] and MPFR 4.2.2 [@Fousse2007]; its
-own seven tests pass. Arb as part of FLINT 3.6.0, in a loop that doubles the precision from 64 bits, as `precise` does. iRRAM
+own seven tests pass. Arb as part of FLINT 3.6.0, in a loop that doubles the precision from 64 bits, as `precise` did then. iRRAM
 uses its default settings, with a precision that grows by a factor of 1.25. Each number is the median of five fresh processes; the time is taken inside of the program, without its start. The logistic map is computed to an error of $10^{-6}$ and the
 constants to the given number of decimal places. The leading digits agree in all programs, 7 for the map and 21 or more for the constants; the later digits were not compared.
 
@@ -462,6 +462,45 @@ still multiplies about twice as fast. For $\sqrt2$ and $\pi$ iRRAM stays ahead.
 
 The new code was compared with GMP on several hundred thousand rounds. This found one error in the first version: a subtraction that is wrong when its operand is one of the $2^{32}-1$ words from $p$ on, which almost never happens with random digits. It showed only with numbers that have long runs of zeros and ones. After the repair no difference was found, not even with the transform used at every length.
 
+## After the bits are estimated instead of doubled
+
+`approximate` doubled the number of bits until the interval was narrow enough. For 10,000 decimal places about 33,220 bits are needed, but 32,768 are just too few, so that the last run had 65,536. Now a run that ends with too wide an interval says how much is missing. If the
+ball was less than $2^w$ wide with $P$ bits, and must be less than $2^{w-k}$, the next run has $P+k$ bits and a few to spare. For most computations this suffices: 64 bits, and then one run with 33,247.
+
+Two cases need care. A run that had to stop, at a comparison or at a number that is hardly known, has no width, and the bits are doubled as before. And a bit more does not always halve the width: $\sqrt{x-x}$ gains one bit for two. So a third run goes by what the
+second has gained, and doubles the bits if that was less than a quarter of a bit for each. The estimate only decides how long the computation takes. Whether an interval is narrow enough is checked as before.
+
+| Task | Places | doubled | estimated | iRRAM | estimated / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| $\sqrt2$ | 50 | 0.102 | 0.077 | 0.069 | 1.1 |
+|  | 1,000 | 0.231 | 0.097 | 0.108 | 0.9 |
+|  | 10,000 | 1.45 | 0.414 | 0.225 | 1.8 |
+|  | 100,000 | 23.4 | 9.57 | 2.10 | 4.6 |
+| $e$ | 50 | 0.153 | 0.109 | 0.352 | 0.3 |
+|  | 1,000 | 0.600 | 0.250 | 1.26 | 0.2 |
+|  | 10,000 | 8.71 | 2.19 | 37.6 | 0.06 |
+|  | 100,000 | 98.3 | 33.4 | 1,744 | 0.02 |
+| $\log 2$ | 50 | 0.373 | 0.263 | 0.380 | 0.7 |
+|  | 1,000 | 1.77 | 0.658 | 1.20 | 0.5 |
+|  | 10,000 | 33.8 | 8.19 | 29.0 | 0.3 |
+|  | 100,000 | 531 | 179 | 823 | 0.2 |
+| $\sin 1$ | 50 | 0.212 | 0.153 | 0.140 | 1.1 |
+|  | 1,000 | 0.712 | 0.298 | 0.448 | 0.7 |
+|  | 10,000 | 11.2 | 2.94 | 15.6 | 0.2 |
+|  | 100,000 | 125 | 41.8 | 5,479 | 0.01 |
+| $\arctan\frac13$ | 50 | 0.543 | 0.378 | 0.115 | 3.3 |
+|  | 1,000 | 2.52 | 0.942 | 0.436 | 2.2 |
+|  | 10,000 | 52.3 | 12.3 | 20.8 | 0.6 |
+|  | 100,000 | 840 | 272 | 2,496 | 0.1 |
+| $\pi$ | 50 | 0.228 | 0.154 | 0.122 | 1.3 |
+|  | 1,000 | 0.833 | 0.322 | 0.262 | 1.2 |
+|  | 10,000 | 21.9 | 5.15 | 4.28 | 1.2 |
+|  | 100,000 | 370 | 122 | 114 | 1.1 |
+
+: Times in milliseconds, all three measured in turn in one session (median of 7 or 9 runs, of 2 for 100,000 places).
+
+The gain is 1.3 to 1.5 at 50 places, and 2.4 to 4.3 from 1,000 on. It depends on how far the old number of bits lay above what was needed. The logistic map gains nothing: its runs with too few bits stop on the way, so they give no width. There `precise` stays 2.7 to 3.9 times slower than iRRAM.
+
 ## Against earlier LRT
 
 On 60 steps, `precise` takes 0.3 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
@@ -501,7 +540,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 6 times on others, up to 10,000 decimal places; for $e$ it is faster. For $\sqrt2$ to 100,000 places the factor is 11.
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 3 times on the constants we tried, up to 10,000 decimal places; for $e$, $\log 2$ and mostly $\sin 1$ it is faster. For $\sqrt2$ to 100,000 places the factor is 4.6.
 
 The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
 
@@ -523,6 +562,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, and those of section 8.5 with the commit that brings the transform. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, and those of section 8.6 with the commit that changes how `approximate` chooses the bits. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}
