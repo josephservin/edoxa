@@ -430,7 +430,7 @@ struct Buffers {
       bool Result = P->IsFunc && I + 1 == N;
       if (Result || !isBuffer(T)) {
         error(0, P->Name + ": the type " + T->str() + (Result ? " is that of its result" : " holds a buffer") + Only);
-      } else if (!P->Foreign.empty()) {
+      } else if (!P->Foreign.empty() && P->Foreign.rfind("edoxa_buf_", 0) != 0) {
         error(0, P->Name + ": C code cannot take a buffer");
       } else if (P->Dynamic) {
         error(0, P->Name + " takes a buffer, so => cannot add clauses to it");

@@ -1,0 +1,3 @@
+255
+Edoxa runtime error: big_to_buffer: 5 digits do not fit a buffer of 4
+exit status 1

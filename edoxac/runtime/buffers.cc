@@ -21,6 +21,12 @@ static edoxaTerm *bufferArg(edoxaTerm *t) {
 }
 static int64_t *words(edoxaTerm *b) { return (int64_t *)const_cast<char *>(b->cname); }
 
+int64_t *bufferWords(edoxaTerm *t, int64_t &n) {
+  t = bufferArg(t);
+  n = t->i;
+  return words(t);
+}
+
 extern "C" [[noreturn]] void edoxa_buf_outside(int64_t i, int64_t n) {
   edoxa_fatal("the buffer has " + std::to_string(n) + " places, from 0 on, but not the place " + std::to_string(i));
 }

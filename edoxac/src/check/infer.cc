@@ -1691,7 +1691,8 @@ public:
     if (G->K != Goal::Call || !G->Pred) {
       return {};
     }
-    if (G->Pred->Foreign == "edoxa_buf_put" || G->Pred->Foreign == "edoxa_buf_load") {
+    if (G->Pred->Foreign == "edoxa_buf_put" || G->Pred->Foreign == "edoxa_buf_load" ||
+        G->Pred->Foreign == "edoxa_buf_of_big") {
       return {2};
     }
     auto It = CallProc.find(G.get());

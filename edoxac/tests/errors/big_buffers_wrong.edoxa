@@ -1,0 +1,4 @@
+module big_buffers_wrong.
+accumulate big_buffers.
+type main o.
+main :- with_buffer 4 (b\ (big_to_buffer (big 255) 2 b, print (buffer_to_big 2 b), nl, big_to_buffer (big 256) 2 b)).

@@ -259,6 +259,65 @@ EDOXA_FN edoxa_big_mul(edoxaTerm **a) {
   return ret(a[2], deref(a[0]) == deref(a[1]) ? mul(x, x) : mul(x, get(a[1]))); // a square takes less time
 }
 
+// lib/big_buffers.edoxa: the digits to the base 2^k, the lowest first
+static int64_t digitBits(edoxaTerm *t, const char *who) {
+  int64_t k = edoxa_int_value(t);
+  if (k < 1 || k > 63) {
+    edoxa_fatal(std::string(who) + ": digits have from 1 to 63 bits, not " + std::to_string(k));
+  }
+  return k;
+}
+EDOXA_FN edoxa_buf_of_big(edoxaTerm **a) {
+  Big z = get(a[0]);
+  size_t k = (size_t)digitBits(a[1], "big_to_buffer"), len = z.m.size();
+  int64_t n;
+  int64_t *w = bufferWords(a[2], n);
+  size_t need = (bitsOf(z.m) + k - 1) / k;
+  if (z.neg || need > (size_t)n) {
+    edoxa_fatal(z.neg ? "big_to_buffer: the number is negative"
+                      : "big_to_buffer: " + std::to_string(need) + " digits do not fit a buffer of " + std::to_string(n));
+  }
+  const Limb mask = ((Limb)1 << k) - 1;
+  for (size_t i = 0; i < need; ++i) {
+    size_t at = i * k / 64, by = i * k % 64;
+    Limb x = z.m[at] >> by;
+    if (by + k > 64 && at + 1 < len) {
+      x |= z.m[at + 1] << (64 - by);
+    }
+    w[i] = (int64_t)(x & mask);
+  }
+  std::fill(w + need, w + n, 0);
+  return 1;
+}
+// ... and back: the words are numbers from 0 to 2^64 - 1, so that they can hold sums
+EDOXA_FN edoxa_buf_to_big(edoxaTerm **a) {
+  size_t k = (size_t)digitBits(a[0], "buffer_to_big");
+  int64_t n;
+  const int64_t *w = bufferWords(a[1], n);
+  while (n > 0 && w[n - 1] == 0) {
+    --n;
+  }
+  if ((size_t)n > 64 * MaxLimbs / k) {
+    edoxa_fatal("the bigint is too large");
+  }
+  Big z;
+  z.m = Mag((size_t)n * k / 64 + 3);
+  const Limb mask = ((Limb)1 << k) - 1;
+  Wide carry = 0;
+  for (size_t bit = 0, i = 0; i < (size_t)n || carry; ++i, bit += k) {
+    carry += i < (size_t)n ? (Limb)w[i] : 0;
+    Limb x = (Limb)carry & mask;
+    carry >>= k;
+    size_t at = bit / 64, by = bit % 64;
+    z.m[at] |= x << by;
+    if (by + k > 64 && x >> (64 - by)) {
+      z.m[at + 1] |= x >> (64 - by);
+    }
+  }
+  trim(z.m);
+  return ret(a[2], z);
+}
+
 static void divide(edoxaTerm **a, Big &x, Big &d, Big &q, Big &r) {
   x = get(a[0]);
   d = get(a[1]);

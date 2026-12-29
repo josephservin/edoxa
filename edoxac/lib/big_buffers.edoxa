@@ -1,0 +1,12 @@
+-- big_buffers: the digits of a bigint in a buffer, for programs that work on them.
+module big_buffers.
+accumulate bigints, buffers.
+
+extern runtime {
+    -- big_to_buffer Z K B: B holds the digits of Z >= 0 to the base 2^K, the lowest first,
+    -- and zeros after them. K is from 1 to 63; an error if they do not fit
+    type big_to_buffer (in, in, in) det  bigint -> int -> buffer -> o = "edoxa_buf_of_big".
+    -- ... and back. The words of B may be larger than a digit: each is taken as a number from
+    -- 0 to 2^64 - 1
+    func buffer_to_big  int -> buffer -> bigint = "edoxa_buf_to_big".
+}

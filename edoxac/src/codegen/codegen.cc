@@ -3201,18 +3201,56 @@ public:
     return -1;
   }
 
+  // Does each call of this procedure end after a few goals? It reaches no recursive one, nor
+  // a goal that is not known here. Such a procedure need not ask whether its process has run
+  // long enough: whoever calls it again and again does. Endless is more than any limit
+  static constexpr int Endless = 1 << 20, Few = 200;
+  std::map<std::pair<const PredDecl *, int>, int> Costs;
+  int cost(const PredDecl &P, int M) {
+    auto [It, New] = Costs.insert({{&P, M}, Endless}); // recursive, if it is met again meanwhile
+    if (!New || P.Dynamic || (size_t)M >= P.ModeBodies.size()) {
+      return It->second;
+    }
+    int N = 1;
+    for (auto &G : P.ModeBodies[(size_t)M]) {
+      N = std::min(Endless, N + cost(G));
+    }
+    return Costs[{&P, M}] = N;
+  }
+  int cost(const GoalP &G) {
+    switch (G->K) {
+    case Goal::Call:
+      return !G->Pred ? Endless : G->Pred->Foreign.empty() ? cost(*G->Pred, G->ModeIx) : 1;
+    case Goal::HOCall:
+    case Goal::ParConj:
+    case Goal::Select:
+    case Goal::Pi:
+    case Goal::Assume:
+      return Endless;
+    default: {
+      int N = 1;
+      for (auto &S : G->Sub) {
+        N = std::min(Endless, N + cost(S));
+      }
+      return N;
+    }
+    }
+  }
+
   // The body of $n (Return) or $b; returns the results that it may not know
   std::set<size_t> defineNative(const PredDecl &P, int M, const Native &N, bool Return, bool Dest = false) {
     Function *F = Dest ? N.D : Return ? N.N : N.B;
     BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F);
-    BasicBlock *Poll = BasicBlock::Create(TheContext, "poll", F), *Go = BasicBlock::Create(TheContext, "clauses", F);
     Builder.SetInsertPoint(Entry);
-    Value *Polling = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("edoxa_polling", i32Ty()));
-    Builder.CreateCondBr(Builder.CreateICmpNE(Polling, i32c(0)), Poll, Go);
-    Builder.SetInsertPoint(Poll);
-    Builder.CreateCall(rt("edoxa_poll"));
-    Builder.CreateBr(Go);
-    Builder.SetInsertPoint(Go);
+    if (cost(P, M) > Few) {
+      BasicBlock *Poll = BasicBlock::Create(TheContext, "poll", F), *Go = BasicBlock::Create(TheContext, "clauses", F);
+      Value *Polling = Builder.CreateLoad(i32Ty(), TheModule->getOrInsertGlobal("edoxa_polling", i32Ty()));
+      Builder.CreateCondBr(Builder.CreateICmpNE(Polling, i32c(0)), Poll, Go);
+      Builder.SetInsertPoint(Poll);
+      Builder.CreateCall(rt("edoxa_poll"));
+      Builder.CreateBr(Go);
+      Builder.SetInsertPoint(Go);
+    }
 
     std::vector<Value *> Args;
     auto It = F->arg_begin();

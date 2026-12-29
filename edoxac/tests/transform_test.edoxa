@@ -1,0 +1,152 @@
+-- Buffers at work (lib/buffers.edoxa, lib/big_buffers.edoxa): the product of two long integers by a number theoretic transform, modulo
+-- p = 2^64 - 2^32 + 1, in which 7 has the order p - 1, a multiple of 2^32.
+-- Residues are words from 0 to p - 1, read without a sign.
+module transform_test.
+accumulate big_buffers, lists.
+
+-- p is the word -4294967295
+func small int -> int.
+small X = (if word_less X (~ 4294967295) then X else wrap_add X 4294967295).
+func add_p int -> int -> int.
+add_p X Y = Z :- R = wrap_add X Y, ( word_less R X -> Z = wrap_add R 4294967295 ; Z = small R ).
+func sub_p int -> int -> int.
+sub_p X Y = Z :- R = wrap_sub X Y, ( word_less X Y -> Z = wrap_sub R 4294967295 ; Z = R ).
+-- Hi * 2^64 + Lo, with Hi = A * 2^32 + B. 2^64 = 2^32 - 1 and 2^96 = -1, so it is
+-- Lo - A + B * (2^32 - 1)
+func reduce int -> int -> int.
+reduce Hi Lo = Z :-
+    A = shift_right Hi 32,
+    D = wrap_sub Lo A,
+    ( word_less Lo A -> T = wrap_sub D 4294967295 ; T = D ),
+    B = bit_and Hi 4294967295,
+    U = wrap_sub (shift_left B 32) B,
+    R = wrap_add T U,
+    -- with a carry R < U =< (2^32 - 1)^2, so that R + 2^32 - 1 < p
+    ( word_less R U -> Z = wrap_add R 4294967295 ; Z = small R ).
+func mul_p int -> int -> int.
+mul_p X Y = reduce (word_mul_high X Y) (wrap_mul X Y).
+func power_p int -> int -> int.
+power_p X N = Z :-
+    ( N = 0 -> Z = 1
+    ; S = power_p (mul_p X X) (shift_right N 1), ( bit_and N 1 = 1 -> Z = mul_p X S ; Z = S ) ).
+
+-- W holds from the place H on the powers 0 to H - 1 of a root of the order 2 H, for each
+-- H = 1, 2, 4, ... below N
+type roots int -> int -> buffer -> o.
+roots H N W :-
+    ( H < N -> R = power_p 7 (shift_right (~ 4294967296) 1 div H), powers 0 H 1 R W, roots (2 * H) N W ; true ).
+type powers int -> int -> int -> int -> buffer -> o.
+powers I H X R W :- ( I < H -> put (H + I) X W, powers (I + 1) H (mul_p X R) R W ; true ).
+
+-- the transform; its results are in an order of their own, which back expects
+type forth int -> int -> buffer -> buffer -> o.
+forth H N A W :- ( H > 0 -> forth_blocks 0 H N A W, forth (H div 2) N A W ; true ).
+type forth_blocks int -> int -> int -> buffer -> buffer -> o.
+forth_blocks S H N A W :- ( S < N -> forth_block S (S + H) H (S + H) A W, forth_blocks (S + 2 * H) H N A W ; true ).
+type forth_block int -> int -> int -> int -> buffer -> buffer -> o.
+forth_block I J K E A W :-
+    ( I < E ->
+        U = at I A, V = at J A,
+        put I (add_p U V) A,
+        put J (mul_p (sub_p U V) (at K W)) A,
+        forth_block (wrap_add I 1) (wrap_add J 1) (wrap_add K 1) E A W
+    ; true ).
+
+-- The way back, without the factor 1 / N. The powers of the inverse root are those of the
+-- root from the other end, with the other sign
+type back int -> int -> buffer -> buffer -> o.
+back H N A W :- ( H < N -> back_blocks 0 H N A W, back (2 * H) N A W ; true ).
+type back_blocks int -> int -> int -> buffer -> buffer -> o.
+back_blocks S H N A W :-
+    ( S < N ->
+        U = at S A, V = at (S + H) A, put S (add_p U V) A, put (S + H) (sub_p U V) A,
+        back_block (S + 1) (S + H + 1) (2 * H - 1) (S + H) A W, back_blocks (S + 2 * H) H N A W
+    ; true ).
+type back_block int -> int -> int -> int -> buffer -> buffer -> o.
+back_block I J K E A W :-
+    ( I < E ->
+        U = at I A, V = mul_p (at J A) (at K W),
+        put I (sub_p U V) A, put J (add_p U V) A,
+        back_block (wrap_add I 1) (wrap_add J 1) (wrap_sub K 1) E A W
+    ; true ).
+
+type times_all int -> int -> int -> buffer -> buffer -> o.
+times_all I N F A B :- ( I < N -> put I (mul_p (mul_p (at I A) (at I B)) F) A, times_all (I + 1) N F A B ; true ).
+
+func power_of_2 int -> int -> int.
+power_of_2 K N = (if K < N then power_of_2 (2 * K) N else K).
+
+-- The digits have K bits, the greatest K up to 24 for which a sum of products of digits is
+-- less than p: there are at most as many as the shorter number has digits. N places
+type size bigint -> bigint -> int -> int -> o.
+size X Y K N :- digit_size 24 (min (bit_length X) (bit_length Y)) K, N = power_of_2 1 (places X K + places Y K).
+type digit_size int -> int -> int -> o.
+digit_size I Bits K :- ( Bits div I < shift_left 1 (64 - 2 * I) - 1 -> K = I ; digit_size (I - 1) Bits K ).
+func places bigint -> int -> int.
+places X K = (bit_length X + K - 1) div K.
+
+-- X, Y >= 0. W has the roots for N places
+type product_with bigint -> bigint -> int -> int -> buffer -> bigint -> o.
+product_with X Y K N W Z :-
+    with_buffer N (a\ with_buffer N (b\ (
+        big_to_buffer X K a, big_to_buffer Y K b,
+        forth (N div 2) N a W, forth (N div 2) N b W,
+        times_all 0 N (power_p N (~ 4294967297)) a b,
+        back 1 N a W,
+        Z = buffer_to_big K a ))).
+func product bigint -> bigint -> bigint.
+product X Y = Z :- size X Y K N, with_buffer N (w\ (roots 1 N w, product_with X Y K N w Z)).
+
+-- a number of N bits or a few less
+func number int -> int -> bigint.
+number N Seed = Z :- with_buffer (N div 32) (b\ (noise 0 (N div 32) Seed b, Z = buffer_to_big 32 b)).
+type noise int -> int -> int -> buffer -> o.
+noise I N X B :- ( I < N -> Y = wrap_add (wrap_mul X 6364136223846793005) 1442695040888963407, put I (shift_right Y 32) B, noise (I + 1) N Y B ; true ).
+
+-- ---- tests ----
+
+func word int -> bigint.  -- without a sign
+word X = Z :- with_buffer 1 (b\ (put 0 X b, Z = buffer_to_big 63 b)).
+func prime bigint.
+prime = (big 2 ^ 64) - (big 2 ^ 32) + big 1.   -- ^ binds like + and -
+
+type each list A -> (A -> o) -> o.
+each [] G.
+each (X :: Xs) G :- ( G X -> true ; print "wrong: ", print X, nl ), each Xs G.
+
+-- residues at the edges
+func edges list int.
+edges = [0, 1, 2, 4294967294, 4294967295, 4294967296, 4294967297, 9223372036854775807, (~ 9223372036854775807) - 1,
+         ~ 4294967297, ~ 4294967296, 1234567890123456789, ~ 1234567890123456789].
+type field int -> int -> o.
+field X Y :-
+    word (add_p X Y) = (word X + word Y) mod prime,
+    word (sub_p X Y) = (word X + prime - word Y) mod prime,
+    word (mul_p X Y) = (word X * word Y) mod prime,
+    -- any two words are fine for reduce
+    word (reduce X Y) = (word X * (big 2 ^ 64) + word Y) mod prime.
+
+type same bigint -> bigint -> o.
+same X Y :- ( product X Y = X * Y -> true ; printf "wrong: %d and %d bits\n" [i (bit_length X), i (bit_length Y)] ).
+func ones int -> bigint.
+ones N = big 2 ^ N - big 1.
+
+-- the digits to the base 2^K, and back
+type digits_of int -> o.
+digits_of K :- X = number 3200 K, N = 3200 div K + 2, with_buffer N (b\ (big_to_buffer X K b, Y = buffer_to_big K b)), X = Y.
+-- words that are larger than a digit
+type carried int -> o.
+carried K :- with_buffer 5 (b\ (put 0 (~ 1) b, put 1 (~ 1) b, put 4 (~ 1) b, Y = buffer_to_big K b)),
+    Y = ones 64 * (big 1 + (big 2 ^ K) + (big 2 ^ (4 * K))).
+
+func from_to int -> int -> list int.
+from_to I N = (if I > N then [] else (I :: from_to (I + 1) N)).
+
+type main o.
+main :-
+    each edges (x\ each edges (y\ (word x < prime, word y < prime -> field x y ; true ))), print "residues", nl,
+    each (from_to 1 63) digits_of, each (from_to 1 63) carried, print "digits", nl,
+    each [0, 1, 2, 23, 24, 25, 48, 49, 64, 1000, 5000, 20000] (n\
+        each [0, 1, 24, 100, 3000, 40000] (m\ (same (ones n) (ones m), same (ones n) (big 2 ^ m), same (number (32 * n) 5) (number m 7)))), print "products", nl,
+    -- the sums of products come close to p; digits of 24, and of 23 bits
+    same (ones 1572000) (ones 1572000), same (ones 1572900) (ones 1572900), same (number 2000000 3) (number 1600000 4), print "long products", nl.

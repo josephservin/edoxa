@@ -1572,6 +1572,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |
 | `buffers` | numbers that are changed in place, for loops that must be fast: `with_buffer`, `at`, `put` (§14.18) |
+| `big_buffers` | the digits of a `bigint` in a buffer (§14.18) |
 | `json`, `dates` | JSON texts, values of any kind as JSON, the clock and the calendar (§14.3) |
 | `net` | TCP connections, and terms sent between programs (§14.4) |
 | `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
@@ -2768,6 +2769,15 @@ main :- with_buffer 1000 (b\ (sift 2 1000 b, X = at 997 b)), print X, nl.   -- 0
 | `buffer_size B` | `N` (a function) |
 | `buffer_to_array B A` | `A` is an `array int` with the numbers of `B` |
 | `array_to_buffer A I B` | the elements of `A` go to the places from `I` on |
+
+The module `big_buffers` has two more, for programs that work on the digits of long integers:
+
+| Goal or function | Meaning |
+|---|---|
+| `big_to_buffer Z K B` | `B` holds the digits of `Z` >= 0 to the base 2^K, the lowest first, then zeros; K is from 1 to 63. An error if they do not fit |
+| `buffer_to_big K B` | the number with these digits (a function). They may be larger than the base: each is read as a number from 0 to 2^64 - 1 |
+
+`tests/transform_test.edoxa` multiplies long integers with them, by a number theoretic transform.
 
 A place that does not exist is an error, not a failure. `at` and `put` are compiled to a comparison with the
 size and one load or store. `examples/sieve_buffer.edoxa` finds the primes below ten million in a tenth of a second.

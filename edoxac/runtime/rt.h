@@ -309,6 +309,7 @@ void closeFd(int fd);
 void *&processTables(); // of the running process: its tables (table.cc)
 void gcRoot(void *p); // a heap object that is never collected
 
+int64_t *bufferWords(edoxaTerm *t, int64_t &n); // of the buffer t, which has n (buffers.cc)
 edoxaTerm *newHandle(HandleKind kind, int64_t id, void *object);
 edoxaTerm *newChannel(int64_t capacity);
 void closeChannel(edoxaTerm *chan);

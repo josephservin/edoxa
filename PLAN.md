@@ -539,7 +539,7 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 
 ### Buffers: numbers that are changed in place
 
-*Status: designed and approved 2026-12-28; steps 1 to 3 done.*
+*Status: designed and approved 2026-12-28; steps 1 to 4 done.*
 
 **Why.** Arrays are persistent: each `set_array` copies a path of a tree. That suits programs that go back, and is too slow for
 numerical loops. Measured on 2026-12-28 (M3 Max), the same loops in Edoxa and in C:
@@ -636,8 +636,22 @@ method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
 3. *Done 2026-12-28:* `buffers`: `at`, `put`, the copies, and the check with its messages (`edoxac/tests/buffers_test.edoxa`, `tests/errors/buffers_*.edoxa`, `examples/sieve_buffer.edoxa`). `tests/buffers_fuzz.py`, run by hand, looks for holes in the check:
    it makes random programs, keeps those whose output would show a change that was not undone, and asks the compiler. All of 37,651 such programs were refused. With a rule switched off it finds programs that are wrongly accepted, except for two rules: overlapping clauses, which rule 2 refuses at the call
    anyway, and a result given to a variable that may be bound, which has a test of its own. `big_to_buffer` and `buffer_to_big` are left for step 4. Not possible: `explain_not` of a loop that writes.
-4. The transform in Edoxa, in a test, compared with the runtime's products and timed against the C++ trial. **To decide then:** at most twice the time of C++, it goes into `bigints`; else
-   the transform is written in `mag.h`, and buffers stay for users.
+4. *Done 2026-12-28:* the transform in Edoxa (`edoxac/tests/transform_test.edoxa`; `lib/big_buffers.edoxa` for the digits; timing program in `build_logs/buffers-2026-12-28/`). µs, M3 Max; the roots are made anew each time in Edoxa, and
+   were kept in the C++ trial:
+
+   | Bits | Karatsuba (runtime) | transform, Edoxa | transform, C++ | GMP |
+   |---:|---:|---:|---:|---:|
+   | 33,280 | 72 | 185 | 106 | 24 |
+   | 66,560 | 219 | 380 | 226 | 66 |
+   | 133,120 | 661 | 809 | 484 | 174 |
+   | 262,144 | 1,891 | 1,698 | 1,035 | 350 |
+   | 524,288 | 5,795 | 3,562 | 2,115 | 779 |
+   | 1,048,576 | 17,722 | 7,523 | 4,486 | 1,668 |
+
+   So 1.6 to 1.8 times the time of C++: within the limit. At first it was 7 times: every small function asked at its start whether the process has run long enough. Now a procedure that reaches no
+   recursive one, and no more than 200 goals, does not ask (`cost` in `codegen.cc`); loops do, as before.
+   **What speaks against `bigints` in Edoxa all the same:** it gains only from about 200,000 bits (60,000 places) on, C++ from 66,000 to 130,000; and the products inside of the runtime (balls of `precise`, division, square root) cannot
+   call it. To decide before step 5.
 5. `*` of `bigint` and `precise` for long numbers; then division and square root.
 
 **How to check it**

@@ -55,6 +55,8 @@ for n in patterns procs court logic parallel files miller_patterns faults watch_
   again "$n" --workers 8 --quantum 100 --gc-stress
 done
 again exact_reals_test --quantum 50
+again transform_test --gc-stress
+again transform_test --workers 8 --quantum 100
 again exact_reals_test --gc-stress
 again exact_reals_test --workers 8 --quantum 100
 again precise_reals_test --quantum 50
