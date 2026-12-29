@@ -134,6 +134,9 @@ exp_from K UU V = number (s\
 -- Arithmetic. z = (a xy + b x + c y + d) / (e xy + f x + g y + h), where x and y are the
 -- rests of two numbers. The value at each of the four corners, where x and y are 0 or
 -- infinity, is a pair: a/e, b/f, c/g, d/h.
+-- The arithmetic, enclose and the steps of rationals and square roots are proved in
+-- proofs/EdoxaProofs/Gosper.lean, for a model that proofs/check.sh compares with this
+-- text: change both together
 
 private kind frac ::= frac bigint bigint.
 private kind cube ::= cube frac frac frac frac.   -- at xy, x, y, 1

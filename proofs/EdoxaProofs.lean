@@ -14,3 +14,4 @@ import EdoxaProofs.Trig
 import EdoxaProofs.Arctan
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Fits
+import EdoxaProofs.Gosper

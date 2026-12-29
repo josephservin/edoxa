@@ -48,7 +48,8 @@ func precise_ratio  rational -> precise.
 precise_ratio Q = ball (numerator Q) zero 0 / ball (denominator Q) zero 0.
 
 -- An exact number, to as many places after the point as there are bits. It is computed again in each run
--- and for each use. The steps are limited, for enclose may never come to an end
+-- and for each use. The steps are limited, for enclose may never come to an end. Proved in proofs/EdoxaProofs/Gosper.lean, for a
+-- model that proofs/check.sh compares with this text: change both together
 func from_exact  exact -> precise.
 from_exact Q = X :-
     P = abs bits_or_trial,

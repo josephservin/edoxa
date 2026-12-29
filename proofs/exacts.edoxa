@@ -1,0 +1,37 @@
+-- Random sums, differences, products and quotients of rationals, square roots and pi as `exact`, what enclose says of them after some number
+-- of steps, and the ball of from_exact, for Compare.lean.   Arguments: how many, and a seed
+module exacts.
+accumulate precise_open, lists.
+func next  int -> int.                                          -- a simple random sequence
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func pick  int -> int -> int.
+pick S N = S div 1024 mod N.
+
+-- made N S X T S1: a number X with up to N operations inside of each other, and how it is written
+type made  int -> int -> exact -> string -> int -> o.
+made N S X T S1 :-
+    A = next S, B = next A, C = next B, K = pick A 8,
+    ( N > 0, K < 6 ->
+        made (N - 1) B X1 T1 S2, ( K = 5 -> X2 = X1, T2 = T1, S1 = S2 ; made (N - 1) S2 X2 T2 S1 ),        -- the same number twice: x - x, x / x
+        ( pick B 4 = 0 -> X = X1 + X2, O = "+ " ; pick B 4 = 1 -> X = X1 - X2, O = "- " ; pick B 4 = 2 -> X = X1 * X2, O = "* " ; X = X1 / X2, O = "/ " ),
+        T = O ^ T1 ^ " " ^ T2
+    ; K = 6, pick B 2 = 0 -> X = exact_pi, T = "pi", S1 = B
+    ; P = pick B (if pick A 3 = 0 then 100000 else 20), Q = 1 + pick C (if pick B 3 = 0 then 100000 else 9), S1 = next C,
+      ( K mod 2 = 0 -> X = exact_sqrt (ratio (big P) (big Q)), T = "root " ^ fraction (ratio (big P) (big Q))
+      ; X = exact_ratio (ratio (big (P - 9)) (big Q)), T = "q " ^ fraction (ratio (big (P - 9)) (big Q)) ) ).
+func fraction  rational -> string.
+fraction R = big_to_string (numerator R) ^ " " ^ big_to_string (denominator R).
+
+type ball_of  int -> exact -> o.
+ball_of P X :- buffered 1 C, start (precision P => (Z = from_exact X, C ! Z)) H, await H E,
+    ( E = failed Why -> ( Why = too_few -> print "bits" ; print Why ) ; C ? ball M R F, printf "%s %s %d" [s (big_to_string M), s (big_to_string R), i F] ), nl.
+type rounds  int -> int -> o.
+rounds N S :-
+    ( N = 0 -> true
+    ; made (pick S 4) (next S) X T S1, K = pick S1 60, L = pick (next S1) 60,
+      printf "exact %s enclose %d %d " [s T, i K, i L],
+      ( enclose X (ratio 1 2 ^ K) L = between Lo Hi -> print (fraction Lo ^ " " ^ fraction Hi) ; print "unknown" ), nl,
+      ( N mod 4 = 0 -> P = 1 + pick S1 120, printf "exact %s ball %d " [s T, i P], ball_of P X ; true ),
+      rounds (N - 1) (next (next S1)) ).
+type main  o.
+main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

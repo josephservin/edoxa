@@ -1,8 +1,9 @@
-/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean and PrecisePi.lean against the runtime and the library: reads the lines of balls.edoxa,
-loops.edoxa and slots.edoxa, and computes each result again. -/
+/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean and Gosper.lean against the runtime and the library: reads the lines of balls.edoxa,
+loops.edoxa, slots.edoxa and exacts.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
 import EdoxaProofs.Log
 import EdoxaProofs.PrecisePi
+import EdoxaProofs.Gosper
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -62,9 +63,44 @@ def sameSlots (n : Node) (asked : Bool) : List String → Option Bool
   | "n" :: rest => sameSlots (n.empty (!asked)) asked rest
   | _ => none
 
+/-- exacts.edoxa: a number written with the operation first, as a machine and its state. -/
+structure Machine where
+  σ : Type
+  next : σ → Edoxa.Gosper.Step σ
+  s : σ
+open Edoxa.Gosper in
+partial def machine : List String → Option (Machine × List String)
+  | "pi" :: l => some (⟨Nat, piNext, 0⟩, l)
+  | "q" :: n :: d :: l => some (⟨_, listNext, terms n.toInt! d.toNat!⟩, l)
+  | "root" :: n :: d :: l =>
+    let k := n.toNat! * d.toNat!
+    let r := Nat.sqrt k
+    if r * r = k then some (⟨_, listNext, terms r d.toNat!⟩, l) else some (⟨_, rootNext, .first k d.toNat!⟩, l)
+  | op :: l =>
+    let t := if op == "+" then addCube else if op == "-" then subCube else if op == "*" then mulCube else divCube
+    match machine l with
+    | none => none
+    | some (x, l) =>
+      match machine l with
+      | none => none
+      | some (y, l) => some (⟨_, combine x.next y.next, start t x.s y.s⟩, l)
+  | [] => none
+/-- In lowest terms. -/
+def shown (f : Edoxa.Gosper.Fr) : String := let g : Int := Int.gcd f.n f.d; s!"{f.n / g} {f.d / g}"
+def sameExact (l : List String) : Option Bool :=
+  match machine l with
+  | some (m, "enclose" :: k :: n :: rest) =>
+    let z := match Edoxa.Gosper.enclose m.next m.s (2 ^ k.toNat!) n.toNat! with
+      | none => "unknown"
+      | some (lo, hi) => shown lo ++ " " ++ shown hi
+    some (z == " ".intercalate rest)
+  | some (m, "ball" :: p :: rest) => some (show' (Edoxa.Gosper.fromExact m.next m.s p.toNat!) == " ".intercalate rest)
+  | _ => none
+
 def check1 (l : String) : Option Bool := do
   match l.splitOn " " with
   | "slots" :: rest => sameSlots {} false rest
+  | "exact" :: rest => sameExact rest
   | "limit" :: p :: a :: s :: b :: m :: r :: e :: rest =>
     let z := limit (madeLimit (← a.toInt?) (← s.toInt?) (← b.toInt?) (← m.toInt?) (← r.toInt?) (← e.toInt?)) (← p.toInt?)
     some (show' z == " ".intercalate rest)
