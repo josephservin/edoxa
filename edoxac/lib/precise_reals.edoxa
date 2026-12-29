@@ -201,7 +201,8 @@ arctan_guess X = Y :-
 private func arctan_formula  precise -> precise.
 arctan_formula X = X / (precise 1 + precise_ratio (ratio 7 25) * X * X).
 
--- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m
+-- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m. Proved in proofs/EdoxaProofs/Log.lean,
+-- for a model that proofs/check.sh compares with this text: change both together
 func log  precise -> precise.
 log (ball M R E) = X :-
     ( M + R =< zero -> error "log: the number is not positive" ; M =< R -> error too_few ; true ),

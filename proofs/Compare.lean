@@ -1,7 +1,7 @@
-/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean and Exp.lean against the runtime and the library: reads the lines of balls.edoxa,
+/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean and Log.lean against the runtime and the library: reads the lines of balls.edoxa,
 loops.edoxa and slots.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
-import EdoxaProofs.Exp
+import EdoxaProofs.Log
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -22,6 +22,7 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "max" => some (max x y p)
   | "sqrt" => some (sqrt x p)
   | "exp" => some (exp x p)
+  | "log" => some (log x p)
   | "pieces" => some (expPieces x.m.toNat y.m x.e.toNat p.toNat (lit 1))
   | _ => none
 

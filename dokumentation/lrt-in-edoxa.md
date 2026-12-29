@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. The four operations, the square root, the exponential function, the comparisons, limits and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. The four operations, the square root, the exponential function and the logarithm, the comparisons, limits and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -272,7 +272,7 @@ answer, because with a fixed budget every evaluation that ends gives either an i
 
 ## The operations of `precise`, checked by machine
 
-For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean`, `Loop.lean`, `Graph.lean` and `Exp.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
+For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean`, `Loop.lean`, `Graph.lean`, `Exp.lean` and `Log.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
 
 - *Operations.* If $x\in\lBrack a \rBrack$, $y\in\lBrack b \rBrack$, and the operation $\circ\in\{+,-,\cdot,/\}$ on $a$ and $b$ gives a ball $c$, then $x\circ y\in\lBrack c \rBrack$; for the quotient also $y\neq0$. The same holds for rounding, for $-x$, $|x|$, $\min(x,y)$ and $\max(x,y)$.
 - *Square root.* If $x\in\lBrack a \rBrack$, $y\ge0$, $y^2=x$, and `sqrt` of $a$ gives a ball, then $y$ is in it. If $x<0$ and the ball reaches above 0, the result holds 0, which is what the library promises for numbers that are not known to be negative.
@@ -283,11 +283,12 @@ For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/B
 - *The end of the loop.* If each run ends, so does `approximate`, with an interval, with `unknown`, or with an error: every run has more bits than the one before, until $2^{20}$ are exceeded. The proof shows that whenever the interval is too wide, the estimate asks for at least one bit more.
 
 - *The exponential function.* Let $e$ be a function with $e(x+y)=e(x)e(y)$ whose values for $|x|\le1$ are the limits of $1+x+\dots+x^n/n!$. If $x\in\lBrack a \rBrack$ and `exp` of $a$ gives a ball, then $e(x)$ is in it. The proof covers the whole algorithm: the halving of the argument, its pieces of growing length, the number of terms, their sum by binary splitting (section 8.4), and the squarings.
+- *The logarithm.* If $x\in\lBrack a \rBrack$ and `log` of $a$ gives a ball, then $x>0$ and $\log x$ is in it. With $z=x/\mathrm e^y$ and $u=(z-1)/(z+1)$, $\log x$ is $y+2u$, wrong by at most $|u|^3$ if $|u|\le\frac12$. Nothing is assumed of the first value $y$. The proof derives $1+x\le\mathrm e^x$ from the series and needs that every number is below some power of 2.
 - *Numbers that are kept* (section 9.1). Each node of a graph keeps balls from earlier runs. Whatever any number of processes have looked up, computed, stored and emptied so far, in any order and stopped at any point, every ball that a run with $p>0$ bits has for a node holds the number of this node, and nothing below the node was divided by 0. **What a trial run stores is an arbitrary ball in this theorem.** So the interval that a request answers holds the number.
 
 The numbers $x,y$ are those of any ordered field, so the real numbers are included without being constructed (an expression may ask only for roots that exist in the field, which is no condition there), and the proofs need nothing beyond the core library of Lean and its standard axioms.
 
-The theorems speak of a model, a program of about two hundred lines that follows the C++ code step by step, and for `min`, `max`, `sqrt` and `exp` the library, where they are written in Edoxa. Two gaps lie between the two. First, the model could differ from the code. So it is run against the runtime: 70,000 results for random balls, long and short, exact and wide, are equal to the last bit, and so are the 23,854 cases among
+The theorems speak of a model, a program of about 250 lines that follows the C++ code step by step, and for `min`, `max`, `sqrt`, `exp` and `log` the library, where they are written in Edoxa. Two gaps lie between the two. First, the model could differ from the code. So it is run against the runtime: 75,000 results for random balls, long and short, exact and wide, are equal to the last bit, and so are the 24,943 cases among
 them in which the operation stops. `limit` and `approximate` are compared on 2,050 computations made up for the purpose, which stop below some number of bits, get narrower at different speeds, and have trial runs that say anything. Nine deliberate mistakes in a copy of the model of the operations, such as a missing product of the two errors, each broke a proof and were each found by the
 comparison. For the loop, mistakes that only change how many bits are tried break no proof, as it should be, and are found by the comparison alone. It missed two of them at first, until the made-up computations were chosen better. The rules for the slots of a node are compared on 5,000 random sequences of 40 steps; four deliberate mistakes in the C++ code were each found. This is a test and not a proof, and it takes the arithmetic on long integers for granted, which is tested against GMP. Second, the model has integers without a limit, while the
 runtime keeps exponents in 64 bits.
@@ -297,7 +298,7 @@ limit no sum of exponents in these operations overflows.
 
 Of `exp`, mistakes in the inner steps are often too small to show in the result; so its product over the pieces is compared by itself, too. Six deliberate mistakes in the model of `exp` each broke the proof, and were each found by the comparison.
 
-Not proved yet are `log`, `sin`, `cos`, `arctan` and $\pi$; for numbers that are kept, their correctness is an assumption of the theorem, as is that loading and storing a slot are atomic. That a goal only computes, and so means the same in each run, is an assumption of the theorem on the loop; the compiler checks it (section 5). For the series, section 8.4 has a proof of the bound on paper. The rest is tested against independent computations with more digits, which is evidence and not a proof.
+Not proved yet are `sin`, `cos`, `arctan` and $\pi$; for numbers that are kept, their correctness is an assumption of the theorem, as is that loading and storing a slot are atomic. That a goal only computes, and so means the same in each run, is an assumption of the theorem on the loop; the compiler checks it (section 5). For the series, section 8.4 has a proof of the bound on paper. The rest is tested against independent computations with more digits, which is evidence and not a proof.
 
 # Measurements
 
@@ -601,7 +602,7 @@ This is an old idea, as in the numbers of Boehm and others (section 10). What it
 
 ## When to stop
 
-We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal` and for `exp`, but not for `log`, `sin`, `cos`, `arctan` and $\pi$.
+We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal` and for `exp` and `log`, but not for `sin`, `cos`, `arctan` and $\pi$.
 
 # Related work
 
@@ -615,7 +616,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 3 times on the constants we tried, up to 10,000 decimal places; for $e$, $\log 2$ and mostly $\sin 1$ it is faster. For $\sqrt2$ to 100,000 places the factor is 4.6.
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal` and `exp`; for the other functions it is only tested. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp` and `log`; for the other functions it is only tested. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP.
 
 # Appendix: how to repeat the measurements {-}
 
