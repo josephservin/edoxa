@@ -1,5 +1,6 @@
 ---
 title: "LRT in Edoxa: exact real numbers in a logic programming language"
+author: "Joseph Servin"
 date: "28 December 2026"
 geometry: margin=2.5cm
 fontsize: 11pt
@@ -15,9 +16,9 @@ abstract: |
   describe what was changed on the way to a usable type of real numbers: the depth of the computation is found by restarting,
   too little information is kept apart from falsehood, the compiler refuses equality on real numbers and refuses side effects in
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
-  Sixty steps of the logistic map take 1.4 ms with `precise`, while ten steps take 50 s in LRT itself. Against
-  iRRAM and Arb, `precise` is still 2 to 725 times slower than iRRAM, depending on the task; most of what we could trace lies in the integers
-  below it. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  Sixty steps of the logistic map take 1.4 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
+  iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
+  were rewritten the factor is 2 to 24. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -273,6 +274,8 @@ For `precise` no such statement has been worked out. Its intervals are tested ag
 
 # Measurements
 
+## Before the integers were rewritten
+
 **Set-up.** Apple M3 Max, macOS 27.4. iRRAM from the branch `iRRAM-2014_01-maintenance` (commit b87335b), built with GMP 6.3.0 [@GMP] and MPFR 4.2.2 [@Fousse2007]; its
 own seven tests pass. Arb as part of FLINT 3.6.0, in a loop that doubles the precision from 64 bits, as `precise` does. iRRAM
 uses its default settings, with a precision that grows by a factor of 1.25. Each number is the median of five fresh processes; the time is taken inside of the program, without its start. The logistic map is computed to an error of $10^{-6}$ and the
@@ -305,8 +308,8 @@ constants to the given number of decimal places. The leading digits agree in all
 
 : Times in milliseconds.
 
-**Reading.** `precise` is slower than iRRAM everywhere. On the logistic map the factor is moderate and grows slowly, from 20 to 38. On
-$\sqrt2$ it grows from 3 to 725 with the number of digits, which points to a slower algorithm and not to overhead. The short times, below about a tenth of a millisecond, say little.
+**Reading.** `precise` was slower than iRRAM everywhere. On the logistic map the factor was moderate and grew slowly, from 20 to 38. On
+$\sqrt2$ it grew from 3 to 725 with the number of digits, which points to a slower algorithm and not to overhead. The short times, below about a tenth of a millisecond, say little.
 
 **Where the time goes.** We measured the integers alone:
 
@@ -320,26 +323,42 @@ $\sqrt2$ it grows from 3 to 725 with the number of digits, which points to a slo
 
 : Times in microseconds. The quotient divides a number of twice the length.
 
-Edoxa multiplies by Karatsuba's method and divides by the schoolbook method: from 33,000 to 133,000 bits the time of a quotient grows sixteenfold. This explains why the operations built on division, the square root above all, fall
-behind. It also explains most of the logistic map. Arb needs 32,768 bits for 10,000 steps, and the balls and the doubling are the same in `precise`; 10,000 products of that size take 3.8 s of the 5.6 s now, and would take 0.2 s with GMP.
+At that time Edoxa multiplied by Karatsuba's method and divided by the schoolbook method: from 33,000 to 133,000 bits the time of a quotient grew sixteenfold. This explains why the operations built on division, the square root above all, fell
+behind. It also explains most of the logistic map. Arb needs 32,768 bits for 10,000 steps, and the balls and the doubling are the same in `precise`; 10,000 products of that size took 3.8 s of the 5.6 s, and would have taken 0.2 s with GMP.
 
-**An experiment.** A `bigint` is stored as a string of bytes and unpacked byte by byte for each operation. In a copy of the runtime we unpacked four bytes at a time, a change of some 15 lines:
+## After the integers were rewritten
 
-| Task | now | experiment |
-|:---|---:|---:|
-| Logistic map, 1,000 steps | 32.2 | 18.3 |
-| 3,000 steps | 341 | 134 |
-| 10,000 steps | 5,596 | 2,657 |
-| $e$, 10,000 places | 773 | 467 |
-| $\sin 1$, 10,000 places | 1,425 | 901 |
-| $\sqrt2$, 10,000 places | 159 | 156 |
+The measurements led to a new arithmetic for `bigint`, in the runtime and without a new dependency: limbs of 64 bits instead of 32, division by halves after Burnikel and Ziegler [-@BurnikelZiegler1998], Zimmermann's square
+root [-@Zimmermann1999], and for the greatest common divisor Lehmer's method [@Lehmer1938], with Stein's binary method [@Stein1967] once a number fits one limb. The last of these mattered more than expected: the answer of `approximate` is a fraction, and to
+reduce it took longer than the square root itself. The new code was compared with GMP on more than 60,000 rounds of random and of deliberately awkward numbers, with memory checks, and no difference was found. The same measurements, in milliseconds:
 
-: Times in milliseconds. The change is not part of Edoxa.
+| Task | Size | before | after | iRRAM | after / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| Logistic map, steps | 60 | 1.41 | 1.52 | 0.086 | 18 |
+| | 1,000 | 32.2 | 15.3 | 1.25 | 12 |
+| | 3,000 | 341 | 70.8 | 10.4 | 7 |
+| | 10,000 | 5,596 | 796 | 153 | 5 |
+| $\sqrt2$, places | 1,000 | 2.20 | 0.33 | 0.112 | 3 |
+| | 10,000 | 159 | 1.63 | 0.245 | 7 |
+| $e$ | 1,000 | 10.8 | 3.09 | 1.35 | 2 |
+| | 10,000 | 773 | 81.8 | 38.2 | 2 |
+| $\log 2$ | 1,000 | 20.6 | 9.40 | 1.28 | 7 |
+| | 10,000 | 1,207 | 155 | 28.4 | 5 |
+| $\sin 1$ | 1,000 | 17.4 | 4.52 | 0.490 | 9 |
+| | 10,000 | 1,425 | 188 | 15.6 | 12 |
+| $\arctan\frac13$ | 1,000 | 27.8 | 10.5 | 0.433 | 24 |
+| | 10,000 | 1,865 | 281 | 21.1 | 13 |
+| $\pi$ | 1,000 | 9.54 | 2.25 | 0.281 | 8 |
+| | 10,000 | 543 | 27.8 | 4.28 | 6 |
 
-So a small change halves the time where many operations are done, and does nothing for the square root.
+: Times before and after. For 50 places the factors are 2 to 22.
 
-**Against earlier LRT.** On 60 steps, `precise` takes 1.4 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
-iRRAM on the same computer is more telling: 73 there and 20 here.
+On the logistic map the factor now falls with the length of the computation. Where the numbers are long, the integers of GMP are still 2.5 to 4.5 times faster. Where they are short, almost nothing was gained, and there the cost is not in the integers but around them.
+
+## Against earlier LRT
+
+On 60 steps, `precise` takes 1.5 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
+iRRAM on the same computer is more telling: 73 there and 18 here.
 
 # Towards a native part of the language
 
@@ -353,8 +372,7 @@ existing programs and add no expressive power.
 
 **What should become native**, in this order:
 
-1. *The integers.* Section 8 shows that this matters most, and it helps every program that uses `bigint`. Either the present code gets a better storage format and a faster division, or the runtime uses GMP. GMP gives factors of 11 to 40 on the sizes measured. It
-   brings a dependency under the LGPL, which has to be weighed against a runtime that now builds without it.
+1. *The integers.* Done, as described in section 8.2. The alternative was to use GMP, which is still 2.5 to 4.5 times faster on long numbers. It would bring a dependency under the LGPL into a runtime that builds without it.
 2. *The operations of a ball in the runtime.* Now each is an Edoxa function with several `bigint` intermediate results. As one runtime function, it would unpack its arguments once and round in place. The precision, now a clause that is looked up in each operation, would be
    a field of the process. This matters for short numbers, where the overhead dominates. By how much has not been measured.
 3. *Literals.* `precise 4 * X * (precise 1 - X)` should be written `4 * X * (1 - X)`. Where the type `precise` is expected, the compiler would read `4` as an exact integer, and `0.1` as $1/10$ and not as the nearest floating-point number. This needs a rule for overloaded literals that keeps type inference predictable.
@@ -365,7 +383,7 @@ test the fast one. The adequacy theorem would then be proved for `lrt`, and `pre
 
 **An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
 
-**When to stop.** After steps 1 and 2 the comparison should be repeated. We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof.
+**When to stop.** After step 2 the comparison should be repeated. We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof.
 
 # Related work
 
@@ -377,9 +395,9 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is 20 to 38 times slower than iRRAM on the standard example and up to 725 times on others.
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is 5 to 18 times slower than iRRAM on the standard example and up to 24 times on others.
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And the integers of the runtime are slow. The last is the easiest to repair.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And for short numbers `precise` pays more for its bookkeeping than for its arithmetic. The last is the easiest to repair.
 
 # Appendix: how to repeat the measurements {-}
 
@@ -399,6 +417,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. Edoxa is at commit 741904f. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}

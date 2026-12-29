@@ -32,19 +32,11 @@ extern runtime {
     func shift  bigint -> int -> bigint  = "edoxa_big_shift".
     -- the number of binary digits of abs B; 0 for 0
     func bit_length  bigint -> int       = "edoxa_big_bits".
+    -- the whole part of the square root; an error for a negative number
+    func isqrt  bigint -> bigint         = "edoxa_big_isqrt".
 
     type <   bigint -> bigint -> o = "edoxa_big_lt".
     type >   bigint -> bigint -> o = "edoxa_big_gt".
     type =<  bigint -> bigint -> o = "edoxa_big_le".
     type >=  bigint -> bigint -> o = "edoxa_big_ge".
 }
-
--- the whole part of the square root. The root of the upper half of the digits gives a start above
--- it that is right to half of the digits, so Newton's steps are few
-func isqrt  bigint -> bigint.
-isqrt N = R :-
-    ( N < big 0 -> error "isqrt: the number is negative" ; true ),
-    K = bit_length N div 4,
-    ( N < big 2 -> R = N ; K = 0 -> R = newton N (big 4) ; R = newton N (shift (isqrt (shift N (~ (2 * K))) + big 1) K) ).
-private func newton  bigint -> bigint -> bigint.
-newton N X = R :- Y = shift (X + N div X) (~ 1), ( Y < X -> R = newton N Y ; R = X ).

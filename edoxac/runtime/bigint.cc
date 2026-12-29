@@ -8,7 +8,8 @@
 //   highest first), the magnitude (the highest first, no zero in front);
 //   all after the sign is complemented if the number is negative.
 // So unification, the standard order, maps, copies and messages need to know nothing
-// of it. Arithmetic is done on vectors outside the heap.
+// of it. Arithmetic is done on vectors outside the heap (mag.h).
+#include "mag.h"
 #include "rt.h"
 
 #include <algorithm>
@@ -22,211 +23,17 @@
 
 namespace {
 
-using Mag = std::vector<uint32_t>; // the lowest first, no zero at the end
+using namespace mag;
 struct Big {
   bool neg = false; // not of zero
   Mag m;
 };
-const size_t MaxLimbs = (size_t)1 << 26; // 2^31 bits
-
-void trim(Mag &a) {
-  while (!a.empty() && !a.back()) {
-    a.pop_back();
-  }
-}
-
-size_t bitsOf(const Mag &a) { return a.empty() ? 0 : a.size() * 32 - (size_t)__builtin_clz(a.back()); }
-
-Mag shiftLeft(const Mag &a, size_t by) {
-  Mag r(a.empty() ? 0 : by / 32);
-  uint64_t c = 0;
-  for (uint32_t x : a) {
-    c |= (uint64_t)x << by % 32;
-    r.push_back((uint32_t)c);
-    c >>= 32;
-  }
-  r.push_back((uint32_t)c);
-  trim(r);
-  return r;
-}
-
-int cmpMag(const Mag &a, const Mag &b) {
-  if (a.size() != b.size()) {
-    return a.size() < b.size() ? -1 : 1;
-  }
-  for (size_t i = a.size(); i--;) {
-    if (a[i] != b[i]) {
-      return a[i] < b[i] ? -1 : 1;
-    }
-  }
-  return 0;
-}
-
-Mag addMag(const Mag &a, const Mag &b) {
-  const Mag &x = a.size() < b.size() ? b : a, &y = a.size() < b.size() ? a : b;
-  Mag r(x);
-  uint64_t c = 0;
-  for (size_t i = 0; i < r.size() && (i < y.size() || c); ++i) {
-    c += (uint64_t)r[i] + (i < y.size() ? y[i] : 0);
-    r[i] = (uint32_t)c;
-    c >>= 32;
-  }
-  if (c) {
-    r.push_back((uint32_t)c);
-  }
-  return r;
-}
-
-Mag subMag(const Mag &a, const Mag &b) { // a >= b
-  Mag r(a);
-  uint64_t borrow = 0;
-  for (size_t i = 0; i < r.size() && (i < b.size() || borrow); ++i) {
-    uint64_t s = (i < b.size() ? (uint64_t)b[i] : 0) + borrow;
-    borrow = r[i] < s;
-    r[i] = (uint32_t)(r[i] - s);
-  }
-  trim(r);
-  return r;
-}
-
-void addAt(Mag &r, const Mag &a, size_t at) { // r += a * 2^(32 at); r has room
-  uint64_t c = 0;
-  for (size_t i = 0; i < a.size() || c; ++i) {
-    c += (uint64_t)r[at + i] + (i < a.size() ? a[i] : 0);
-    r[at + i] = (uint32_t)c;
-    c >>= 32;
-  }
-}
-
-Mag mulMag(const Mag &a, const Mag &b) {
-  if (a.empty() || b.empty()) {
-    return {};
-  }
-  Mag r(a.size() + b.size());
-  size_t n = std::min(a.size(), b.size());
-  if (n < 40) {
-    for (size_t i = 0; i < a.size(); ++i) {
-      uint64_t c = 0;
-      for (size_t j = 0; j < b.size(); ++j) {
-        c += (uint64_t)a[i] * b[j] + r[i + j];
-        r[i + j] = (uint32_t)c;
-        c >>= 32;
-      }
-      r[i + b.size()] = (uint32_t)c;
-    }
-  } else if (std::max(a.size(), b.size()) >= 2 * n) { // the longer one in pieces
-    const Mag &x = a.size() < b.size() ? b : a, &y = a.size() < b.size() ? a : b;
-    for (size_t i = 0; i < x.size(); i += n) {
-      Mag p(x.begin() + (ptrdiff_t)i, x.begin() + (ptrdiff_t)std::min(i + n, x.size()));
-      trim(p);
-      addAt(r, mulMag(p, y), i);
-    }
-  } else { // Karatsuba
-    size_t h = (std::max(a.size(), b.size()) + 1) / 2;
-    auto low = [&](const Mag &x) {
-      Mag l(x.begin(), x.begin() + (ptrdiff_t)h);
-      trim(l);
-      return l;
-    };
-    Mag a0 = low(a), a1(a.begin() + (ptrdiff_t)h, a.end()), b0 = low(b), b1(b.begin() + (ptrdiff_t)h, b.end());
-    Mag lo = mulMag(a0, b0), hi = mulMag(a1, b1);
-    Mag mid = subMag(subMag(mulMag(addMag(a0, a1), addMag(b0, b1)), lo), hi);
-    addAt(r, lo, 0);
-    addAt(r, mid, h);
-    addAt(r, hi, 2 * h);
-  }
-  trim(r);
-  return r;
-}
-
-uint32_t divSmall(Mag &a, uint32_t d) { // a /= d; the remainder
-  uint64_t r = 0;
-  for (size_t i = a.size(); i--;) {
-    r = r << 32 | a[i];
-    a[i] = (uint32_t)(r / d);
-    r %= d;
-  }
-  trim(a);
-  return (uint32_t)r;
-}
-
-// a = q * b + r, r < b (Knuth, volume 2, algorithm D)
-void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
-  if (cmpMag(a, b) < 0) {
-    q.clear();
-    r = a;
-    return;
-  }
-  if (b.size() == 1) {
-    q = a;
-    uint32_t x = divSmall(q, b[0]);
-    r.clear();
-    if (x) {
-      r.push_back(x);
-    }
-    return;
-  }
-  size_t n = b.size(), m = a.size() - n;
-  int s = __builtin_clz(b.back());
-  auto shifted = [&](const Mag &x, size_t len) {
-    Mag y(len);
-    uint64_t c = 0;
-    for (size_t i = 0; i < len; ++i) {
-      c |= (uint64_t)(i < x.size() ? x[i] : 0) << s;
-      y[i] = (uint32_t)c;
-      c >>= 32;
-    }
-    return y;
-  };
-  Mag u = shifted(a, a.size() + 1), v = shifted(b, n);
-  q.assign(m + 1, 0);
-  for (size_t j = m + 1; j--;) {
-    uint64_t top = (uint64_t)u[j + n] << 32 | u[j + n - 1];
-    uint64_t qh = top / v[n - 1], rh = top % v[n - 1];
-    while (qh >> 32 || qh * v[n - 2] > (rh << 32 | u[j + n - 2])) {
-      --qh;
-      rh += v[n - 1];
-      if (rh >> 32) {
-        break;
-      }
-    }
-    uint64_t c = 0, borrow = 0;
-    for (size_t i = 0; i < n; ++i) {
-      c += qh * v[i];
-      uint64_t x = (c & 0xffffffff) + borrow;
-      c >>= 32;
-      borrow = u[i + j] < x;
-      u[i + j] = (uint32_t)(u[i + j] - x);
-    }
-    uint64_t x = c + borrow;
-    borrow = u[j + n] < x;
-    u[j + n] = (uint32_t)(u[j + n] - x);
-    if (borrow) { // qh was one too large
-      --qh;
-      c = 0;
-      for (size_t i = 0; i < n; ++i) {
-        c += (uint64_t)u[i + j] + v[i];
-        u[i + j] = (uint32_t)c;
-        c >>= 32;
-      }
-      u[j + n] += (uint32_t)c;
-    }
-    q[j] = (uint32_t)qh;
-  }
-  trim(q);
-  r.assign(n, 0);
-  for (size_t i = 0; i < n; ++i) {
-    r[i] = (uint32_t)(((uint64_t)u[i + 1] << 32 | u[i]) >> s);
-  }
-  trim(r);
-}
+const size_t MaxLimbs = (size_t)1 << 25; // 2^31 bits
 
 Big ofInt(int64_t i) {
   Big b;
   b.neg = i < 0;
-  for (uint64_t u = i < 0 ? 0 - (uint64_t)i : (uint64_t)i; u; u >>= 32) {
-    b.m.push_back((uint32_t)u);
-  }
+  b.m = ofLimb(i < 0 ? 0 - (uint64_t)i : (uint64_t)i);
   return b;
 }
 
@@ -256,6 +63,10 @@ Big mul(const Big &a, const Big &b) {
 }
 
 Big power(Big b, uint64_t e) {
+  size_t bits = bitsOf(b.m); // 2^(bits - 1) =< b
+  if (bits > 1 && (Wide)(bits - 1) * e >= 64 * MaxLimbs) {
+    edoxa_fatal("the bigint is too large");
+  }
   Big r = ofInt(1);
   while (e) {
     if (e & 1) {
@@ -278,37 +89,55 @@ edoxaTerm *bytesOf(edoxaTerm *t) {
   return deref(t->args()[0]);
 }
 
+// 8 bytes, the highest first
+Limb swapped(Limb x) { return __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ? __builtin_bswap64(x) : x; }
+Limb limbAt(const char *p) {
+  Limb x;
+  memcpy(&x, p, 8);
+  return swapped(x);
+}
 Big get(edoxaTerm *t) {
   std::string_view s = strView(bytesOf(t));
   Big b;
   b.neg = s[0] == 1;
-  uint8_t flip = b.neg ? 0xff : 0;
+  Limb flip = b.neg ? ~(Limb)0 : 0;
   size_t n = s.size() - 5;
-  b.m.assign((n + 3) / 4, 0);
-  for (size_t i = 0; i < n; ++i) {
-    b.m[i / 4] |= (uint32_t)(uint8_t)(s[s.size() - 1 - i] ^ flip) << (i % 4 * 8);
+  b.m.resize((n + 7) / 8);
+  const char *p = s.data() + s.size();
+  for (size_t i = 0; i < n / 8; ++i) {
+    b.m[i] = limbAt(p -= 8) ^ flip;
+  }
+  if (n % 8) { // the highest limb has fewer bytes
+    Limb x = 0;
+    for (size_t i = n % 8; i; --i) {
+      x = x << 8 | (uint8_t)(p[-(ptrdiff_t)i] ^ (char)flip);
+    }
+    b.m.back() = x;
   }
   return b;
 }
 
 edoxaTerm *termOf(const Big &b) {
-  size_t n = b.m.size() * 4;
-  while (n && !(b.m[(n - 1) / 4] >> ((n - 1) % 4 * 8) & 0xff)) {
-    --n;
+  size_t n = (bitsOf(b.m) + 7) / 8;
+  Limb flip = b.neg ? ~(Limb)0 : 0;
+  std::string s(n + 5, b.neg ? 1 : 2);
+  for (size_t k = 0; k < 4; ++k) {
+    s[1 + k] = (char)((n >> (24 - 8 * k)) ^ flip);
   }
-  uint8_t flip = b.neg ? 0xff : 0;
-  std::string s(1, b.neg ? 1 : 2);
-  s.reserve(n + 5);
-  for (int k = 3; k >= 0; --k) {
-    s += (char)((uint8_t)(n >> (k * 8)) ^ flip);
+  char *p = s.data() + s.size();
+  for (size_t i = 0; i < n / 8; ++i) {
+    Limb x = swapped(b.m[i] ^ flip);
+    memcpy(p -= 8, &x, 8);
   }
-  for (size_t i = n; i--;) {
-    s += (char)((uint8_t)(b.m[i / 4] >> (i % 4 * 8)) ^ flip);
+  for (size_t i = 0; i < n % 8; ++i) {
+    *--p = (char)((b.m.back() >> (8 * i)) ^ flip);
   }
   edoxaTerm *a[1] = {stringTerm(s)};
   return structOf(EDOXA_CTOR("$big", 0), 1, a);
 }
 int32_t ret(edoxaTerm *out, const Big &b) { return edoxa_unify(out, termOf(b)); }
+
+const Limb TenTo18 = 1000000000000000000;
 
 // The number that the digits s write; false if there are none, or something else
 bool digits(std::string_view s, Mag &m) {
@@ -316,21 +145,20 @@ bool digits(std::string_view s, Mag &m) {
     return false;
   }
   for (size_t i = 0; i < s.size();) {
-    uint32_t part = 0, scale = 1;
-    for (; i < s.size() && scale < 1000000000; ++i, scale *= 10) {
+    Limb part = 0, scale = 1;
+    for (; i < s.size() && scale < TenTo18; ++i, scale *= 10) {
       if (s[i] < '0' || s[i] > '9') {
         return false;
       }
-      part = part * 10 + (uint32_t)(s[i] - '0');
+      part = part * 10 + (Limb)(s[i] - '0');
     }
-    uint64_t c = part;
     for (auto &x : m) {
-      c += (uint64_t)x * scale;
-      x = (uint32_t)c;
-      c >>= 32;
+      Wide p = (Wide)x * scale + part;
+      x = (Limb)p;
+      part = (Limb)(p >> 64);
     }
-    if (c) {
-      m.push_back((uint32_t)c);
+    if (part) {
+      m.push_back(part);
     }
   }
   return true;
@@ -349,8 +177,8 @@ std::string decimal(Big b) {
   }
   std::string s; // from the last digit
   while (!b.m.empty()) {
-    uint32_t d = divSmall(b.m, 1000000000);
-    for (int i = 0; i < 9 && (d || !b.m.empty()); ++i, d /= 10) {
+    Limb d = divSmall(b.m, TenTo18);
+    for (int i = 0; i < 18 && (d || !b.m.empty()); ++i, d /= 10) {
       s += (char)('0' + d % 10);
     }
   }
@@ -380,13 +208,10 @@ EDOXA_FN edoxa_big_of_int(edoxaTerm **a) {
 // fails if the number has more than 64 bits
 EDOXA_FN edoxa_big_to_int(edoxaTerm **a) {
   Big b = get(a[0]);
-  if (b.m.size() > 2) {
+  if (b.m.size() > 1) {
     return 0;
   }
-  uint64_t u = 0;
-  for (size_t i = b.m.size(); i--;) {
-    u = u << 32 | b.m[i];
-  }
+  uint64_t u = b.m.empty() ? 0 : b.m[0];
   if (u > (uint64_t)INT64_MAX + b.neg) {
     return 0;
   }
@@ -413,17 +238,8 @@ EDOXA_FN edoxa_big_to_float(edoxaTerm **a) {
   double d = 0;
   if (!b.m.empty()) {
     // the 64 highest bits, and in the lowest whether anything was cut off
-    size_t bits = b.m.size() * 32 - (size_t)__builtin_clz(b.m.back()), cut = bits > 64 ? bits - 64 : 0;
-    uint64_t u = 0;
-    for (size_t i = std::min<size_t>(bits, 64); i--;) {
-      u = u << 1 | (b.m[(cut + i) / 32] >> ((cut + i) % 32) & 1);
-    }
-    for (size_t i = 0; i < cut; ++i) {
-      if (b.m[i / 32] >> (i % 32) & 1) {
-        u |= 1;
-        break;
-      }
-    }
+    size_t bits = bitsOf(b.m), cut = bits > 64 ? bits - 64 : 0;
+    uint64_t u = shiftRight(b.m, cut)[0] | anyBelow(b.m, cut);
     d = cut > 2000 ? INFINITY : ldexp((double)u, (int)cut);
     if (std::isinf(d)) {
       edoxa_fatal("the bigint does not fit a real");
@@ -434,7 +250,10 @@ EDOXA_FN edoxa_big_to_float(edoxaTerm **a) {
 
 EDOXA_FN edoxa_big_add(edoxaTerm **a) { return ret(a[2], add(get(a[0]), get(a[1]), false)); }
 EDOXA_FN edoxa_big_sub(edoxaTerm **a) { return ret(a[2], add(get(a[0]), get(a[1]), true)); }
-EDOXA_FN edoxa_big_mul(edoxaTerm **a) { return ret(a[2], mul(get(a[0]), get(a[1]))); }
+EDOXA_FN edoxa_big_mul(edoxaTerm **a) {
+  Big x = get(a[0]);
+  return ret(a[2], deref(a[0]) == deref(a[1]) ? mul(x, x) : mul(x, get(a[1]))); // a square takes less time
+}
 
 static void divide(edoxaTerm **a, Big &x, Big &d, Big &q, Big &r) {
   x = get(a[0]);
@@ -456,16 +275,6 @@ EDOXA_FN edoxa_big_mod(edoxaTerm **a) {
   Big x, d, q, r;
   divide(a, x, d, q, r);
   return ret(a[2], !r.m.empty() && r.neg != d.neg ? add(r, d, false) : r);
-}
-static Mag gcdMag(Mag x, Mag y) {
-  Mag q, r;
-  while (!y.empty()) {
-    divMag(x, y, q, r);
-    x = std::move(y);
-    y = std::move(r);
-    r.clear();
-  }
-  return x;
 }
 EDOXA_FN edoxa_big_gcd(edoxaTerm **a) {
   Big g;
@@ -491,33 +300,32 @@ EDOXA_FN edoxa_big_pow(edoxaTerm **a) {
 EDOXA_FN edoxa_big_shift(edoxaTerm **a) {
   Big b = get(a[0]), r;
   int64_t k = edoxa_int_value(deref(a[1]));
-  uint64_t by = k < 0 ? 0 - (uint64_t)k : (uint64_t)k, limbs = by / 32;
-  unsigned bits = by % 32;
+  size_t by = k < 0 ? 0 - (uint64_t)k : (uint64_t)k;
   if (b.m.empty() || !k) {
     return ret(a[2], b);
   }
   if (k > 0) {
-    if (limbs >= MaxLimbs || b.m.size() + limbs + 1 > MaxLimbs) {
+    if (by / 64 >= MaxLimbs || b.m.size() + by / 64 + 1 > MaxLimbs) {
       edoxa_fatal("the bigint is too large");
     }
     r.m = shiftLeft(b.m, by);
   } else {
-    bool lost = false;
-    for (size_t i = 0; i < b.m.size() && i < limbs; ++i) {
-      lost = lost || b.m[i];
-    }
-    for (size_t i = limbs; i < b.m.size(); ++i) {
-      uint64_t x = b.m[i] | (i + 1 < b.m.size() ? (uint64_t)b.m[i + 1] << 32 : 0);
-      r.m.push_back((uint32_t)(x >> bits));
-    }
-    lost = lost || (limbs < b.m.size() && (b.m[limbs] & ((1u << bits) - 1)));
-    trim(r.m);
-    if (b.neg && lost) {
-      r.m = addMag(r.m, Mag{1});
+    r.m = shiftRight(b.m, by);
+    if (b.neg && anyBelow(b.m, by)) {
+      r.m = addMag(r.m, {1});
     }
   }
   r.neg = b.neg && !r.m.empty();
   return ret(a[2], r);
+}
+EDOXA_FN edoxa_big_isqrt(edoxaTerm **a) {
+  Big b = get(a[0]), s;
+  if (b.neg) {
+    edoxa_fatal("isqrt: the number is negative");
+  }
+  Mag rest;
+  s.m = sqrtMag(b.m, rest);
+  return ret(a[1], s);
 }
 EDOXA_FN edoxa_big_bits(edoxaTerm **a) {
   return edoxa_unify(a[1], edoxa_int((int64_t)bitsOf(get(a[0]).m)));
@@ -691,7 +499,7 @@ EDOXA_FN edoxa_rat_to_float(edoxaTerm **a) {
     divMag(shift > 0 ? shiftLeft(r.n.m, (size_t)shift) : r.n.m, shift < 0 ? shiftLeft(r.d.m, (size_t)-shift) : r.d.m, q, rest);
     unsigned __int128 v = 0;
     for (size_t i = q.size(); i--;) {
-      v = v << 32 | q[i];
+      v = v << 64 | q[i];
     }
     // keep 53 bits, or fewer if the last of them would be below 2^-1074
     int64_t unit = std::max((int64_t)bitsOf(q) - 53 - shift, (int64_t)-1074), drop = unit + shift;

@@ -19,6 +19,13 @@ check_div A B :-
     big_to_int (big A div big B) Q, big_to_int (big A mod big B) M,
     (Q = A div B, M = A mod B -> true ; print "wrong", nl).
 
+-- 2^K and its neighbours: the order, and the texts
+type powers  int -> o.
+powers K :-
+    P = big 2 ^ K, Q = P - big 1, Q < P, ~ P < ~ Q, P - Q = big 1, shift P (~ K) = big 1,
+    string_to_big (big_to_string (~ Q)) (~ Q), string_to_big (big_to_string P) P,
+    ( K = 0 -> true ; powers (K - 1) ).
+
 type main o.
 main :-
     print (fact 30), nl, print (fib 300 (big 0) (big 1)), nl,
@@ -35,6 +42,12 @@ main :-
       ( Up = A * (big 2 ^ K), P2 = big 2 ^ K, Down = (A - A mod P2) div P2, shift A K = Up, shift A (~ K) = Down ), print "shift", nl,
     forall (member A [big 0, big 1, big 2, big 3, big 4, big 15, big 16, big 17, fact 40, fact 20 * fact 20, fact 20 * fact 20 - big 1, big 10 ^ 200])
       ( R = isqrt A, R * R =< A, A < (R + big 1) * (R + big 1) ), print "isqrt", nl,
+    -- long numbers, where other methods are used; and the order, whatever the number of bytes
+    N = big 3 ^ 9000 + big 1, H = (big 7 ^ 2500) * (big 2 ^ 300), Rt = isqrt N,
+    ( (N * H + N - big 1) div N = H, (N * H + N - big 1) mod N = N - big 1, N * N = N * (N + big 0), (N * H) div H = N,
+      Rt * Rt =< N, N < (Rt + big 1) * (Rt + big 1), isqrt (N * N) = N, isqrt (N * N - big 1) = N - big 1,
+      gcd (N * H) (H * (N + big 1)) = H, gcd (big 2 ^ 5000) (H * N) = big 2 ^ 301 -> print "long" ; print "wrong" ), nl,
+    powers 200, print "bytes", nl,
     print [bit_length (big 0), bit_length (big 1), bit_length (~ (big 255)), bit_length (big 256), bit_length (big 2 ^ 100)], nl,
     -- div and mod are those of int, whatever the signs
     forall (member P [7, ~ 7, 6, ~ 6, 0], member Q [3, ~ 3, 1, ~ 1]) (check_div P Q),

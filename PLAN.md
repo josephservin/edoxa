@@ -505,7 +505,10 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 4. *Done 2026-12-28:* `=` on `precise`, `exact`, `unit` and `line` is refused, by a declaration for any kind: `incomparable t.`
    (reference §13.10); when the program is compiled if both sides certainly have a value, else when it runs. Goals of `approximate`, `evaluate` and
    `evaluate_line` that do more than compute are refused (`repeats p.` in the library, `edoxac/src/check/repeats.cc`; reference §14.17).
-5. Only if measuring shows the need: the arithmetic in C++, and the precision in the process instead of in a clause.
+5. Measured against iRRAM 2026-12-28 (`dokumentation/lrt-in-edoxa.pdf`, section 8): the need is there.
+   *Done 2026-12-28:* the integers (`runtime/mag.h`, tested against GMP by `tests/mag_test.cc`): 64-bit limbs, recursive division, a square root and a gcd
+   for long numbers. 10,000 steps of the logistic map: 5.6 s before, 0.8 s now, iRRAM 0.15 s.
+   To do: the operations of a ball in C++, and the precision in the process instead of in a clause, for short numbers.
 
 **How to check it**
 
@@ -513,7 +516,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
   wrong roundings of `exact`, which the decimals did not show;
 - `exact` and `precise` agree where both can compute;
 - deliberate errors in copies of the module are noticed;
-- time against iRRAM on the same computer: the logistic map of Marcial-Romero, Hernández et al. (2014). Not measured yet.
+- time against iRRAM on the same computer: the logistic map of Marcial-Romero, Hernández et al. (2014). Measured 2026-12-28, see step 5.
 
 **Limits.** A loop that runs until two equal numbers differ does not end. Bits that suffice for one part are used for
 all. A wrong bound given to `limit` gives a wrong interval: only a proof can exclude it.

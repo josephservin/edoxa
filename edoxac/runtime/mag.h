@@ -1,0 +1,545 @@
+// Natural numbers of any size, for bigint.cc: vectors of 64-bit digits ("limbs"), outside the heap.
+// Nothing here knows of terms, so that it can be tested alone (tests/mag_test.cc).
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace mag {
+
+using Limb = uint64_t;
+using Wide = unsigned __int128;
+using Mag = std::vector<Limb>; // the lowest first, no zero at the end
+
+// From so many limbs on the methods for long numbers are faster (measured)
+const size_t KaratsubaFrom = 32, DivideFrom = 48;
+
+inline void trim(Mag &a) {
+  while (!a.empty() && !a.back()) {
+    a.pop_back();
+  }
+}
+inline size_t bitsOf(const Mag &a) { return a.empty() ? 0 : a.size() * 64 - (size_t)__builtin_clzll(a.back()); }
+inline Mag ofLimb(Limb x) { return x ? Mag{x} : Mag{}; }
+
+// --- On n limbs in a row. r may be a or b where nothing else is said ---
+
+inline int cmpN(const Limb *a, const Limb *b, size_t n) {
+  while (n--) {
+    if (a[n] != b[n]) {
+      return a[n] < b[n] ? -1 : 1;
+    }
+  }
+  return 0;
+}
+inline Limb addN(Limb *r, const Limb *a, const Limb *b, size_t n) { // the carry
+  Limb c = 0;
+  for (size_t i = 0; i < n; ++i) {
+    Wide s = (Wide)a[i] + b[i] + c;
+    r[i] = (Limb)s;
+    c = (Limb)(s >> 64);
+  }
+  return c;
+}
+inline Limb subN(Limb *r, const Limb *a, const Limb *b, size_t n) { // the borrow
+  Limb c = 0;
+  for (size_t i = 0; i < n; ++i) {
+    Wide s = (Wide)a[i] - b[i] - c;
+    r[i] = (Limb)s;
+    c = (Limb)(s >> 64) & 1;
+  }
+  return c;
+}
+inline void carryInto(Limb *r, Limb c) { // r has room
+  for (; c; ++r) {
+    *r += c;
+    c = *r < c;
+  }
+}
+inline Limb addMul(Limb *r, const Limb *a, size_t n, Limb x) { // r += a * x; the limb above
+  Limb c = 0;
+  for (size_t i = 0; i < n; ++i) {
+    Wide s = (Wide)a[i] * x + r[i] + c;
+    r[i] = (Limb)s;
+    c = (Limb)(s >> 64);
+  }
+  return c;
+}
+inline Limb subMul(Limb *r, const Limb *a, size_t n, Limb x) { // r -= a * x; what is missing above
+  Limb c = 0;
+  for (size_t i = 0; i < n; ++i) {
+    Wide p = (Wide)a[i] * x + c;
+    Limb low = (Limb)p;
+    c = (Limb)(p >> 64) + (r[i] < low);
+    r[i] -= low;
+  }
+  return c;
+}
+
+// r = a * b, of an + bn limbs; r is neither
+inline void mulSchool(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn) {
+  std::fill(r, r + an, 0);
+  for (size_t j = 0; j < bn; ++j) {
+    r[an + j] = addMul(r + j, a, an, b[j]);
+  }
+}
+inline void squareSchool(Limb *r, const Limb *a, size_t n) { // the products of two different limbs count twice
+  std::fill(r, r + 2 * n, 0);
+  for (size_t i = 0; i + 1 < n; ++i) {
+    r[n + i] = addMul(r + 2 * i + 1, a + i + 1, n - i - 1, a[i]);
+  }
+  Limb top = 0, c = 0;
+  for (size_t i = 0; i < n; ++i) {
+    Limb x = r[2 * i], y = r[2 * i + 1];
+    Wide p = (Wide)a[i] * a[i], s = (Wide)(x << 1 | top) + (Limb)p + c;
+    r[2 * i] = (Limb)s;
+    s = (Wide)(y << 1 | x >> 63) + (Limb)(p >> 64) + (Limb)(s >> 64);
+    r[2 * i + 1] = (Limb)s;
+    c = (Limb)(s >> 64);
+    top = y >> 63;
+  }
+}
+
+inline size_t roomFor(size_t n) { return 4 * n + 256; }
+
+// r = a * b, both of n limbs; r is neither. t has roomFor(n). Karatsuba: with a = a1 B + a0 and b = b1 B + b0,
+// the middle a1 b0 + a0 b1 is a1 b1 + a0 b0 - (a0 - a1) (b0 - b1). If a and b are the same place, all are squares
+inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t) {
+  if (n < KaratsubaFrom) {
+    if (a == b) {
+      squareSchool(r, a, n);
+    } else {
+      mulSchool(r, a, n, b, n);
+    }
+    return;
+  }
+  size_t l = (n + 1) / 2, h = n - l; // the lower half is as long or one longer
+  auto difference = [&](Limb *d, const Limb *x) { // |x0 - x1|; is x0 < x1?
+    const Limb *x1 = x + l;
+    bool less = (h == l || !x[l - 1]) && cmpN(x, x1, h) < 0;
+    Limb c = less ? subN(d, x1, x, h) : subN(d, x, x1, h);
+    if (h < l) {
+      d[h] = less ? 0 : x[h] - c;
+    }
+    return less;
+  };
+  bool minus = difference(r, a);
+  if (a == b) {
+    mulN(t, r, r, l, t + 2 * l);
+    minus = false;
+  } else {
+    minus = difference(r + l, b) != minus;
+    mulN(t, r, r + l, l, t + 2 * l);
+  }
+  Limb *m = t + 2 * l;
+  mulN(r, a, b, l, m);
+  mulN(r + 2 * l, a + l, a == b ? a + l : b + l, h, m);
+  std::copy(r, r + 2 * l, m);
+  m[2 * l] = 0;
+  carryInto(m + 2 * h, addN(m, m, r + 2 * l, 2 * h));
+  if (minus) {
+    m[2 * l] += addN(m, m, t, 2 * l);
+  } else {
+    m[2 * l] -= subN(m, m, t, 2 * l);
+  }
+  size_t k = std::min(2 * l + 1, 2 * n - l); // a limb beyond the end is 0
+  Limb c = addN(r + l, r + l, m, k);
+  if (l + k < 2 * n) {
+    carryInto(r + l + k, c);
+  }
+}
+
+// r = a * b, of an + bn limbs; r is neither
+inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, Limb *t) {
+  if (an < bn) {
+    std::swap(a, b);
+    std::swap(an, bn);
+  }
+  if (an == bn) {
+    mulN(r, a, b, an, t);
+  } else if (bn < KaratsubaFrom) {
+    mulSchool(r, a, an, b, bn);
+  } else { // the longer one in pieces
+    std::fill(r, r + an + bn, 0);
+    std::vector<Limb> p(2 * bn);
+    for (size_t i = 0; i < an; i += bn) {
+      size_t n = std::min(bn, an - i);
+      mulAny(p.data(), a + i, n, b, bn, t);
+      Limb c = addN(r + i, r + i, p.data(), n + bn);
+      if (i + n < an) {
+        carryInto(r + i + n + bn, c);
+      }
+    }
+  }
+}
+
+// Division by d, whose highest bit is set, with the inverse v = (B^2 - 1) / d - B (N. Möller and T. Granlund, Improved
+// division by invariant integers, 2011). u1 < d
+inline Limb inverseOf(Limb d) { return (Limb)((((Wide)~d << 64) | ~(Limb)0) / d); }
+inline Limb divLimb(Limb u1, Limb u0, Limb d, Limb v, Limb &rest) {
+  Wide q = (Wide)v * u1 + (((Wide)u1 << 64) | u0);
+  Limb q1 = (Limb)(q >> 64) + 1, r = u0 - q1 * d;
+  if (r > (Limb)q) {
+    --q1;
+    r += d;
+  }
+  if (r >= d) {
+    ++q1;
+    r -= d;
+  }
+  rest = r;
+  return q1;
+}
+
+// u, of n + m limbs, by v, of n >= 2, the highest bit set: the quotient of m limbs in q, the rest in the lower n limbs
+// of u, 0 above it. The upper n limbs of u are less than v. (Knuth, volume 2, algorithm D)
+inline void divSchool(Limb *q, Limb *u, const Limb *v, size_t n, size_t m) {
+  Limb d = v[n - 1], d2 = v[n - 2], inv = inverseOf(d);
+  for (size_t j = m; j--;) {
+    Limb u2 = u[j + n], u1 = u[j + n - 1], qh, r;
+    bool over = false; // r is more than a limb: qh is right
+    if (u2 >= d) {
+      qh = ~(Limb)0;
+      r = u1 + d;
+      over = r < d;
+    } else {
+      qh = divLimb(u2, u1, d, inv, r);
+    }
+    while (!over && (Wide)qh * d2 > (((Wide)r << 64) | u[j + n - 2])) {
+      --qh;
+      r += d;
+      over = r < d;
+    }
+    Limb c = subMul(u + j, v, n, qh);
+    u[j + n] = u2 - c;
+    if (u2 < c) { // qh was one too large
+      --qh;
+      u[j + n] += addN(u + j, u + j, v, n);
+    }
+    q[j] = qh;
+  }
+}
+
+// The same with m = n, and by halves (C. Burnikel and J. Ziegler, Fast recursive division, 1998). t has 2n + roomFor(n)
+inline void divHalves(Limb *q, Limb *u, const Limb *v, size_t n, Limb *t) {
+  if (n % 2 || n < DivideFrom) {
+    divSchool(q, u, v, n, n);
+    return;
+  }
+  size_t h = n / 2;
+  const Limb *v1 = v + h;
+  for (int i = 1; i >= 0; --i) { // h limbs of q: a, of 3h limbs, by v
+    Limb *a = u + (size_t)i * h, *p = q + (size_t)i * h;
+    int64_t above = 0; // of the rest
+    if (cmpN(a + n, v1, h) < 0) {
+      divHalves(p, a + h, v1, h, t);
+    } else { // equal: the quotient would need one limb more
+      std::fill(p, p + h, ~(Limb)0);
+      std::fill(a + n, a + n + h, 0);
+      above = (int64_t)addN(a + h, a + h, v1, h);
+    }
+    mulN(t, p, v, h, t + n);
+    above -= (int64_t)subN(a, a, t, n);
+    while (above < 0) {
+      for (size_t k = 0; !p[k]--; ++k) {
+      }
+      above += (int64_t)addN(a, a, v, n);
+    }
+  }
+}
+
+// --- On numbers ---
+
+inline Mag shiftLeft(const Mag &a, size_t by) {
+  if (a.empty()) {
+    return {};
+  }
+  size_t limbs = by / 64, bits = by % 64;
+  Mag r(limbs + a.size() + 1);
+  if (!bits) {
+    std::copy(a.begin(), a.end(), r.begin() + (ptrdiff_t)limbs);
+  } else {
+    Limb c = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+      r[limbs + i] = a[i] << bits | c;
+      c = a[i] >> (64 - bits);
+    }
+    r.back() = c;
+  }
+  trim(r);
+  return r;
+}
+inline Mag shiftRight(const Mag &a, size_t by) {
+  size_t limbs = by / 64, bits = by % 64;
+  if (limbs >= a.size()) {
+    return {};
+  }
+  Mag r(a.begin() + (ptrdiff_t)limbs, a.end());
+  if (bits) {
+    for (size_t i = 0; i < r.size(); ++i) {
+      r[i] = r[i] >> bits | (i + 1 < r.size() ? r[i + 1] << (64 - bits) : 0);
+    }
+  }
+  trim(r);
+  return r;
+}
+// Is one of the lowest bits set?
+inline bool anyBelow(const Mag &a, size_t bits) {
+  for (size_t i = 0; i < a.size() && i < bits / 64; ++i) {
+    if (a[i]) {
+      return true;
+    }
+  }
+  return bits / 64 < a.size() && (a[bits / 64] & (((Limb)1 << bits % 64) - 1));
+}
+inline Mag lowest(const Mag &a, size_t bits) { // a mod 2^bits
+  Mag r(a.begin(), a.begin() + (ptrdiff_t)std::min(a.size(), (bits + 63) / 64));
+  if (bits % 64 && r.size() > bits / 64) {
+    r.back() &= ((Limb)1 << bits % 64) - 1;
+  }
+  trim(r);
+  return r;
+}
+
+inline int cmpMag(const Mag &a, const Mag &b) {
+  return a.size() != b.size() ? (a.size() < b.size() ? -1 : 1) : cmpN(a.data(), b.data(), a.size());
+}
+inline Mag addMag(const Mag &a, const Mag &b) {
+  const Mag &x = a.size() < b.size() ? b : a, &y = a.size() < b.size() ? a : b;
+  Mag r;
+  r.reserve(x.size() + 1);
+  r = x;
+  r.push_back(0);
+  carryInto(r.data() + y.size(), addN(r.data(), r.data(), y.data(), y.size()));
+  trim(r);
+  return r;
+}
+inline Mag subMag(const Mag &a, const Mag &b) { // a >= b
+  Mag r(a);
+  Limb c = subN(r.data(), r.data(), b.data(), b.size());
+  for (size_t i = b.size(); c; ++i) {
+    c = !r[i]--;
+  }
+  trim(r);
+  return r;
+}
+inline Mag mulMag(const Mag &a, const Mag &b) {
+  if (a.empty() || b.empty()) {
+    return {};
+  }
+  Mag r(a.size() + b.size()), t;
+  size_t i = 0, j = 0; // zeros below, as in powers of 2, are only counted
+  while (!a[i]) {
+    ++i;
+  }
+  while (!b[j]) {
+    ++j;
+  }
+  size_t an = a.size() - i, bn = b.size() - j, n = std::min(an, bn);
+  if (n >= KaratsubaFrom) {
+    t.resize(roomFor(n));
+  }
+  mulAny(r.data() + i + j, a.data() + i, an, b.data() + j, bn, t.data());
+  trim(r);
+  return r;
+}
+
+inline Limb divSmall(Mag &a, Limb d) { // a /= d; the remainder
+  int s = __builtin_clzll(d);
+  Limb r = 0, v = inverseOf(d << s);
+  if (s) {
+    r = a.empty() ? 0 : a.back() >> (64 - s);
+  }
+  for (size_t i = a.size(); i--;) {
+    Limb x = s ? a[i] << s | (i ? a[i - 1] >> (64 - s) : 0) : a[i];
+    a[i] = divLimb(r, x, d << s, v, r);
+  }
+  trim(a);
+  return r >> s;
+}
+
+// a = q * b + r, r < b. q and r are neither a nor b
+inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
+  if (cmpMag(a, b) < 0) {
+    q.clear();
+    r = a;
+    return;
+  }
+  size_t n = b.size(), m = a.size() - n + 1; // limbs of q, or one less
+  if (n == 1) {
+    q = a;
+    r = ofLimb(divSmall(q, b[0]));
+    return;
+  }
+  size_t s = (size_t)__builtin_clzll(b.back());
+  if (m >= DivideFrom && m < n && s) { // or the upper limbs of b would tell too little
+    divMag(shiftLeft(a, s), shiftLeft(b, s), q, r);
+    r = shiftRight(r, s);
+    return;
+  }
+  if (m >= DivideFrom && m < n) { // the upper 2m limbs by the upper m, then the rest of b is taken into account
+    size_t k = n - m;
+    auto above = [k](const Mag &x) { return Mag(x.begin() + (ptrdiff_t)k, x.end()); };
+    Mag rest;
+    divMag(above(a), above(b), q, rest);
+    r = lowest(a, 64 * k); // now r = rest * B^k + a mod B^k
+    if (!rest.empty()) {
+      r.resize(k);
+      r.insert(r.end(), rest.begin(), rest.end());
+    }
+    Mag p = mulMag(q, lowest(b, 64 * k));
+    while (cmpMag(r, p) < 0) {
+      q = subMag(q, {1});
+      r = addMag(r, b);
+    }
+    r = subMag(r, p);
+    return;
+  }
+  if (n < DivideFrom || m < DivideFrom) {
+    Mag v = shiftLeft(b, s);
+    r = shiftLeft(a, s);
+    r.resize(a.size() + 1);
+    q.assign(m, 0);
+    divSchool(q.data(), r.data(), v.data(), n, m);
+  } else { // b with zeros below, so that its length can be halved often; a in pieces of that length
+    size_t unit = 1;
+    while (n / unit >= DivideFrom) {
+      unit *= 2;
+    }
+    size_t len = (n + unit - 1) / unit * unit;
+    s += 64 * (len - n);
+    Mag v = shiftLeft(b, s), t(2 * len + roomFor(len));
+    r = shiftLeft(a, s);
+    size_t pieces = (r.size() + len - 1) / len;
+    r.resize(pieces * len);
+    if (cmpN(r.data() + (pieces - 1) * len, v.data(), len) >= 0) {
+      r.resize(++pieces * len);
+    }
+    q.assign((pieces - 1) * len, 0);
+    for (size_t i = pieces - 1; i--;) {
+      divHalves(q.data() + i * len, r.data() + i * len, v.data(), len, t.data());
+    }
+  }
+  trim(q);
+  trim(r);
+  r = shiftRight(r, s);
+}
+
+inline size_t zerosBelow(const Mag &a) { // for a > 0: how often 2 divides it
+  size_t i = 0;
+  while (!a[i]) {
+    ++i;
+  }
+  return i * 64 + (size_t)__builtin_ctzll(a[i]);
+}
+// For an odd a, by subtracting and halving (J. Stein, 1967): in one limb twice as fast as with remainders
+inline Limb gcdOdd(Limb a, Limb b) {
+  if (b) {
+    b >>= __builtin_ctzll(b);
+    while (a != b) {
+      Limb d = a < b ? b - a : a - b;
+      b = std::min(a, b);
+      a = d >> __builtin_ctzll(d);
+    }
+  }
+  return a;
+}
+// a x + b y, which is not negative, for x at least as long as y
+inline Mag combined(int64_t a, const Mag &x, int64_t b, const Mag &y) {
+  Mag r(x.size() + 1);
+  __int128 c = 0;
+  for (size_t i = 0; i < x.size(); ++i) { // below 2^127, since a and b have different signs and at most 62 bits
+    Wide p = (Wide)((__int128)a * (__int128)x[i]) + (Wide)((__int128)b * (__int128)(i < y.size() ? y[i] : 0)) + (Wide)c;
+    r[i] = (Limb)p;
+    c = (__int128)p >> 64;
+  }
+  r.back() = (Limb)c;
+  trim(r);
+  return r;
+}
+// Powers of 2 are taken out first: they are the most common case, for bounds that were rounded. Then Euclid's steps are
+// made on the 62 highest bits, as long as these tell the quotients, and many of them at once on the numbers (D. H. Lehmer,
+// 1938; H. Cohen, A course in computational algebraic number theory, algorithm 1.3.7)
+inline Mag gcdMag(Mag x, Mag y) {
+  if (x.empty() || y.empty()) {
+    return x.empty() ? y : x;
+  }
+  size_t k = zerosBelow(x), l = zerosBelow(y), twos = std::min(k, l);
+  x = shiftRight(x, k);
+  y = shiftRight(y, l);
+  if (cmpMag(x, y) < 0) {
+    x.swap(y);
+  }
+  Mag q, r;
+  while (y.size() > 1) { // x >= y
+    size_t bits = bitsOf(x);
+    int64_t a = 1, b = 0, c = 0, d = 1;
+    if (bitsOf(y) + 32 > bits) {
+      auto top = [&](const Mag &z) {
+        Mag t = shiftRight(z, bits - 62);
+        return t.empty() ? 0 : (int64_t)t[0];
+      };
+      int64_t u = top(x), v = top(y);
+      while (v + c && v + d) {
+        int64_t p = (u + a) / (v + c);
+        if (p != (u + b) / (v + d)) {
+          break;
+        }
+        a = std::exchange(c, a - p * c);
+        b = std::exchange(d, b - p * d);
+        u = std::exchange(v, u - p * v);
+      }
+    }
+    if (b) {
+      r = combined(a, x, b, y);
+      y = combined(c, x, d, y);
+      x.swap(r);
+    } else {
+      divMag(x, y, q, r);
+      x.swap(y);
+      y.swap(r);
+    }
+  }
+  if (!y.empty()) {
+    x = {gcdOdd(y[0], divSmall(x, y[0]))};
+  }
+  return shiftLeft(x, twos);
+}
+
+// The whole part s of the square root, and r = a - s^2 (P. Zimmermann, Karatsuba square root, 1999). a = (h B + a1) B + a0
+// with B = 2^k, and h, of at least 2k + 1 bits, has the root s1 >= B: then s1 B + (r1 B + a1) / (2 s1) is s or s + 1
+inline Mag sqrtMag(const Mag &a, Mag &r) {
+  size_t bits = bitsOf(a);
+  if (bits <= 64) {
+    Limb x = a.empty() ? 0 : a[0], s = (Limb)sqrt((double)x);
+    while ((Wide)s * s > x) {
+      --s;
+    }
+    while ((Wide)(s + 1) * (s + 1) <= x) {
+      ++s;
+    }
+    r = ofLimb(x - s * s);
+    return ofLimb(s);
+  }
+  size_t k = (bits - 1) / 4;
+  if (k > 256) {
+    k -= k % 64; // whole limbs
+  }
+  Mag r1, q, u, s1 = sqrtMag(shiftRight(a, 2 * k), r1);
+  divMag(addMag(shiftLeft(r1, k), lowest(shiftRight(a, k), k)), shiftLeft(s1, 1), q, u);
+  Mag s = addMag(shiftLeft(s1, k), q);
+  r = addMag(shiftLeft(u, k), lowest(a, k));
+  Mag p = mulMag(q, q);
+  if (cmpMag(r, p) < 0) {
+    r = addMag(r, shiftLeft(s, 1)); // r + 2s - 1 - q^2, and the 1 is taken off last: r may be 0
+    s = subMag(s, {1});
+    p = addMag(p, {1});
+  }
+  r = subMag(r, p);
+  return s;
+}
+
+} // namespace mag
