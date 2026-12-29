@@ -548,6 +548,91 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
   functional or imperative. One search found no logic language with exact reals; that needs a proper review of
   the literature. A candidate: answers of `rtest` as solutions of a relation, with failure kept apart from too few bits.
 
+### `creal`: real numbers that can be kept
+
+Designed 2026-12-29, not built. *Computable reals*, for the name: `exact` is taken by the continued fractions, and `ereal` means the reals with +∞ and -∞ elsewhere.
+
+**Why.** `precise` computes without floating point, but only inside of `approximate`: a `precise` is an interval with a fixed number of bits, and has no meaning
+outside of the run. So √2 cannot be made in one place, put into a list, and asked for 50 digits in another. A `creal` can. It is the number itself, that is, how to
+compute it. `precise` stays, as the engine below it and for long loops.
+
+```edoxa
+accumulate creals.
+
+main :-
+    X = sqrt 2 + exp 1,                      -- computes nothing
+    Xs = [X, X * X, 0.1],                    -- a value like any other; 0.1 is 1/10
+    print (digits X 50), nl,                 -- computes, with as many bits as it takes
+    ( compare_within X 4.13 (ratio 1 1000) = less -> print "below 4.13" ; print "not below, or too close" ), nl.
+```
+
+**Names** (module `creals`)
+
+| Name | Meaning |
+|---|---|
+| `4`, `0.1`, `creal_ratio Q`, `from_exact X` | exactly the number that is written (`literals`, reference §13.11), a `rational`, an `exact` |
+| `+` `-` `*` `/` `~` `abs` `min` `max` `sqrt` `exp` `log` `sin` `cos` `arctan`, `creal_pi` | as for `precise`; they compute nothing |
+| `limit F` | F is a function from `int` to `creal`; the bound is that of `precise` |
+| `number G` | the number for which G holds, G a predicate of one `precise`: a whole loop as one number |
+| `value X` | X as a `precise`, inside of `approximate` |
+| `approximation X Eps` | an `enclosure` no wider than Eps, or `unknown` |
+| `digits X N` | N decimal places as a text, wrong by less than one unit of the last one |
+| `compare_within X Y Eps` | `less`, `greater`, `near` (no further apart than Eps), or `undecided`, as for `exact` |
+
+**What it means.** A `creal` stands for one real number, or for none, as 1/0 does. Every answer is true of that number. There is no `<`: for equal numbers it could not
+end. `=` between two of them is an error (`incomparable creal.`), and so is sorting.
+
+**Decisions**
+
+1. *A number is a graph, not a tree.* Each operation makes a node with its operands. A node that is used twice must be computed once, as the logistic map shows, from 43/64 to 6 places
+   (prototype in Edoxa, 2026-12-29; time of a request with the making of the nodes):
+
+   | Steps | without a slot | with a slot in each node | `precise` |
+   |---:|---:|---:|---:|
+   | 10 | 1.7 ms | 2.1 ms | 1.2 ms |
+   | 15 | 85 ms | | |
+   | 18 | 671 ms | | |
+   | 1,000 | not feasible | 8.9 ms | 6.7 ms |
+   | 3,000 | | 26.5 ms | 20.4 ms |
+   | 10,000 | | 212 ms | 200 ms |
+
+   So the graph costs about a third where numbers are short and 6% where they are long. (Single runs; the first line includes warming up.)
+2. *The slot is an object of the runtime*, a handle like a buffer. A logic variable would be the natural slot, and serves in the prototype, but only as long as the nodes are made inside of the run: a process takes
+   no goal with unbound variables, and a channel no such message (tried, both are errors). A handle is ground, can be sent and shared, and outlives the run.
+3. *What a slot holds:* a ball, and the number of bits it was computed with. A request for P bits may use a ball made with P bits or more. The ball is computed first and stored in one step, so a process that is stopped
+   leaves nothing half done, and two processes that compute the same node store two right answers, one after the other.
+4. *The trial run* (step 11 above) needs slots as well, or its time would double with each step. But its balls prove nothing. They are stored with their negative number of bits, and are used only by a run with
+   the same negative number. **This is the one place where a mistake would give wrong answers**, so it gets a test and a theorem of its own.
+5. *Memory.* 10,000 nodes with 20,000 bits each are 25 MB. When a request ends, the slots that it has filled are emptied, except the one of the number that was asked for. So the same question again costs nothing, and
+   fewer digits cost nothing. More digits mean a new run, from the bits of the last one on.
+6. *No recursion over the graph.* 10,000 nodes in a chain overflowed the stack of a process (64 MB) in the prototype. The nodes are first put into an order in which operands come first, and then computed in a loop.
+7. *The nodes name their operation* (`plus X Y`, `root X`) instead of holding a function of `precise`. So a number can be printed as a formula, written with `to_json` and sent to another machine, with new, empty slots. Only `number G` and
+   `limit F` hold code, and cannot be sent.
+8. *Answers are right, but not unique.* After a request for 1,000 digits, `approximation X (ratio 1 10)` may give a narrower interval than before it. In one process this is the same in each run of the program. If several processes
+   share a number, the interval may depend on which one was first. To avoid this, a slot could keep only the number of bits, and each request would compute once more; the first version keeps the ball.
+9. *No simplification.* `X - X` is computed, and is an interval around 0. Whether two formulas are equal cannot be decided, and rules for some of them would only surprise.
+
+**Steps**, each with its own tests
+
+1. The slot in the runtime: make, look up, store, empty. The rule for negative numbers of bits is in the lookup, so no library code can get it wrong.
+2. The module with `+` `-` `*` `/`, literals, `value`, `approximation`, `digits`, `compare_within`; the order of the nodes.
+3. The functions, `limit`, `number`, `from_exact`.
+4. Printing: `print X` of a `creal` shows the formula, up to some length. It must not start a computation, or a trace would.
+5. The proof in Lean: if every filled slot holds its number, so does the ball of every node, and the slots filled by a run do too (an extension of `eval_sound`); a trial leaves no slot that a run could use.
+
+**When it is good enough.** 10,000 steps of the map take at most 1.2 times the time of `precise`, and 60 steps at most twice; a chain of 1,000,000 nodes does not overflow; a million small numbers in a list take less than 200 bytes each.
+
+**How to check it**
+
+- random formulas, with nodes used several times, compared with `precise` and with Python at 100 digits more;
+- the same request before and after requests for more and for fewer digits, and from several processes at once;
+- a deliberate error in the rule for the trial is noticed;
+- `approximate` refuses nothing that only reads a `creal`: filling a slot must not count as an effect (reference §14.17).
+
+**Limits.** A graph takes memory for each operation, so a loop of a billion steps belongs into `number G`. A formula keeps all its operands alive. `compare_within` needs an Eps: nobody can always say whether two such numbers are equal.
+
+**Decided 2026-12-29:** `creal` is accumulated like the other number types; whether it is known without that is decided once it has proved itself. Point 8 stands: a slot keeps the ball.
+
 ### Buffers: numbers that are changed in place
 
 *Status: designed and approved 2026-12-28; steps 1 to 4 done.*
