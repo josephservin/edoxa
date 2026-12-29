@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. The four operations, the square root and the comparisons of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. The four operations, the square root, the comparisons, limits and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -272,23 +272,27 @@ answer, because with a fixed budget every evaluation that ends gives either an i
 
 ## The operations of `precise`, checked by machine
 
-For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
+For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean` and `Loop.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
 
 - *Operations.* If $x\in\lBrack a \rBrack$, $y\in\lBrack b \rBrack$, and the operation $\circ\in\{+,-,\cdot,/\}$ on $a$ and $b$ gives a ball $c$, then $x\circ y\in\lBrack c \rBrack$; for the quotient also $y\neq0$. The same holds for rounding, for $-x$, $|x|$, $\min(x,y)$ and $\max(x,y)$.
 - *Square root.* If $x\in\lBrack a \rBrack$, $y\ge0$, $y^2=x$, and `sqrt` of $a$ gives a ball, then $y$ is in it. If $x<0$ and the ball reaches above 0, the result holds 0, which is what the library promises for numbers that are not known to be negative.
 - *Comparisons.* If `below` says true, then $x<y$, and if it says false, $y\le x$. If `rtest` with the bounds $a$ and $b$ gives the answer left, then $x<b$, and if right, $a<x$; and one of the two is given unless the run stops.
 - *Expressions.* If an expression built from these operations is evaluated to a ball, no divisor in it was 0, and its value is in the ball. The proof is an induction over the expression.
+- *Limit.* If $|F(n)-x|\le2^{-n}$ for all $n\ge0$, and each ball computed for $F(n)$ holds $F(n)$, then the ball of `limit F` holds $x$, whichever $n$ was used in the end.
+- *The loop.* Suppose that each run of a goal $G$ that ends finds a ball which holds some number for which $G$ is true. If `approximate` answers `between Lo Hi`, then such a number lies between $Lo$ and $Hi$, and $Hi-Lo\le Eps$. **In this theorem the result of the trial run (section 8.7) is an arbitrary number**, so it cannot make an answer wrong.
+- *The end of the loop.* If each run ends, so does `approximate`, with an interval, with `unknown`, or with an error: every run has more bits than the one before, until $2^{20}$ are exceeded. The proof shows that whenever the interval is too wide, the estimate asks for at least one bit more.
 
 The numbers $x,y$ are those of any ordered field, so the real numbers are included without being constructed (an expression may ask only for roots that exist in the field, which is no condition there), and the proofs need nothing beyond the core library of Lean and its standard axioms.
 
 The theorems speak of a model, a program of about a hundred lines that follows the C++ code step by step, and for `min`, `max` and `sqrt` the library, where they are written in Edoxa. Two gaps lie between the two. First, the model could differ from the code. So it is run against the runtime: 55,000 results for random balls, long and short, exact and wide, are equal to the last bit, and so are the 19,937 cases among
-them in which the operation stops. Nine deliberate mistakes in a copy of the model, such as a missing product of the two errors, each broke a proof and were each found by the comparison. This is a test and not a proof, and it takes the arithmetic on long integers for granted, which is tested against GMP. Second, the model has integers without a limit, while the
+them in which the operation stops. `limit` and `approximate` are compared on 2,050 computations made up for the purpose, which stop below some number of bits, get narrower at different speeds, and have trial runs that say anything. Nine deliberate mistakes in a copy of the model of the operations, such as a missing product of the two errors, each broke a proof and were each found by the
+comparison. For the loop, mistakes that only change how many bits are tried break no proof, as it should be, and are found by the comparison alone. It missed two of them at first, until the made-up computations were chosen better. This is a test and not a proof, and it takes the arithmetic on long integers for granted, which is tested against GMP. Second, the model has integers without a limit, while the
 runtime keeps exponents in 64 bits.
 
 **The second gap hid an error.** The runtime added exponents without looking for an overflow. For $1/(2^{2^{63}}+\frac13)$ it answered `3.000 +- 0.008`, without a message. No test had come near such numbers. Now a ball whose exponent lies beyond $2^{62}-2^{40}$ in absolute value stops the program with a message, and it is proved that with this
 limit no sum of exponents in these operations overflows.
 
-Not proved yet are `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `limit`, and the loop of `approximate`. For the series, section 8.4 has a proof of the bound on paper. The rest is tested against independent computations with more digits, which is evidence and not a proof.
+Not proved yet are `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$. That a goal only computes, and so means the same in each run, is an assumption of the theorem on the loop; the compiler checks it (section 5). For the series, section 8.4 has a proof of the bound on paper. The rest is tested against independent computations with more digits, which is evidence and not a proof.
 
 # Measurements
 
@@ -528,7 +532,7 @@ Another growth factor does not help. We calculated the total time for factors fr
 What helps is to find out how many bits get lost, without the bits. When the run with 64 bits has stopped, the same computation runs once more with 64 bits, in a mode where the error may grow larger than the number. A ball $m \pm r$ is then no longer a statement about a number. But the errors still grow about
 as they do in a run with enough bits, if they are added to first order only: for a product $|x|r_y+|y|r_x$, without $r_xr_y$, which would square an error once it is large. At the end the ball is about $2^w$ wide. If $2^t$ is asked for, the next run has $64+(w-t)$ bits and 3% to spare.
 
-The trial proves nothing, and its result is thrown away. It only proposes a number of bits. The run after it is an ordinary one, with all its checks, and if it stops, the bits are doubled as before. This was tested with wrong proposals, 65 and 40,000 bits: the answers stay right. A trial must not follow a
+The trial proves nothing, and its result is thrown away; that it cannot make an answer wrong is proved in section 7.1. It only proposes a number of bits. The run after it is an ordinary one, with all its checks, and if it stops, the bits are doubled as before. This was tested with wrong proposals, 65 and 40,000 bits: the answers stay right. A trial must not follow a
 decision that depends on the numbers, for these are meaningless. So it gives up at `below` and `rtest`, and also at `exp`, `log`, `sin`, `arctan` and `limit`, whose steps depend on the size of the argument. It covers `+`, `-`, `*`, `/`, `sqrt`, `min`, `max` and exact numbers.
 
 | Steps | before | with trial | iRRAM | with trial / iRRAM |
@@ -572,7 +576,7 @@ test the fast one. The adequacy theorem would then be proved for `lrt`, and `pre
 
 **An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
 
-**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt` and the comparisons (section 7), but not for the other functions.
+**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), but not for `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$.
 
 # Related work
 
@@ -586,7 +590,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 3 times on the constants we tried, up to 10,000 decimal places; for $e$, $\log 2$ and mostly $\sin 1$ it is faster. For $\sqrt2$ to 100,000 places the factor is 4.6.
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root and comparisons; for the other functions it is only tested. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit` and the loop of `approximate`; for the other functions it is only tested. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
 
 # Appendix: how to repeat the measurements {-}
 

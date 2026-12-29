@@ -48,6 +48,11 @@ def len (n : Nat) : Int := if n = 0 then 0 else (n.log2 : Int) + 1
 /-- m / 2^k, rounded down, also below 0 (`shifted` with -k). -/
 def down (m : Int) (k : Nat) : Int := m / 2 ^ k
 
+/-- The same, for running it: a power of a Nat takes much less time than one of an Int. -/
+def downFast (m : Int) (k : Nat) : Int := m / (2 ^ k : Nat)
+@[csimp] theorem down_fast : @down = @downFast := by
+  funext m k; simp [down, downFast]
+
 /-- r / 2^k, rounded up (`shiftedUp`). -/
 def up (r k : Nat) : Nat := r / 2 ^ k + if r % 2 ^ k = 0 then 0 else 1
 

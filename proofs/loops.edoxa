@@ -1,0 +1,46 @@
+-- limit and approximate of the library with computations made up for the purpose, for Compare.lean: they stop below some number of
+-- bits, get narrower at different speeds, and the trial run says anything.   Arguments: how many, and a seed
+module loops.
+accumulate precise_open, lists.
+func next  int -> int.                                          -- a simple random sequence
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func pick  int -> int -> int.
+pick S N = S div 1024 mod N.
+
+-- F n: it needs A n / 4 + S bits, and is known to about B n / 4 bits
+func made_limit  int -> int -> int -> int -> int -> int -> int -> precise.
+made_limit A S B M R E N = X :- ( A * N div 4 + S > bits -> error too_few ; X = ball (big (M * N + 1)) (big R) (E - B * N div 4) ).
+-- It finds M * P * 2^E, so that the answer shows the number P of bits. It stops below S bits, and has G/4 bits more for each bit; the trial run ends with a ball about 2^W wide, or stops if W = 0
+func made_run  int -> int -> int -> int -> int -> int -> precise.
+made_run G S W M R E = X :-
+    P = bits_or_trial,
+    ( P < 0 -> ( W = 0 -> error too_few ; X = ball zero (big 1) (W - 2) )
+    ; P < S -> error too_few
+    ; K = G * P div 4, X = ball (shift (big (M * P)) K) (big R) (E - K) ).
+
+type fraction  rational -> o.
+fraction Q :- printf "%s %s" [s (big_to_string (numerator Q)), s (big_to_string (denominator Q))].
+type a_limit  int -> int -> int -> int -> int -> int -> int -> o.
+a_limit P A S B M R E :-
+    printf "limit %d %d %d %d %d %d %d " [i P, i A, i S, i B, i M, i R, i E],
+    buffered 1 C, start (precision P => (X = limit (made_limit A S B M R E), C ! X)) H, await H Z,
+    ( Z = failed Why -> ( Why = too_few -> print "bits" ; print Why )
+    ; C ? ball M1 R1 E1, printf "%s %s %d" [s (big_to_string M1), s (big_to_string R1), i E1] ), nl.
+type a_run  int -> int -> int -> int -> int -> int -> rational -> o.
+a_run G S W M R E Eps :-
+    printf "approx %d %d %d %d %d %d " [i G, i S, i W, i M, i R, i E], fraction Eps, print " ",
+    ( approximate (x\ x = made_run G S W M R E) Eps = between Lo Hi -> fraction Lo, print " ", fraction Hi ; print "unknown" ), nl.
+
+type rounds  int -> int -> o.
+rounds N S0 :-
+    ( N = 0 -> true
+    ; S1 = next S0, S2 = next S1, S3 = next S2, S4 = next S3, S5 = next S4, S6 = next S5, S7 = next S6, S8 = next S7,
+      M = pick S1 2001 - 1000, R = (if pick S2 4 = 0 then 0 else pick S3 100),
+      a_limit (1 + pick S4 400) (pick S5 13) (pick S6 40) (pick S7 13) M R (pick S8 40 - 20),
+      a_run (pick S4 6) (if pick S6 40 = 0 then 1048566 + pick S5 20 else if pick S6 3 = 0 then 0 else pick S5 4000) (if pick S7 3 = 0 then 0 else pick S8 5000 - 500)
+        M R (pick S7 200 - 100) (ratio (big (1 + pick S3 1000)) (big (1 + pick S8 1000) * big 2 ^ pick S2 3000)),
+      -- the trial asks for so many bits that the next run is cut down to 2^20, which are just enough or not
+      ( N mod 20 = 0 -> a_run 4 (100 + pick S1 1000) (850000 + pick S2 50000) 0 (R + 1) (1048535 + pick S3 30) (ratio 1 1000) ; true ),
+      rounds (N - 1) (next S8) ).
+type main  o.
+main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

@@ -262,7 +262,7 @@ rtest L R X S :-
     ( M1 + R1 < zero, S = left ; M2 - R2 > zero, S = right ).
 
 -- approximate G Eps: a number for which G holds is in this interval, no wider than Eps.
--- G is run several times and must only compute
+-- G is run several times and must only compute. That the answer is right, and the loop ends: proofs/EdoxaProofs/Loop.lean
 func approximate  (precise -> o) -> rational -> enclosure.
 repeats approximate.
 approximate G Eps = R :-

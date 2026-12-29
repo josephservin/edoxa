@@ -1,5 +1,6 @@
-/- The model of EdoxaProofs/Ball.lean against the runtime: reads the lines of balls.edoxa, and computes each result again. -/
-import EdoxaProofs.Ball
+/- The models of EdoxaProofs/Ball.lean and Loop.lean against the runtime and the library: reads the lines of balls.edoxa and
+loops.edoxa, and computes each result again. -/
+import EdoxaProofs.Loop
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -20,8 +21,32 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "sqrt" => some (sqrt x p)
   | _ => none
 
+/-- The computations of loops.edoxa. -/
+def madeLimit (a s b m r e p : Int) (n : Nat) : Result Ball :=
+  if a * n / 4 + s > p then .error .tooFew else .ok { m := m * n + 1, r := r.toNat, e := e - b * n / 4 }
+def madeRun (g s m r e p : Int) : Result Ball :=
+  if p < s then .error .tooFew
+  else .ok { m := m * p * (2 ^ (g * p / 4).toNat : Nat), r := r.toNat, e := e - g * p / 4 }
+
+/-- n * 2^f = a / b, without computing a fraction. -/
+def equals (n f : Int) (a : Int) (b : Nat) : Bool :=
+  if 0 ≤ f then n * (2 ^ f.toNat : Nat) * b == a else n * b == a * (2 ^ (-f).toNat : Nat)
+def sameAnswer : Answer → List String → Option Bool
+  | .between i, [a, b, c, d] => do
+    some (equals i.lo i.f (← a.toInt?) (← b.toNat?) && equals i.hi i.f (← c.toInt?) (← d.toNat?))
+  | .unknown, r => some (r == ["unknown"])
+  | _, _ => some false
+
 def check1 (l : String) : Option Bool := do
   match l.splitOn " " with
+  | "limit" :: p :: a :: s :: b :: m :: r :: e :: rest =>
+    let z := limit (madeLimit (← a.toInt?) (← s.toInt?) (← b.toInt?) (← m.toInt?) (← r.toInt?) (← e.toInt?)) (← p.toInt?)
+    some (show' z == " ".intercalate rest)
+  | "approx" :: g :: s :: w :: m :: r :: e :: n :: d :: rest =>
+    let w ← w.toInt?
+    let z := approx (madeRun (← g.toInt?) (← s.toInt?) (← m.toInt?) (← r.toInt?) (← e.toInt?))
+      (if w = 0 then none else some w) { num := ← n.toNat?, den := ← d.toNat? }
+    sameAnswer z rest
   | op :: p :: m :: r :: e :: n :: s :: f :: rest =>
     let x : Ball := { m := ← m.toInt?, r := ← r.toNat?, e := ← e.toInt? }
     let y : Ball := { m := ← n.toInt?, r := ← s.toNat?, e := ← f.toInt? }
