@@ -142,6 +142,12 @@ carried K :- with_buffer 5 (b\ (put 0 (~ 1) b, put 1 (~ 1) b, put 4 (~ 1) b, Y =
 func from_to int -> int -> list int.
 from_to I N = (if I > N then [] else (I :: from_to (I + 1) N)).
 
+-- the runtime has a transform too, for * and so for div and isqrt; here its products are checked by ours
+type divided bigint -> bigint -> o.
+divided X Y :- Q = X div Y, R = X mod Y, big 0 =< R, R < Y, product Q Y + R = X.
+type rooted bigint -> o.
+rooted X :- R = isqrt X, S = product R R, S =< X, X =< S + big 2 * R.
+
 type main o.
 main :-
     each edges (x\ each edges (y\ (word x < prime, word y < prime -> field x y ; true ))), print "residues", nl,
@@ -149,4 +155,6 @@ main :-
     each [0, 1, 2, 23, 24, 25, 48, 49, 64, 1000, 5000, 20000] (n\
         each [0, 1, 24, 100, 3000, 40000] (m\ (same (ones n) (ones m), same (ones n) (big 2 ^ m), same (number (32 * n) 5) (number m 7)))), print "products", nl,
     -- the sums of products come close to p; digits of 24, and of 23 bits
-    same (ones 1572000) (ones 1572000), same (ones 1572900) (ones 1572900), same (number 2000000 3) (number 1600000 4), print "long products", nl.
+    same (ones 1572000) (ones 1572000), same (ones 1572900) (ones 1572900), same (number 2000000 3) (number 1600000 4), print "long products", nl,
+    each [pr 90000 45000, pr 200000 99968, pr 200000 100000, pr 300000 70000, pr 1000000 530000] (p\ (p = pr N M, divided (number N 8) (number M 9), divided (ones N) (ones M))),
+    each [90000, 200001, 1000000] (n\ (rooted (number n 10), rooted (ones n))), print "long quotients and roots", nl.

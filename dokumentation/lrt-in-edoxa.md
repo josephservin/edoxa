@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten the operations on balls moved into the runtime, and the series summed by binary splitting, the factor is 0.2 to 6. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten the operations on balls moved into the runtime, and the series summed by binary splitting, the factor is 0.2 to 6 for results of up to 10,000 decimal places. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -424,7 +424,43 @@ removed without being missed, because doubling the angle widens the ball by more
 For $e$ and $\sin 1$ the argument has few digits, which is the best case for this method. For $\sqrt2-1$, a number with all its digits, $\mathrm e^x$ to 10,000 places takes 26 ms instead of 130, and $\sin x$ 44 ms instead of 190. No threshold is needed: with the argument halved 16 times for $\mathrm e^x$ and 8 times for the sine, the
 new method is about as fast as the old one for few digits. What remains slow is $\arctan$ with few digits, which computes sine and cosine several times.
 
-**What may come next** is the multiplication. A number theoretic transform, tried in C++, overtakes our Karatsuba multiplication at 50,000 to 80,000 bits, and is almost four times as fast at a million. A simple version of Toom and Cook's method with three pieces brought nothing below 250,000 bits, where the transform is already ahead.
+What remained was the multiplication of long numbers.
+
+## After long products go by a transform
+
+Products of long integers now go by a number theoretic transform [@Pollard1971] modulo $2^{64}-2^{32}+1$, written in C++ in the runtime. A square needs two transforms instead of three. The faster of this method and Karatsuba's is chosen by an
+estimate of both times; the transform wins from about 45,000 bits on. Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
+
+| Bits | product, before | now | GMP | quotient, before | now | GMP |
+|---:|---:|---:|---:|---:|---:|---:|
+| 33,280 | 71 | 71 | 21 | 136 | 136 | 56 |
+| 98,304 | 373 | 229 | 112 | 1,418 | 692 | 261 |
+| 262,144 | 1,872 | 802 | 337 | 3,632 | 3,081 | 904 |
+| 1,048,576 | 17,031 | 3,507 | 1,637 | 63,179 | 19,288 | 4,482 |
+
+: Times in microseconds. Part of the gain in the quotient comes from another repair: at some lengths the division did a whole step for a few bits.
+
+| Task | Places | before | now | iRRAM | now / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| $\sqrt2$ | 10,000 | 1.51 | 1.50 | 0.251 | 6.0 |
+|  | 100,000 | 31.4 | 23.4 | 2.09 | 11 |
+| $e$ | 10,000 | 9.12 | 8.94 | 38.4 | 0.2 |
+|  | 100,000 | 167 | 96.5 | 1,705 | 0.06 |
+| $\log 2$ | 10,000 | 35.1 | 33.7 | 28.9 | 1.2 |
+|  | 100,000 | 854 | 537 | 831 | 0.6 |
+| $\sin 1$ | 10,000 | 12.0 | 11.2 | 15.5 | 0.7 |
+|  | 100,000 | 255 | 134 | 5,805 | 0.02 |
+| $\arctan\frac13$ | 10,000 | 55.3 | 52.2 | 20.8 | 2.5 |
+|  | 100,000 | 1,482 | 830 | 2,485 | 0.3 |
+| $\pi$ | 10,000 | 23.2 | 21.9 | 4.29 | 5.1 |
+|  | 100,000 | 663 | 362 | 112 | 3.2 |
+
+: Times in milliseconds, all three measured in turn in one session (median of 7 runs for 10,000 places, of 3 for 100,000).
+
+At 1,000 places, and on the logistic map up to 10,000 steps, nothing changes: the numbers are too short. At 100,000 places the constants are computed 1.3 to 1.9 times faster than before. That four of them are then faster than with iRRAM is due mostly to binary splitting, and not to faster integers: GMP, which iRRAM uses,
+still multiplies about twice as fast. For $\sqrt2$ and $\pi$ iRRAM stays ahead.
+
+The new code was compared with GMP on several hundred thousand rounds. This found one error in the first version: a subtraction that is wrong when its operand is one of the $2^{32}-1$ words from $p$ on, which almost never happens with random digits. It showed only with numbers that have long runs of zeros and ones. After the repair no difference was found, not even with the transform used at every length.
 
 ## Against earlier LRT
 
@@ -443,7 +479,7 @@ existing programs and add no expressive power.
 
 **What should become native**, in this order:
 
-1. *The integers.* Done, as described in section 8.2. The alternative was to use GMP, which is still 2.5 to 4.5 times faster on long numbers. It would bring a dependency under the LGPL into a runtime that builds without it.
+1. *The integers.* Done, as described in sections 8.2 and 8.5. The alternative was to use GMP, which is still 1.6 to 4.5 times faster on long numbers. It would bring a dependency under the LGPL into a runtime that builds without it.
 2. *The operations of a ball in the runtime.* Done, as described in section 8.3. The precision is still a clause that is looked up in each operation. To make it a field of the process would save about 5% on short numbers, so we left it.
 3. *Literals.* `precise 4 * X * (precise 1 - X)` should be written `4 * X * (1 - X)`. Where the type `precise` is expected, the compiler would read `4` as an exact integer, and `0.1` as $1/10$ and not as the nearest floating-point number. This needs a rule for overloaded literals that keeps type inference predictable.
 4. *Printing and output.* A number should be shown with as many digits as are certain, and with a sign that it is an interval.
@@ -465,7 +501,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 6 times on others; for $e$ it is faster.
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 6 times on others, up to 10,000 decimal places; for $e$ it is faster. For $\sqrt2$ to 100,000 places the factor is 11.
 
 The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
 
@@ -487,6 +523,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, and those of section 8.5 with the commit that brings the transform. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}

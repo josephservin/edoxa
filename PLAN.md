@@ -514,7 +514,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 6. *Done 2026-12-28:* binary splitting with bit-burst (Brent and Zimmermann, *Modern Computer Arithmetic*, §4.9) for `exp`, `sin`, `cos`, and so for `log` and `arctan`, at
    every length; the proof of the bound and the tests are in the paper, section 8.4. 10,000 places: e 9 ms instead of 57, sin 1 12 instead of 154, log 2 35 instead
    of 112, arctan 1/3 55 instead of 218. Rectangular splitting (§4.4.3) is not needed any more.
-7. Not begun: a number theoretic transform for products, in Edoxa if "Buffers" allows it (tried in C++: faster than Karatsuba from 50,000 to 80,000 bits, 4 times at 2^20). Toom-Cook 3 was tried in a simple
+7. *Done 2026-12-28:* a number theoretic transform for products, see "Buffers", steps 4 and 5. Toom-Cook 3 was tried in a simple
    version and is not worth a step of its own: no gain below 250,000 bits.
 
 **How to check it**
@@ -651,8 +651,23 @@ method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
    So 1.6 to 1.8 times the time of C++: within the limit. At first it was 7 times: every small function asked at its start whether the process has run long enough. Now a procedure that reaches no
    recursive one, and no more than 200 goals, does not ask (`cost` in `codegen.cc`); loops do, as before.
    **What speaks against `bigints` in Edoxa all the same:** it gains only from about 200,000 bits (60,000 places) on, C++ from 66,000 to 130,000; and the products inside of the runtime (balls of `precise`, division, square root) cannot
-   call it. To decide before step 5.
-5. `*` of `bigint` and `precise` for long numbers; then division and square root.
+   call it.
+5. *Done 2026-12-28:* decided by the user: in C++, in the runtime (`edoxac/runtime/transform.h`, used by `mag.h`), so that balls, division and square root gain as well. Lengths 2^m and 3 * 2^m. Whether the transform or
+   Karatsuba is used is decided by an estimate of both times, since the time of the transform grows in steps. Division had a weakness of its own: a first piece of the quotient of a few bits cost as much as a
+   full one. µs, M3 Max, before / now / GMP; the quotient is of 2n by n limbs:
+
+   | Limbs | Bits | product | square | quotient | root of 2n limbs |
+   |---:|---:|---:|---:|---:|---:|
+   | 520 | 33,280 | 71 / 71 / 21 | 49 / 48 / 17 | 136 / 136 / 56 | 98 / 98 / 39 |
+   | 1,040 | 66,560 | 215 / 184 / 63 | 149 / 132 / 48 | 419 / 418 / 153 | 290 / 290 / 112 |
+   | 1,536 | 98,304 | 373 / 229 / 112 | 269 / 162 / 85 | 1,418 / 692 / 261 | 506 / 497 / 196 |
+   | 4,096 | 262,144 | 1,872 / 802 / 337 | 1,312 / 572 / 236 | 3,632 / 3,081 / 904 | 2,516 / 2,306 / 826 |
+   | 16,384 | 1,048,576 | 17,031 / 3,507 / 1,637 | 11,946 / 2,478 / 1,196 | 63,179 / 19,288 / 4,482 | 23,129 / 15,322 / 4,517 |
+   | 65,536 | 4,194,304 | 154,368 / 15,402 / 9,571 | 108,147 / 10,798 / 6,047 | 305,464 / 105,590 / 23,502 | 210,075 / 90,368 / 23,369 |
+
+   Up to 520 limbs products and roots stay as they were; quotients gain at some lengths (64 limbs: 8.5 µs before, 4.4 now). `precise`: up to 7% at 10,000 places, 1.3 to 1.9 times at 100,000 (paper, section 8.5). Newton's method for division was not built: reckoned as 4.5 products of the length of the
+   divisor, it would gain only from about a million bits on.
+   `tests/mag_test.cc` now reaches the transform. It found a subtraction in the first version that was wrong for words from p on: hardly ever with random digits, but with long runs of 0 and 1. No simple number was found that shows it, so the ordinary tests cannot. So: run it after each change of `mag.h` or `transform.h`.
 
 **How to check it**
 

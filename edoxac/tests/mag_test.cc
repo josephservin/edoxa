@@ -41,8 +41,8 @@ int main(int c, char **v) {
   auto start = std::chrono::steady_clock::now();
   size_t runs = 0;
   for (; std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds; ++runs) {
-    size_t sizes[] = {3, 40, 150, 700};
-    size_t size = sizes[below(4)];
+    size_t sizes[] = {3, 40, 150, 700, 3000}; // from 600 on products go by the transform
+    size_t size = sizes[below(runs % 8 ? 4 : 5)];
     Mag a = number(size), b = number(below(2) ? size : size / 3 + 1), q, r;
     if (!below(3) && !b.empty()) { // near a multiple of b
       a = mulMag(b, number(size));

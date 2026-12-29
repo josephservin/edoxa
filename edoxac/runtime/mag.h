@@ -1,6 +1,8 @@
 // Natural numbers of any size, for bigint.cc: rows of 64-bit digits ("limbs"), outside the heap.
 // Nothing here knows of terms, so that it can be tested alone (tests/mag_test.cc).
 #pragma once
+#include "transform.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -108,7 +110,7 @@ public:
 };
 
 // From so many limbs on the methods for long numbers are faster (measured)
-const size_t KaratsubaFrom = 32, DivideFrom = 48;
+const size_t KaratsubaFrom = 32, DivideFrom = 48, TransformFrom = 300;
 
 inline void trim(Mag &a) {
   while (!a.empty() && !a.back()) {
@@ -196,6 +198,16 @@ inline void squareSchool(Limb *r, const Limb *a, size_t n) { // the products of 
   }
 }
 
+// Is a transform faster than Karatsuba's method, for an >= bn limbs? Its time grows in steps, with its length N, about as
+// N log N; the other one's as an bn^0.585. The factors are measured
+inline bool transformed(size_t an, size_t bn, bool square) {
+  if (bn < TransformFrom) {
+    return false;
+  }
+  double n = (double)transform::length(an, bn, transform::digitBits(bn));
+  return n * log2(n) * (square ? 0.69 : 0.635) < (double)an * pow((double)bn, 0.585);
+}
+
 inline size_t roomFor(size_t n) { return 4 * n + 256; }
 
 // r = a * b, both of n limbs; r is neither. t has roomFor(n). Karatsuba: with a = a1 B + a0 and b = b1 B + b0,
@@ -207,6 +219,10 @@ inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t) {
     } else {
       mulSchool(r, a, n, b, n);
     }
+    return;
+  }
+  if (transformed(n, n, a == b)) {
+    transform::product(r, a, n, b, n);
     return;
   }
   size_t l = (n + 1) / 2, h = n - l; // the lower half is as long or one longer
@@ -255,6 +271,8 @@ inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, 
     mulN(r, a, b, an, t);
   } else if (bn < KaratsubaFrom) {
     mulSchool(r, a, an, b, bn);
+  } else if (transformed(an, bn, false)) {
+    transform::product(r, a, an, b, bn);
   } else { // the longer one in pieces
     std::fill(r, r + an + bn, 0);
     std::vector<Limb> p(2 * bn);
@@ -505,14 +523,24 @@ inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
     s += 64 * (len - n);
     Mag v = shiftLeft(b, s), t(2 * len + roomFor(len));
     r = shiftLeft(a, s);
-    size_t pieces = (r.size() + len - 1) / len;
-    r.resize(pieces * len);
-    if (cmpN(r.data() + (pieces - 1) * len, v.data(), len) >= 0) {
-      r.resize(++pieces * len);
-    }
+    size_t extra = (r.size() - len) % len, at = r.size() - len - extra; // the first piece of q has only extra limbs
     q.clear();
-    q.resize((pieces - 1) * len);
-    for (size_t i = pieces - 1; i--;) {
+    q.resize(at + len + 1);
+    if (!extra) { // or none, but perhaps a 1
+      if (cmpN(r.data() + at, v.data(), len) >= 0) {
+        subN(r.data() + at, r.data() + at, v.data(), len);
+        q[at] = 1;
+      }
+    } else if (extra < len / 4 * 3) {
+      Mag q1, r1;
+      divMag(Mag(r.begin() + (ptrdiff_t)at, r.end()), v, q1, r1);
+      std::copy(q1.begin(), q1.end(), q.begin() + (ptrdiff_t)at);
+      std::fill(std::copy(r1.begin(), r1.end(), r.begin() + (ptrdiff_t)at), r.end(), 0);
+    } else {
+      r.resize(at + 2 * len);
+      divHalves(q.data() + at, r.data() + at, v.data(), len, t.data());
+    }
+    for (size_t i = at / len; i--;) {
       divHalves(q.data() + i * len, r.data() + i * len, v.data(), len, t.data());
     }
   }
