@@ -1,0 +1,2 @@
+number_wrong.edoxa:10: error: number runs its goal several times, so the goal must only compute; it reaches print, which does more than compute
+number_wrong.edoxa:11: error: limit runs its goal several times, so the goal must only compute; it reaches f, print, which does more than compute

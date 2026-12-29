@@ -1,0 +1,46 @@
+-- sqrt, exp, log, sin, cos, arctan, pi, limits and whole loops as numbers that can be kept (module creals).
+module creals_functions_test.
+accumulate creals, precise_reals, lists, processes.
+
+type show  int -> creal -> o.
+show N X :- print (digits X N), nl.
+type try  (int -> o) -> o.
+try G :- start (sigma x\ G x) H, await H Z, ( Z = failed Why -> print Why ; print "no error" ), nl.
+
+-- e: the sum 1/0! + ... + 1/(n+2)!, whose rest is below 2^-n
+func e_to  int -> creal.
+e_to N = sum 1 (N + 2) 1 1.
+func sum  int -> int -> creal -> creal -> creal.
+sum I N T S = (if I > N then S else sum (I + 1) N (T / creal I) (S + T / creal I)).
+-- the root of A between 0 and 4, by halving with rtest; each step leaves 3/4 of the interval. A limit whose steps look at numbers
+func half_root  creal -> int -> creal.
+half_root A N = number (x\ halve (5 * (N + 3) div 2) (precise_of A) (ratio 0 1) (ratio 4 1) x).
+type halve  int -> precise -> rational -> rational -> precise -> o.
+halve N A L R X :-
+    ( N = 0 -> X = precise_ratio L
+    ; W = (R - L) / ratio 3 1, M = (L + R) / ratio 2 1, D = W * W / ratio 16 1,
+      rtest (~ D) D (precise_ratio (M * M) - A) S,
+      ( S = left -> halve (N - 1) A (M - W * ratio 3 4) R X ; halve (N - 1) A L (M + W * ratio 3 4) X ) ).
+type orbit  int -> precise -> precise -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+
+type main  o.
+main :-
+    Two = sqrt (creal 2), E = exp (creal 1), Pi = creal_pi,
+    show 50 Two, show 50 E, show 50 Pi, show 50 (log (creal 10)), show 50 (sin (creal 1)), show 50 (cos (creal 1)), show 50 (arctan (creal 2)),
+    -- laws, to 40 places: all these are 0
+    L = [Two * Two - 2, log E - 1, exp (log Pi) - Pi, sin Pi, cos Pi + 1, 4 * arctan 1 - Pi, exp (Two + Pi) - exp Two * exp Pi, sin 0.7 * sin 0.7 + cos 0.7 * cos 0.7 - 1,
+         log (creal 6) - log (creal 2) - log (creal 3), sqrt (abs (Two - Pi)) * sqrt (Pi - Two) - (Pi - Two)],
+    forall (member X L) ( compare_within X 0 (ratio 1 10 ^ 40) = R, print R, print " " ), nl,
+    -- the same numbers with fewer digits, with more, and from several processes
+    show 5 Two, show 70 (Two + E), show 3 E, buffered 9 C, forall (member K [10, 20, 30]) (start (C ! digits (sin (E * Pi)) K) H, await H _, C ? T, print T, print " "), nl,
+    -- exp (pi sqrt 163) is close to a whole number
+    show 20 (exp (Pi * sqrt (creal 163))),
+    show 30 (from_exact (exact_sqrt (ratio 2 1)) - Two), show 10 (from_exact (exact 1 / exact 3)),
+    LE = limit e_to, show 50 LE, show 40 (LE - E), show 6 LE,
+    show 12 (limit (n\ limit (m\ creal_ratio (ratio 1 2 ^ (n + 1) + ratio 1 2 ^ (m + 1))))),
+    show 12 (limit (half_root Two) - sqrt Two),
+    Long = number (x\ orbit 1000 (precise_ratio (ratio 43 64)) x), show 7 Long, show 7 (Long + 1),
+    show 5 (sqrt (Two - Two)), print (approximation (log (Two - Two)) (ratio 1 10)), print " ", print (approximation (limit (n\ 1 / (Two - Two))) (ratio 1 10)), nl,
+    try (t\ show 5 (sqrt (1 - Two))), try (t\ show 5 (log (creal (~ 1)))), try (t\ show 5 (number (x\ fail))),
+    print "done", nl.

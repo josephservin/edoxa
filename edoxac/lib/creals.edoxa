@@ -15,7 +15,9 @@ private type made  creal_node -> creal.
 private kind formula ::=
       whole int | fraction rational
     | plus creal_node creal_node | minus creal_node creal_node | times creal_node creal_node | over creal_node creal_node
-    | negated creal_node | absolute creal_node | smaller creal_node creal_node | larger creal_node creal_node.
+    | negated creal_node | absolute creal_node | smaller creal_node creal_node | larger creal_node creal_node
+    | root creal_node | power creal_node | logarithm creal_node | sine creal_node | cosine creal_node | arc creal_node | pi
+    | continued exact | limited (int -> creal) | solution (precise -> o).
 extern runtime {
     private func new_node    formula -> creal_node = "edoxa_node_new".
     private func formula_of  creal_node -> formula = "edoxa_node_formula".
@@ -47,6 +49,31 @@ func min  creal -> creal -> creal.
 min (made X) (made Y) = made (new_node (smaller X Y)).
 func max  creal -> creal -> creal.
 max (made X) (made Y) = made (new_node (larger X Y)).
+func sqrt  creal -> creal.
+sqrt (made X) = made (new_node (root X)).
+func exp  creal -> creal.
+exp (made X) = made (new_node (power X)).
+func log  creal -> creal.
+log (made X) = made (new_node (logarithm X)).
+func sin  creal -> creal.
+sin (made X) = made (new_node (sine X)).
+func cos  creal -> creal.
+cos (made X) = made (new_node (cosine X)).
+func arctan  creal -> creal.
+arctan (made X) = made (new_node (arc X)).
+func creal_pi  creal.
+creal_pi = made (new_node pi).
+func from_exact  exact -> creal.
+from_exact X = made (new_node (continued X)).
+-- limit F: the number x with abs (F n - x) =< 2^-n for all n >= 0. The caller answers for this
+func limit  (int -> creal) -> creal.
+repeats limit.
+limit F = made (new_node (limited F)).
+-- number G: the number for which G holds. The numbers inside of G are not kept, so this is for long loops. Like the goal of
+-- approximate, G is run several times
+func number  (precise -> o) -> creal.
+repeats number.
+number G = made (new_node (solution G)).
 
 -- The number of one node from those of its operands, which are known by then
 private func compute  int -> creal_node -> precise.
@@ -62,6 +89,16 @@ by_formula P (negated X) = ~ (value P X).
 by_formula P (absolute X) = abs (value P X).
 by_formula P (smaller X Y) = min (value P X) (value P Y).
 by_formula P (larger X Y) = max (value P X) (value P Y).
+by_formula P (root X) = sqrt (value P X).
+by_formula P (power X) = exp (value P X).
+by_formula P (logarithm X) = log (value P X).
+by_formula P (sine X) = sin (value P X).
+by_formula P (cosine X) = cos (value P X).
+by_formula P (arc X) = arctan (value P X).
+by_formula _ pi = precise_pi.
+by_formula _ (continued X) = from_exact X.
+by_formula _ (limited F) = limit (n\ precise_of (F n)).
+by_formula _ (solution G) = X :- ( G Y -> X = Y ; error "number: the goal has no solution" ).
 private func value  int -> creal_node -> precise.
 value P N = graph_known compute P N.
 

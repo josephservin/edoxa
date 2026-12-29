@@ -1,0 +1,11 @@
+-- creals: number and limit run their arguments several times, so these must only compute
+module number_wrong.
+accumulate creals, precise_reals.
+
+func f  int -> creal.
+f N = 3 :- print N.
+
+type main  o.
+main :-
+    X = number (x\ print "again", nl, x = precise 1), print (digits X 3), nl,
+    print (digits (limit f) 3), nl.
