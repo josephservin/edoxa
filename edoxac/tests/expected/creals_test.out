@@ -1,0 +1,17 @@
+2.433333333333333333333333333333
+2.43329 +- 0.00007
+-2.433 0.000 5
+0.982892 0.9828919791494642924650239978938425020043 0.98 0.98289197914946429247 0.98289197914946429246502399789384250200433 
+0.9828919791494642924650239978938425020043
+2.4333 5.9211 2.0000 
+0.9828920
+12 times the same: 0.7531337
+3.4333333333 2.4333333333
+[greater, less, less, less, near]
+unknown undecided
+digits: 2^20 bits do not suffice; is something divided by zero?
+digits: the number of places is negative
+approximation: the width must be above 0
+compare_within: the width must be above 0
+precise: only inside of approximate, as in approximate (x\ x = precise 2) Eps
+done

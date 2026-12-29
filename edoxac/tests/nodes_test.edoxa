@@ -9,7 +9,9 @@ extern runtime {
     func formula_of  node -> formula = "edoxa_node_formula".
     type node_known  node -> int -> string -> o = "edoxa_node_known".
     type node_keep  node -> int -> string -> o = "edoxa_node_keep".
-    type node_empty  node -> o = "edoxa_node_empty".
+    func node_bits  node -> int = "edoxa_node_bits".
+    func node_pending  node -> int -> list node = "edoxa_node_pending".
+    type node_clean  node -> o = "edoxa_node_clean".
 }
 
 type look  node -> list int -> o.                       -- what is known for these numbers of bits
@@ -27,6 +29,12 @@ numbers I N = (if I > N then [] else I :: numbers (I + 1) N).
 type work  node -> int -> o.
 work E P :- node_keep E P ("by " ^ int_to_string P).
 
+type show_pending  list (pair node string) -> node -> int -> o.
+show_pending Names N P :- forall (member M (node_pending N P)) ( member (pr M S) Names, printf "%s " [s S] ), nl.
+
+type bits_of  list node -> o.
+bits_of Ns :- forall (member N Ns) (printf "%d " [i (node_bits N)]).
+
 type main  o.
 main :-
     N = node (start 1), All = [32, 64, 100, 128, ~ 32, ~ 64],
@@ -39,16 +47,25 @@ main :-
     node_keep N (~ 32) "trial 2", print "another", look N All,
     M = node (start 2), node_keep M (~ 64) "trial", print "only a trial", look M All,
     node_keep M 64 "c", print "then 64 bits", look M All,
-    node_empty N, print "emptied", look N All,
+    -- a point serves every run
+    O = node (start 4), node_keep O 9223372036854775807 "point", node_keep O (~ 64) "no", node_keep O 64 "no", print "a point", look O All,
+    -- what is to be computed: operands first, each once, and nothing that is known or only below something known
+    A1 = node (start 5), B1 = node (twice A1 A1), C3 = node (twice A1 B1), D1 = node (twice C3 B1), Names = [pr A1 "a", pr B1 "b", pr C3 "c", pr D1 "d"],
+    show_pending Names D1 64, node_keep B1 80 "b", show_pending Names D1 64, show_pending Names D1 100, show_pending Names D1 (~ 64),
+    node_keep D1 80 "d", node_keep C3 80 "c", node_keep C3 (~ 64) "c", node_keep A1 80 "a",
+    -- after a request for b and then one for d, only the balls of these two are left
+    node_clean B1, bits_of [A1, B1, C3, D1], nl, node_clean D1, bits_of [A1, B1, C3, D1], look C3 [~ 64],
     -- backtracking takes nothing back
-    ( node_keep N 50 ("d" ^ int_to_string 50), fail ; true ), print "after a failure", look N [50, 51],
+    V = node (start 1),
+    ( node_keep V 50 ("d" ^ int_to_string 50), fail ; true ), print "after a failure", look V [50, 51],
     -- another process gets the same node, and so does one that a channel sends; what it finds stays when it is stopped
-    start (node_keep N 60 "from a process") H, await H _, look N [60],
-    buffered 1 C, C ! N, C ? N1, node_keep N1 70 "through a channel", look N [70],
-    start ( node_keep N 80 "before an error", error "stop" ) H1, await H1 _, look N [80],
+    start (node_keep V 60 "from a process") H, await H _, look V [60],
+    buffered 1 C, C ! V, C ? N1, node_keep N1 70 "through a channel", look V [70],
+    start ( node_keep V 80 "before an error", error "stop" ) H1, await H1 _, look V [80],
     -- 2,000 nodes, each used twice: a copy of the graph would never end
     G = graph 2000 N, buffered 1 C1, C1 ! G, C1 ? G1, depth G1 0 D, print D, nl,
     buffered 1 C2, start (depth G 0 D2, C2 ! D2) H2, await H2 _, C2 ? D3, print D3, nl,
+    size_of (node_pending G 64) Size, node_clean G, print Size, nl,
     -- many processes: the one with most bits stays
     E = node (start 3), findall (h\ sigma p\ (member p (numbers 1 200), start (work E (p * 37 mod 199 + 1)) h)) Hs,
     forall (member H3 Hs) (await H3 finished), look E [1, 199, 200],
@@ -58,6 +75,8 @@ main :-
     print N, nl, try (t\ sigma x\ (node (start x) = _)), try (t\ sigma x\ (node_keep N 200 x)), try (t\ node_known N 0 _),
     print "done", nl.
 
+type size_of  list node -> int -> o.
+size_of L N :- length L N.
 type fill  list node -> int -> o.
 fill [] _.
 fill [N | Ns] K :- node_keep N 64 ("ball " ^ int_to_string K), fill Ns (K + 1).

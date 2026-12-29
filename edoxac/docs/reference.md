@@ -1560,7 +1560,7 @@ What remains allowed:
 - `findall`, copying, channels and `to_json`, which compare nothing.
 
 A tabled predicate cannot have an argument of such a type (§13.9). The types `exact`, `unit`, `line` and `precise` of §14.15 to
-§14.17 are incomparable. A module with a predicate of the name `incomparable` can state facts about it as before.
+§14.17 and `creal` (§14.19) are incomparable. A module with a predicate of the name `incomparable` can state facts about it as before.
 
 ### 13.11 Literals of other types
 
@@ -1595,7 +1595,7 @@ the digits, with a `-` in front of a negative number, and a power of ten, so tha
   (§13.10), that is an error.
 - The function is called each time that the literal is used, as if it were written there.
 
-In the library, `precise` (§14.17) has literals. A module with a predicate of the name `literals` can state facts about it as before.
+In the library, `precise` (§14.17) and `creal` (§14.19) have literals. A module with a predicate of the name `literals` can state facts about it as before.
 
 ## 14. Standard library
 
@@ -1624,6 +1624,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
 | `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest`, `limit`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `precise_pi` (§14.17) |
+| `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `precise_of` (§14.19) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2853,6 +2854,42 @@ there. It cannot be in a list or another term, sent through a channel, printed, 
 closure (a new process, `map`, `findall`) or by a clause of `=>`, and a predicate that takes one cannot be tabled. The
 other way round is fine: a process may have a `with_buffer` of its own. `explain` shows the calls of `put` as steps; `explain_not` cannot look into a loop
 that changes a buffer, and the program is refused.
+
+### 14.19 Real numbers that can be kept
+
+`accumulate creals` gives the type `creal`. A `precise` has a meaning only inside of `approximate`. A `creal` is the number itself, that is, how to
+compute it: it can be made anywhere, put into a list or sent to a process, and asked for any number of digits later.
+
+```edoxa
+module kept.
+accumulate creals.
+
+type main  o.
+main :-
+    X = 1 / creal_ratio (ratio 3 7) + 0.1,                      -- computes nothing
+    print (digits X 30), nl,                                    -- 2.433333333333333333333333333333
+    print (approximation (X * X) (ratio 1 1000)), nl,           -- 5.92108 +- 0.00007
+    ( compare_within X 2.43 (ratio 1 1000) = greater -> print "above 2.43" ; print "not above, or too close" ), nl.
+```
+
+| Name | Meaning |
+|---|---|
+| `4`, `0.1`, `creal N`, `creal_ratio Q` | exactly the number that is written (§13.11), an `int`, a `rational` |
+| `+` `-` `*` `/` `~` `abs` `min` `max` | they compute nothing |
+| `digits X N` | N decimal places as a text, wrong by less than one unit of the last one; an error if 2^20 bits do not suffice |
+| `approximation X Eps` | `between Lo Hi`: X is in this interval, whose width is at most Eps; `unknown` if 2^20 bits do not suffice |
+| `compare_within X Y Eps` | `less`, `greater`, `near` (no further apart than Eps, perhaps equal), or `undecided` if 2^20 bits do not suffice |
+| `precise_of X` | X as a `precise`, inside of `approximate` |
+
+- **Every answer is true of the number**, but the interval may be narrower than asked for, if more is known from a request before.
+- **A literal needs a type.** In `X * 2` the 2 is a `creal` because X is one. Where nothing says so, write `creal 2`.
+- **There is no `<`**, `=` between two numbers is an error, and so is sorting them (§13.10): for equal numbers no number of digits suffices. Use `compare_within`.
+- **1/0 can be made**; the requests for it give `unknown`, `undecided` or an error. So does a divisor that is 0 without being known to be, as X - X.
+- **A number that is used twice is computed once** in each run, also if the uses are far apart. When a request ends, only the numbers that were asked for keep
+  their result: the same question again, or fewer digits, costs next to nothing.
+- **Speed and memory.** The map of §14.17 takes 0.4 ms for 60 steps, 6 ms for 1,000 and 0.24 s for 10,000: 1.2 to 1.7 times as long as with `precise`. Each operation
+  takes memory as long as the number is kept. For a loop of many millions of steps use `precise`.
+- sqrt, exp, log, sin, cos, arctan and limits are there for `precise` only, so far.
 
 ## 15. Diagnostics
 

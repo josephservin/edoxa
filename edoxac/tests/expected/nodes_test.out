@@ -6,11 +6,18 @@ a trial 32:b 64:b 100:b 128:- -32:- -64:trial
 another 32:b 64:b 100:b 128:- -32:trial 2 -64:-
 only a trial 32:- 64:- 100:- 128:- -32:- -64:trial
 then 64 bits 32:c 64:c 100:- 128:- -32:- -64:trial
-emptied 32:- 64:- 100:- 128:- -32:- -64:-
+a point 32:point 64:point 100:point 128:point -32:point -64:point
+a b c d 
+a c d 
+a b c d 
+a b c d 
+0 80 80 80 
+0 80 0 80  -64:-
 after a failure 50:d50 51:-
  60:from a process
  70:through a channel
  80:before an error
+2000
 2000
 2000
  1:by 199 199:by 199 200:-

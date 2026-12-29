@@ -1,0 +1,8 @@
+-- creals: there is no = between them
+module creal_wrong.
+accumulate creals.
+
+type main  o.
+main :-
+    X = creal 2 / 3, Y = X * 2,
+    ( X = Y -> print "equal" ; print "different" ).

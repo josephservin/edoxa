@@ -550,7 +550,7 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 
 ### `creal`: real numbers that can be kept
 
-Designed 2026-12-29, not built. *Computable reals*, for the name: `exact` is taken by the continued fractions, and `ereal` means the reals with +∞ and -∞ elsewhere.
+Designed 2026-12-29; steps 1 and 2 are built (reference §14.19). *Computable reals*, for the name: `exact` is taken by the continued fractions, and `ereal` means the reals with +∞ and -∞ elsewhere.
 
 **Why.** `precise` computes without floating point, but only inside of `approximate`: a `precise` is an interval with a fixed number of bits, and has no meaning
 outside of the run. So √2 cannot be made in one place, put into a list, and asked for 50 digits in another. A `creal` can. It is the number itself, that is, how to
@@ -560,7 +560,7 @@ compute it. `precise` stays, as the engine below it and for long loops.
 accumulate creals.
 
 main :-
-    X = sqrt 2 + exp 1,                      -- computes nothing
+    X = sqrt (creal 2) + exp 1,              -- computes nothing; sqrt 2 alone could also be a precise
     Xs = [X, X * X, 0.1],                    -- a value like any other; 0.1 is 1/10
     print (digits X 50), nl,                 -- computes, with as many bits as it takes
     ( compare_within X 4.13 (ratio 1 1000) = less -> print "below 4.13" ; print "not below, or too close" ), nl.
@@ -574,7 +574,7 @@ main :-
 | `+` `-` `*` `/` `~` `abs` `min` `max` `sqrt` `exp` `log` `sin` `cos` `arctan`, `creal_pi` | as for `precise`; they compute nothing |
 | `limit F` | F is a function from `int` to `creal`; the bound is that of `precise` |
 | `number G` | the number for which G holds, G a predicate of one `precise`: a whole loop as one number |
-| `value X` | X as a `precise`, inside of `approximate` |
+| `precise_of X` | X as a `precise`, inside of `approximate` |
 | `approximation X Eps` | an `enclosure` no wider than Eps, or `unknown` |
 | `digits X N` | N decimal places as a text, wrong by less than one unit of the last one |
 | `compare_within X Y Eps` | `less`, `greater`, `near` (no further apart than Eps), or `undecided`, as for `exact` |
@@ -617,7 +617,10 @@ end. `=` between two of them is an error (`incomparable creal.`), and so is sort
 
 1. *Done 2026-12-29:* the node in the runtime (`edoxac/runtime/nodes.cc`: make, formula, look up, store, empty), with the rule for negative numbers of bits, so no library code can get it wrong. `edoxac/tests/nodes_test.edoxa`, also with the collector at
    every opportunity and with 8 workers; four deliberate errors are noticed. Filling a node counts as computing (`computes` in `edoxac/src/check/checks.cc`). For step 2: `incomparable` needs a kind with a constructor, so a `creal` is a private constructor around a node.
-2. The module with `+` `-` `*` `/`, literals, `value`, `approximation`, `digits`, `compare_within`; the order of the nodes.
+2. *Done 2026-12-29:* the module (`edoxac/lib/creals.edoxa`) with `+` `-` `*` `/` `~` `abs` `min` `max`, literals, `precise_of` (planned as `value`), `approximation`, `digits`, `compare_within`. The order of the nodes and the cleaning after a request are in
+   `edoxac/runtime/nodes.cc`; the runs are those of `approximate` (`graph_approximate` in `edoxac/lib/precise_reals.edoxa`). An int is computed once for all runs, trials too: its ball is a point. A number that was asked for itself keeps its ball also when a later request
+   cleans below another one. Measured (medians of 7; making the nodes included): 60 steps 0.50 ms (`precise` 0.31), 1,000: 5.9 (3.5), 3,000: 28 (18), 10,000: 236 (187), so 1.6 and 1.26 times; the goals were 2 and 1.2. A sum of 1,000,000 terms, 2,000,000 nodes, takes 2.5 s and up to 1.8 GB.
+   An int takes about 150 bytes, by the layout of its objects. 3,000 random graphs (57,000 numbers, three widths each) agree with exact rationals; `edoxac/tests/creals_graphs_test.edoxa` has 60 of them. Four deliberate errors in the slots are noticed, among them both ways to mix up trial and proven balls.
 3. The functions, `limit`, `number`, `from_exact`.
 4. Printing: `print X` of a `creal` shows the formula, up to some length. It must not start a computation, or a trace would.
 5. The proof in Lean: if every filled slot holds its number, so does the ball of every node, and the slots filled by a run do too (an extension of `eval_sound`); a trial leaves no slot that a run could use.

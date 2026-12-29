@@ -1,0 +1,100 @@
+-- creals: real numbers that can be kept. A creal is the number itself, that is, how to compute it: it can be made anywhere, put
+-- into a list or sent to a process, and asked for any number of digits later. Making one computes nothing.
+-- Below it are the intervals of precise_reals: a request computes the number with more and more bits until it is known well
+-- enough. Every answer is true of the number. Whether two of them are equal cannot be decided, so there is no < and = is an error.
+module creals.
+accumulate exact_reals.
+private accumulate precise_reals.
+
+kind creal  type.
+incomparable creal.
+literals creal, creal_decimal.                      -- 4 and 0.25, where a creal is expected
+private type made  creal_node -> creal.
+
+-- How a number is computed. The operands are nodes, for the runtime puts them in order (runtime/nodes.cc)
+private kind formula ::=
+      whole int | fraction rational
+    | plus creal_node creal_node | minus creal_node creal_node | times creal_node creal_node | over creal_node creal_node
+    | negated creal_node | absolute creal_node | smaller creal_node creal_node | larger creal_node creal_node.
+extern runtime {
+    private func new_node    formula -> creal_node = "edoxa_node_new".
+    private func formula_of  creal_node -> formula = "edoxa_node_formula".
+}
+
+func creal  int -> creal.
+creal N = made (new_node (whole N)).
+func creal_ratio  rational -> creal.
+creal_ratio Q = made (new_node (fraction Q)).
+private func creal_decimal  string -> int -> creal.  -- creal_decimal "25" (~ 2) is 0.25
+creal_decimal S K = X :-
+    string_to_big S M, ( K >= 0 -> X = creal_ratio (ratio (M * (big 10 ^ K)) (big 1)) ; X = creal_ratio (ratio M (big 10 ^ (~ K))) ).
+
+func +  creal -> creal -> creal.
+made X + made Y = made (new_node (plus X Y)).
+func -  creal -> creal -> creal.
+made X - made Y = made (new_node (minus X Y)).
+func *  creal -> creal -> creal.
+made X * made Y = made (new_node (times X Y)).
+func /  creal -> creal -> creal.
+made X / made Y = made (new_node (over X Y)).
+func ~  creal -> creal.
+~ made X = made (new_node (negated X)).
+func -  creal -> creal.
+- X = ~ X.
+func abs  creal -> creal.
+abs (made X) = made (new_node (absolute X)).
+func min  creal -> creal -> creal.
+min (made X) (made Y) = made (new_node (smaller X Y)).
+func max  creal -> creal -> creal.
+max (made X) (made Y) = made (new_node (larger X Y)).
+
+-- The number of one node from those of its operands, which are known by then
+private func compute  int -> creal_node -> precise.
+compute P N = X :- F = formula_of N, ( F = whole I -> X = precise I, graph_exact N X ; X = by_formula P F ).
+private func by_formula  int -> formula -> precise.
+by_formula _ (whole N) = precise N.                  -- (compute has done these)
+by_formula _ (fraction Q) = precise_ratio Q.
+by_formula P (plus X Y) = value P X + value P Y.
+by_formula P (minus X Y) = value P X - value P Y.
+by_formula P (times X Y) = value P X * value P Y.
+by_formula P (over X Y) = value P X / value P Y.
+by_formula P (negated X) = ~ (value P X).
+by_formula P (absolute X) = abs (value P X).
+by_formula P (smaller X Y) = min (value P X) (value P Y).
+by_formula P (larger X Y) = max (value P X) (value P Y).
+private func value  int -> creal_node -> precise.
+value P N = graph_known compute P N.
+
+-- ---------------------------------------------------------------------------
+-- Requests
+
+-- The number as a precise, inside of approximate
+func precise_of  creal -> precise.
+precise_of (made N) = graph_value compute N.
+
+-- between Lo Hi: the number is in this interval, no wider than Eps; or unknown, if 2^20 bits do not suffice
+func approximation  creal -> rational -> enclosure.
+approximation (made N) Eps = graph_approximate compute N Eps.
+
+-- digits X N: N decimal places, wrong by less than one unit of the last one
+func digits  creal -> int -> string.
+digits X N = S :-
+    ( N < 0 -> error "digits: the number of places is negative" ; true ),
+    ( approximation X (ratio 1 10 ^ (N + 1)) = between Lo Hi -> S = rational_to_decimal ((Lo + Hi) / ratio 2 1) N
+    ; error "digits: 2^20 bits do not suffice; is something divided by zero?" ).
+
+-- compare_within X Y Eps: near means that they differ by no more than Eps, and may be equal; undecided, that 2^20 bits do not
+-- suffice. Numbers that are far apart are told with few bits
+func compare_within  creal -> creal -> rational -> comparison.
+compare_within X Y Eps = R :-
+    ( Eps =< ratio 0 1 -> error "compare_within: the width must be above 0" ; true ),
+    sign_within (X - Y) (Eps / ratio 2 1) (ratio 1 1024) R.
+private type sign_within  creal -> rational -> rational -> comparison -> o.
+sign_within D Least W R :-
+    E = max Least W,
+    ( approximation D E = between Lo Hi ->
+        ( Hi < ratio 0 1 -> R = less
+        ; Lo > ratio 0 1 -> R = greater
+        ; E = Least -> R = near
+        ; sign_within D Least (W * W) R )
+    ; R = undecided ).

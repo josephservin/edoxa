@@ -1,0 +1,32 @@
+-- Real numbers that can be kept (module creals).
+module creals_test.
+accumulate creals, precise_reals, lists, processes.
+
+type try  (int -> o) -> o.
+try G :- start (sigma x\ G x) H, await H Z, ( Z = failed Why -> print Why ; print "no error" ), nl.
+type orbit  int -> creal -> creal -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).
+type p_orbit  int -> precise -> precise -> o.
+p_orbit N X R :- ( N = 0 -> R = X ; p_orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+type main  o.
+main :-
+    X = 1 / creal_ratio (ratio 3 7) + 0.1,
+    print (digits X 30), nl, print (approximation X (ratio 1 1000)), nl, print (digits (- X) 3), print " ", print (digits (X - X) 3), print " ", print (digits 5 0), nl,
+    -- the same number again, with more digits and with fewer
+    orbit 20 (creal_ratio (ratio 43 64)) O, forall (member N [6, 40, 2, 20, 41]) (print (digits O N), print " "), nl,
+    print (precise_to_decimal (x\ p_orbit 20 (precise_ratio (ratio 43 64)) x) 40), nl,
+    -- kept in a list, sent through a channel, asked for by many processes at once
+    L = [X, X * X, 2], forall (member Y L) (print (digits Y 4), print " "), nl,
+    buffered 1 C, C ! O, C ? O2, print (digits O2 7), nl,
+    orbit 30 (creal_ratio (ratio 1 3)) O3, buffered 40 D, findall (h\ sigma k\ (member k [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], start (D ! digits O3 (5 + k mod 3)) h)) Hs,
+    forall (member H Hs) (await H finished), findall (s\ sigma h\ sigma t\ (member h Hs, D ? t, s = substring t 0 6)) Ss, all_same Ss, print (digits O3 7), nl,
+    -- inside of approximate, with other numbers
+    print (precise_to_decimal (y\ y = precise_of X + precise 1) 10), print " ", print (precise_to_decimal (y\ y = sqrt (precise_of (X * X))) 10), nl,
+    print [compare_within X 2 (ratio 1 100), compare_within 2 X (ratio 1 100), compare_within X (X + 0.001) (ratio 1 100), compare_within X (X + 0.001) (ratio 1 10000), compare_within X X (ratio 1 10 ^ 50)], nl,
+    print (approximation (1 / (X - X)) (ratio 1 10)), print " ", print (compare_within (1 / (X - X)) 1 (ratio 1 10)), nl,
+    try (t\ print (digits (1 / (X - X)) 3)), try (t\ print (digits X (~ 1))), try (t\ print (approximation X (ratio 0 1))), try (t\ print (compare_within X X (ratio 0 1))),
+    try (t\ sigma y\ (y = precise_of X, print y)),
+    print "done", nl.
+
+type all_same  list string -> o.
+all_same [S | L] :- ( forall (member T L) (T = S) -> length L N, print (N + 1), print " times the same: " ; print "different: ", print [S | L] ).

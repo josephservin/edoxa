@@ -297,6 +297,37 @@ trial G W :-
     C ? found (ball _ D E), W = bit_length D + 1 + E.
 private func most  int.
 most = 1048576.
+
+-- Graphs of numbers, for the module creals (PLAN.md, "creal"). A node keeps the ball that a run has computed for it, so one that
+-- is used many times is computed once in each run. F P N must give the number of the node N with P bits from those of its operands,
+-- which it asks for with graph_known F P; and always the same number, for a ball is used again later
+kind creal_node  type.
+extern runtime {
+    private type node_known    creal_node -> int -> precise -> o = "edoxa_node_known".  -- computed with so many bits or more
+    private type node_keep     creal_node -> int -> precise -> o = "edoxa_node_keep".
+    private func node_pending  creal_node -> int -> list creal_node = "edoxa_node_pending".  -- what is not known, operands first
+    private func node_bits     creal_node -> int = "edoxa_node_bits".  -- 0 if nothing is known
+    private type node_clean    creal_node -> o = "edoxa_node_clean".  -- only the ball of this one is kept, below it
+}
+func graph_value  (int -> creal_node -> precise) -> creal_node -> precise.
+graph_value F N = graph_known F bits_or_trial N.
+func graph_known  (int -> creal_node -> precise) -> int -> creal_node -> precise.
+graph_known F P N = X :- ( node_known N P B -> X = B ; compute_nodes F (node_pending N P) P X ).
+private type compute_nodes  (int -> creal_node -> precise) -> list creal_node -> int -> precise -> o.
+compute_nodes F [N | Ns] P X :- Y = F P N, node_keep N P Y, ( Ns = [] -> X = Y ; compute_nodes F Ns P X ).
+-- This ball is a point, whatever the number of bits: it serves every run, and is never dropped
+type graph_exact  creal_node -> precise -> o.
+graph_exact N X :- node_keep N exact X.
+private func exact  int.
+exact = 9223372036854775807.
+-- As approximate, for the number of a node; the first run has as many bits as are known already
+func graph_approximate  (int -> creal_node -> precise) -> creal_node -> rational -> enclosure.
+repeats graph_approximate.
+graph_approximate F N Eps = R :-
+    ( Eps =< ratio 0 1 -> error "approximation: the width must be above 0" ; true ),
+    B = node_bits N,
+    R = approximate_from (x\ x = graph_value F N) Eps (bit_length (numerator Eps) - bit_length (denominator Eps) - 4) (max 64 (min B most)) no_run,
+    ( B > 0, node_bits N = B, R = between _ _ -> true ; node_clean N ).          -- else nothing was computed
 -- run P W: with P bits the ball was less than 2^W wide, about
 private kind run ::= run int int | no_run.
 -- How many bits to try after P, when the ball, less than 2^W wide, must be 2^K times narrower: K more, if each bit makes it

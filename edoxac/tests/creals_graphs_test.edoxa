@@ -1,0 +1,40 @@
+-- Graphs of creals: random ones, against exact rationals; long chains; and one that would never end without sharing.
+module creals_graphs_test.
+accumulate creals, lists.
+
+type orbit  int -> creal -> creal -> o.
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).
+func sum  int -> creal -> creal -> creal.
+sum N X S = (if N = 0 then S else sum (N - 1) X (S + X)).
+func doubled  int -> creal -> creal.
+doubled N X = (if N = 0 then X else doubled (N - 1) (X + X)).
+
+-- Random graphs: each number is made from two of the numbers before it, and its exact value is known as a rational
+kind both ::= both creal rational.
+func next  int -> int.
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func chosen  int -> int -> int.                         -- below N
+chosen S N = (S div 65536) mod N.
+type grow  int -> int -> list both -> list both -> o.
+grow N S L R :- ( N = 0 -> R = L
+  ; length L K, S1 = next S, S2 = next S1, S3 = next S2, nth (chosen S1 K + 1) L A, nth (chosen S2 K + 1) L B, combined (chosen S3 9) A B C, grow (N - 1) S3 (C :: L) R ).
+type combined  int -> both -> both -> both -> o.
+combined K (both X P) (both Y Q) R :-
+  ( K = 0 -> R = both (X + Y) (P + Q) ; K = 1 -> R = both (X - Y) (P - Q) ; K = 2 -> R = both (X * Y) (P * Q)
+  ; K = 3, not (Q = ratio 0 1) -> R = both (X / Y) (P / Q) ; K = 4 -> R = both (~ X) (~ P) ; K = 5 -> R = both (abs X) (abs P)
+  ; K = 6 -> R = both (min X Y) (min P Q) ; K = 7 -> R = both (max X Y) (max P Q) ; R = both (X - Y / 3) (P - Q / ratio 3 1) ).
+type right  rational -> both -> o.                      -- the answer holds the number, and is narrow enough
+right Eps (both X Q) :- approximation X Eps = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< Eps.
+type graphs  int -> int -> int -> o.                    -- few digits, many, and few again, of every number of the graph
+graphs N S Bad :- ( N = 0 -> print Bad, print " wrong", nl
+  ; grow 12 S [both 3 (ratio 3 1), both (creal_ratio (ratio (~ 5) 7)) (ratio (~ 5) 7), both 0.3 (ratio 3 10)] L, rev L M,
+    ( forall (member E [ratio 1 10, ratio 1 10 ^ 40, ratio 1 1000]) (forall (member B L) (right E B), forall (member B M) (right E B)) -> Bad1 = Bad
+    ; printf "wrong: %d\n" [i S], Bad1 = Bad + 1 ),
+    graphs (N - 1) (next (S + N)) Bad1 ).
+
+type main  o.
+main :-
+    graphs 60 1 0,
+    orbit 1000 (creal_ratio (ratio 43 64)) O, forall (member N [7, 30, 7]) (print (digits O N), print " "), nl,
+    print (digits (sum 100000 (creal_ratio (ratio 1 3)) 0) 5), nl,
+    Z = doubled 200 (creal_ratio (ratio 1 3)), print (digits (Z / Z) 10), nl.
