@@ -38,16 +38,16 @@ def split (f : Nat → Nat) (h : Int) (b : Nat) (last : Bool) (a n : Nat) : Int 
     (if last then 0 else u.1 * v.1, u.2.1 * v.2.1, u.2.2 * v.2.1 * 2 ^ (b * (n - k)) + u.1 * v.2.2)
 termination_by n
 
-/-- `series`: 1 + t1 + ... + tn +- 2^-w, for terms with the ratios h / (2^b f k). -/
-def series (f : Nat → Nat) (h : Int) (b n : Nat) (w : Int) : Result Ball := do
+/-- `series`: 1 + t1 + ... + tn +- 2^-w, for terms with the ratios h / (2^b f k); q is the precision. -/
+def series (f : Nat → Nat) (h : Int) (b n : Nat) (w q : Int) : Result Ball := do
   let u := split f h b true 0 n
-  let q ← div { m := u.2.2, r := 0, e := -((b * n : Nat) : Int) } (lit u.2.1) w
-  add (← add (lit 1) q w) { m := 0, r := 1, e := -w } w
+  let v ← div { m := u.2.2, r := 0, e := -((b * n : Nat) : Int) } (lit u.2.1) q
+  add (← add (lit 1) v q) { m := 0, r := 1, e := -w } q
 
 /-- z e^(g h / 2^b). -/
 def piece (g : Int) (h b w : Nat) (z : Ball) : Result Ball :=
   if h = 0 then .ok z else do
-    let s ← series (fun k => k) (g * h) b (terms (fun k => k) (b - len h) w 1 0) w
+    let s ← series (fun k => k) (g * h) b (terms (fun k => k) (b - len h) w 1 0) w w
     mul z s w
 
 /-- `exp_pieces`: z e^(g y / 2^w), where y / 2^w < 2^-a. -/
@@ -205,9 +205,9 @@ theorem unit_ball {d : K} {e : Int} (l : -(2 ^ e : K) ≤ d) (u : d ≤ (2 ^ e :
   have o : (((1 : Nat) : Int) : K) = 1 := Ring.intCast_one
   apply holds_zero <;> rw [o] <;> grind
 
-theorem series_sound {f : Nat → Nat} (hf : ∀ j, 0 < j → 0 < f j) {h : Int} {b n : Nat} (hn : 1 ≤ n) {w : Int} {x : K}
+theorem series_sound {f : Nat → Nat} (hf : ∀ j, 0 < j → 0 < f j) {h : Int} {b n : Nat} (hn : 1 ≤ n) {w p : Int} {x : K}
     (l : -(2 ^ (-w) : K) ≤ x - (1 + sum (ratio f h b) 0 n)) (u : x - (1 + sum (ratio f h b) 0 n) ≤ (2 ^ (-w) : K))
-    {c : Ball} (r : series f h b n w = .ok c) : Holds x c := by
+    {c : Ball} (r : series f h b n w p = .ok c) : Holds x c := by
   obtain ⟨s1, s2, _⟩ := split_spec (K := K) hf h b true 0 n hn
   unfold series at r
   dsimp only at s1 s2 r
@@ -375,7 +375,7 @@ theorem ratio_id (h : Int) (b : Nat) : ratio (K := K) (fun k => k) h b = fun j :
 
 /-- e^x for a piece x = g h / 2^b, with h of at most b - 1 bits. -/
 theorem piece_sound {e : K → K} (he : IsExp e) {g : Int} (hg : g = 1 ∨ g = -1) {h b w : Nat} (hq : 1 ≤ (b : Int) - len h)
-    {c : Ball} (r : series (fun k => k) (g * h) b (terms (fun k => k) (b - len h) w 1 0) w = .ok c) :
+    {c : Ball} (r : series (fun k => k) (g * h) b (terms (fun k => k) (b - len h) w 1 0) w w = .ok c) :
     Holds (e (((g * h : Int) : K) * 2 ^ (-(b : Int)))) c := by
   have pos : ∀ j, 0 < j → 0 < (fun k : Nat => k) j := fun j hj => hj
   have na : (g * (h : Int)).natAbs = h := by rcases hg with rfl | rfl <;> omega

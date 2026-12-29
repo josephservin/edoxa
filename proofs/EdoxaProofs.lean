@@ -10,3 +10,4 @@ import EdoxaProofs.Loop
 import EdoxaProofs.Graph
 import EdoxaProofs.Exp
 import EdoxaProofs.Log
+import EdoxaProofs.Trig

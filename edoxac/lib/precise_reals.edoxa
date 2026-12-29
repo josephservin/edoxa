@@ -134,7 +134,8 @@ split F H B L A C P Q T :-
       ( L = last -> P = zero ; P = P1 * P2 ), Q = Q1 * Q2, T = shift (T1 * Q2) (B * (C - D)) + P1 * T2 ).
 
 -- Sine and cosine. For x = m +- r they are at most r away from those of m. No pi is needed: the angle
--- is halved K times and the pair doubled as often, which costs two bits each time
+-- is halved K times and the pair doubled as often, which costs two bits each time. Proved in
+-- proofs/EdoxaProofs/Trig.lean, for a model that proofs/check.sh compares with this text: change both together
 func sin  precise -> precise.
 sin X = S + precise 0 :- sin_cos X S _.
 func cos  precise -> precise.

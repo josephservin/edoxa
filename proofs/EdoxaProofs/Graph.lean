@@ -15,7 +15,7 @@ loop: a `Step` is anything that one of them may do next, and what a trial run fi
 * `compare_sound`   `less`, `greater` and `near` of `compare_within` are true
 
 Assumed: the numbers in the graph do not change (nodes are never changed); that `Op.fn` and `Op.leaf`, which stand for exp, log, sin,
-cos, arctan, fractions, pi, limits and loops, are right (`Valued`; for limits this is `limit_sound`, for exp and log `exp_sound` and `log_sound`); and that loading and storing a
+cos, arctan, fractions, pi, limits and loops, are right (`Valued`; for limits this is `limit_sound`, for exp, log, sin and cos `exp_sound`, `log_sound`, `sin_sound` and `cos_sound`); and that loading and storing a
 slot are atomic. Not shown: that each run ends, and that the runtime follows the steps; `Compare.lean` compares `known`, `keep` and
 `empty` with it.
 -/
