@@ -27,7 +27,7 @@ enum edoxaTag : int32_t {
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
-enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER };
+enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE };
 
 struct Channel;
 struct Env;

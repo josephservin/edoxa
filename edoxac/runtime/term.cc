@@ -1716,7 +1716,7 @@ std::string showTerm(edoxaTerm *t, bool quoteStrings) {
     if (t->ctor() == HD_EXTERN) {
       return "<<" + showOwned(t) + ">>";
     }
-    static const char *Kinds[] = {"process", "socket", "listener", "", "value", "buffer of"};
+    static const char *Kinds[] = {"process", "socket", "listener", "", "value", "buffer of", "node"};
     return std::string("<<") + Kinds[t->ctor()] + " " + std::to_string(t->i) + ">>";
   }
   case T_STRUCT:

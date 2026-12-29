@@ -597,12 +597,13 @@ end. `=` between two of them is an error (`incomparable creal.`), and so is sort
    | 10,000 | | 212 ms | 200 ms |
 
    So the graph costs about a third where numbers are short and 6% where they are long. (Single runs; the first line includes warming up.)
-2. *The slot is an object of the runtime*, a handle like a buffer. A logic variable would be the natural slot, and serves in the prototype, but only as long as the nodes are made inside of the run: a process takes
-   no goal with unbound variables, and a channel no such message (tried, both are errors). A handle is ground, can be sent and shared, and outlives the run.
-3. *What a slot holds:* a ball, and the number of bits it was computed with. A request for P bits may use a ball made with P bits or more. The ball is computed first and stored in one step, so a process that is stopped
+2. *The node is an object of the runtime*, a handle like a buffer, with the formula and the slot in it. The design had only the slot there and the node as a structure. That would have failed: a process and a channel get a copy
+   of their terms, and a structure that is used twice is copied twice (measured: 20 levels 24 ms, 22 levels 155 ms). The prototype did not show it, since it made its nodes inside of the run. Copying stops at a handle. A logic variable
+   as the slot is not possible either: a process takes no goal with unbound variables, and a channel no such message.
+3. *What a slot holds:* a ball, and the number of bits it was computed with. A request for P bits may use a ball made with P bits or more. The ball is computed first and stored in one step, and one with fewer bits never replaces one with more. So a process that is stopped
    leaves nothing half done, and two processes that compute the same node store two right answers, one after the other.
-4. *The trial run* (step 11 above) needs slots as well, or its time would double with each step. But its balls prove nothing. They are stored with their negative number of bits, and are used only by a run with
-   the same negative number. **This is the one place where a mistake would give wrong answers**, so it gets a test and a theorem of its own.
+4. *The trial run* (step 11 above) needs slots as well, or its time would double with each step. But its balls prove nothing. They have a slot of their own in the node, which is read only by a trial with
+   the same number of bits. **This is the one place where a mistake would give wrong answers**, so it gets a test and a theorem of its own.
 5. *Memory.* 10,000 nodes with 20,000 bits each are 25 MB. When a request ends, the slots that it has filled are emptied, except the one of the number that was asked for. So the same question again costs nothing, and
    fewer digits cost nothing. More digits mean a new run, from the bits of the last one on.
 6. *No recursion over the graph.* 10,000 nodes in a chain overflowed the stack of a process (64 MB) in the prototype. The nodes are first put into an order in which operands come first, and then computed in a loop.
@@ -614,7 +615,8 @@ end. `=` between two of them is an error (`incomparable creal.`), and so is sort
 
 **Steps**, each with its own tests
 
-1. The slot in the runtime: make, look up, store, empty. The rule for negative numbers of bits is in the lookup, so no library code can get it wrong.
+1. *Done 2026-12-29:* the node in the runtime (`edoxac/runtime/nodes.cc`: make, formula, look up, store, empty), with the rule for negative numbers of bits, so no library code can get it wrong. `edoxac/tests/nodes_test.edoxa`, also with the collector at
+   every opportunity and with 8 workers; four deliberate errors are noticed. Filling a node counts as computing (`computes` in `edoxac/src/check/checks.cc`). For step 2: `incomparable` needs a kind with a constructor, so a `creal` is a private constructor around a node.
 2. The module with `+` `-` `*` `/`, literals, `value`, `approximation`, `digits`, `compare_within`; the order of the nodes.
 3. The functions, `limit`, `number`, `from_exact`.
 4. Printing: `print X` of a `creal` shows the formula, up to some length. It must not start a computation, or a trace would.
