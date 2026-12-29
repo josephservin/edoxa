@@ -29,6 +29,14 @@
 //     backtracking. The analysis is conservative, so committing never loses
 //     a solution.
 //
+//  4. Cannot fail. A greatest fixpoint too: it starts from "no procedure can fail",
+//     and what a clause does not bear out is withdrawn. A call that fails does so
+//     after finitely many steps, so the claim for a recursive call is about a
+//     shorter one. A call that never ends does not fail; so this says less than
+//     "has a solution", which det promises and which is proven by a least fixpoint.
+//     The claim holds for calls whose arguments that are not input are different
+//     new variables: any other could be bound already, to something else.
+//
 // Builtins that need ground inputs (arithmetic) check them at run time and
 // report an instantiation error otherwise.
 #include "check/check.h"
@@ -51,6 +59,7 @@ struct Proc {
   std::vector<bool> Out;
   bool AMO = true;
   bool ALO = false; // conservatively proven to have at least one solution (least fixpoint)
+  bool NoFail = true; // a call with new variables for its results does not fail (greatest fixpoint)
   // At most one solution if the closures it calls through its parameters do:
   // Reqs, each a parameter and the pattern of the arguments it is called with
   bool AMOIf = true;
@@ -1472,6 +1481,173 @@ public:
     return false;
   }
 
+  // ---- cannot fail ---------------------------------------------------------------
+
+  // The variables of a clause that have been seen; any other is new, and unbound
+  using Names = std::set<std::string>;
+  static bool isNew(const TermP &T, const Names &Seen) {
+    return T->K == Term::Var && (T->Name == "_" || !Seen.count(T->Name));
+  }
+  static void see(const TermP &T, Names &Seen) {
+    if (!T) {
+      return;
+    }
+    if (T->K == Term::Var) {
+      Seen.insert(T->Name);
+    }
+    for (auto &A : T->Args) {
+      see(A, Seen);
+    }
+  }
+  static void see(const GoalP &G, Names &Seen) {
+    if (!G) {
+      return;
+    }
+    for (auto *T : {&G->A, &G->B}) {
+      see(*T, Seen);
+    }
+    for (auto &A : G->Args) {
+      see(A, Seen);
+    }
+    for (auto &S : G->Sub) {
+      see(S, Seen);
+    }
+    for (auto &B : G->Branches) {
+      see(B.Chan, Seen);
+      see(B.Msg, Seen);
+      see(B.Body, Seen);
+    }
+    for (auto &A : G->Assumed) {
+      see(A.Closure, Seen);
+      see(A.Head, Seen);
+      see(A.Body, Seen);
+      for (auto &K : A.Keys) {
+        see(K, Seen);
+      }
+    }
+  }
+  // A pattern that every value of its type has: new variables, and constructors that are
+  // the only one of their kind. Its variables are added to Seen
+  static bool alwaysMatches(const TermP &T, Names &Seen) {
+    if (isNew(T, Seen)) {
+      see(T, Seen);
+      return true;
+    }
+    return T->K == Term::Functor && T->R == Term::RCtor && T->Ct && T->Ct->Owner && T->Ct->Owner->K == TypeDef::DU &&
+           T->Ct->Owner->Ctors.size() == 1 &&
+           std::all_of(T->Args.begin(), T->Args.end(), [&](auto &A) { return alwaysMatches(A, Seen); });
+  }
+  bool matchesAnything(const TermP &T, const TermP &Other, const Names &Seen) {
+    Names S = Seen;
+    see(Other, S); // X = f X does not count
+    return alwaysMatches(T, S);
+  }
+
+  // Does G certainly not fail, when the variables in Seen are not new? Then those of G are seen
+  bool goalNoFail(const GoalP &G, Names &Seen) {
+    if (!G) {
+      return false;
+    }
+    bool Ok = noFail(G, Seen);
+    see(G, Seen);
+    return Ok;
+  }
+  // The arguments of a call that are not input are different new variables
+  static bool newResults(const std::vector<TermP> &Args, const std::function<bool(size_t)> &In, const Names &Seen) {
+    Names S = Seen;
+    for (size_t I = 0; I < Args.size(); ++I) {
+      if (In(I)) {
+        see(Args[I], S);
+      }
+    }
+    for (size_t I = 0; I < Args.size(); ++I) {
+      if (!In(I)) {
+        if (!isNew(Args[I], S)) {
+          return false;
+        }
+        see(Args[I], S);
+      }
+    }
+    return true;
+  }
+  bool noFail(const GoalP &G, const Names &Before) {
+    Names Seen = Before;
+    switch (G->K) {
+    case Goal::True:
+    case Goal::NewVars:
+      return true;
+    case Goal::Conj:
+      return std::all_of(G->Sub.begin(), G->Sub.end(), [&](auto &S) { return goalNoFail(S, Seen); });
+    case Goal::Disj: // what a branch has bound is undone before the next one
+      return std::any_of(G->Sub.begin(), G->Sub.end(), [&](auto &S) { return noFail(S, Before); });
+    case Goal::ITE: {
+      if (G->Sub.size() < 3) {
+        return false;
+      }
+      bool If = goalNoFail(G->Sub[0], Seen);
+      return noFail(G->Sub[1], Seen) && (If || noFail(G->Sub[2], Before));
+    }
+    case Goal::Some:
+    case Goal::Assume:
+      if (G->K == Goal::Assume) {
+        for (auto &A : G->Assumed) {
+          see(A.Closure, Seen);
+        }
+      }
+      return !G->Sub.empty() && noFail(G->Sub[0], Seen);
+    case Goal::Unify:
+      return matchesAnything(G->A, G->B, Before) || matchesAnything(G->B, G->A, Before);
+    case Goal::Call: {
+      if (!G->Pred) {
+        return false;
+      }
+      if (!G->Pred->Foreign.empty()) {
+        if (G->ModeIx < 0 || (size_t)G->ModeIx >= G->Pred->Modes.size()) {
+          return false;
+        }
+        const ProcMode &PM = G->Pred->Modes[(size_t)G->ModeIx];
+        return (PM.D == Det::Det || PM.D == Det::Multi || PM.D == Det::Erroneous) &&
+               newResults(G->Args, [&](size_t I) { return PM.Args[I].In; }, Before);
+      }
+      auto It = CallProc.find(G.get());
+      return It != CallProc.end() && It->second->NoFail &&
+             newResults(G->Args, [&](size_t I) { return (bool)It->second->In[I]; }, Before);
+    }
+    case Goal::Fail:
+    case Goal::Not:
+    case Goal::Pi: // a new constant cannot be the value of an older variable
+    case Goal::ParConj:
+    case Goal::Select:
+    case Goal::HOCall:
+      return false;
+    }
+    return false;
+  }
+
+  bool procNoFail(Proc *P) {
+    PredDecl &D = *P->P;
+    if (!D.Foreign.empty() || D.Dynamic || D.Table || D.Tabled) {
+      return false;
+    }
+    std::vector<const Clause *> Good; // whose bodies do not fail
+    for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
+      const Clause &C = *D.Clauses[I];
+      // In the head, a result that is a variable of its own is new in the body
+      Names Seen, Twice;
+      for (size_t A = 0; A < C.Head.size(); ++A) {
+        if (P->In[A] || C.Head[A]->K != Term::Var) {
+          see(C.Head[A], Seen);
+        } else if (!Twice.insert(C.Head[A]->Name).second) {
+          Seen.insert(C.Head[A]->Name);
+        }
+      }
+      if (noFail(P->Bodies[I], Seen)) {
+        Good.push_back(&C);
+      }
+    }
+    return coverAll(Good, P->In);
+  }
+
   // Why the procedure P, inferred nondet, may have several solutions
   std::string whyProc(Proc *P) {
     P = clausesOf(P);
@@ -1766,6 +1942,15 @@ public:
         }
       }
     }
+    for (bool Changed = true; Changed;) {
+      Changed = false;
+      for (auto &P : All) {
+        if (P->NoFail && !procNoFail(P.get())) {
+          P->NoFail = false;
+          Changed = true;
+        }
+      }
+    }
     for (auto &P : All) {
       if (P->P->Table && P->AMO) { // the one answer
         GoalP G = Goal::make(Goal::ITE, P->P->Line);
@@ -1789,6 +1974,7 @@ public:
     for (auto &P : All) {
       PredDecl &D = *P->P;
       D.Modes[P->Ix].D = P->AMO ? Det::Semidet : Det::Nondet;
+      D.Modes[P->Ix].NoFail = P->NoFail;
       D.Modes[P->Ix].Why = P->AMO ? "" : whyProc(P.get());
       D.Modes[P->Ix].Hint = P->AMO ? "" : hintProc(P.get());
       if (!P->AMO) {

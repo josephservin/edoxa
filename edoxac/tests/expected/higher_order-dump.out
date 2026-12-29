@@ -2,14 +2,14 @@ ho.flip/1(in, out) is semidet
   flip((lit N), Result$) :- (-(0, N, V__1), Result$ = (lit V__1))
   flip((neg F), Result$) :- Result$ = F
   flip((both Fs), Result$) :- ((map(flip__lambda1, Fs, Gs) -> true ; fail), Result$ = (both Gs))
-ho.flip/1(out, out) is nondet
+ho.flip/1(out, out) is nondet, cannot fail
   because the clauses at lines 8 and 9 can both match: no argument is input, so nothing tells them apart (and 2 more pairs of clauses)
   hint: the clauses are told apart when argument 1 is input
   called in this mode by flip(F$1, G$2) at line 10, in ho.flip__lambda1/2
   flip((lit N), Result$) :- (-(0, N, V__1), Result$ = (lit V__1))
   flip((neg F), Result$) :- Result$ = F
   flip((both Fs), Result$) :- (map(flip__lambda1, Fs, Gs), Result$ = (both Gs))
-ho.double/2(out, out) is semidet
+ho.double/2(out, out) is semidet, cannot fail
   double(X, Y) :- *(2, X, Y)
 ho.twice/2(in, out) is semidet
   twice(L, M) :- (map(double, L, M) -> true ; fail)
@@ -28,7 +28,7 @@ ho.quad/2(in, out) is semidet
   quad(L, M) :- ((apply_all(double, L, M2) -> true ; fail), (apply_all(double, M2, M) -> true ; fail))
 ho.main/0() is semidet
   main() :- (flip((both [(lit 1), (neg (lit 2))]), F), print(F), nl, twice([1, 2], T), print(T), nl, findall(main__lambda2, Ps), print(Ps), nl, quad([1], Q), print(Q), nl)
-ho.flip__lambda1/2(out, out) is nondet
+ho.flip__lambda1/2(out, out) is nondet, cannot fail
   because the call flip(F$1, G$2) at line 10 may have several solutions (ho.flip/1(out, out) is nondet)
   flip__lambda1(F$1, G$2) :- flip(F$1, G$2)
 ho.main__lambda2/1(out) is nondet

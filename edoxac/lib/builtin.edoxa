@@ -42,6 +42,19 @@ extern runtime {
     func wrap_sub  int -> int -> int = "edoxa_int_wrap_sub".
     func wrap_mul  int -> int -> int = "edoxa_int_wrap_mul".
 
+    -- the 64 bits of an int, one by one; ~ 1 has them all. Zeros come in at both ends;
+    -- the distance is from 0 to 63
+    func bit_and      int -> int -> int = "edoxa_int_and".
+    func bit_or       int -> int -> int = "edoxa_int_or".
+    func bit_xor      int -> int -> int = "edoxa_int_xor".
+    func bit_not      int -> int        = "edoxa_int_not".
+    func shift_left   int -> int -> int = "edoxa_int_shl".
+    func shift_right  int -> int -> int = "edoxa_int_shr".
+    -- the 64 bits read as a number from 0 to 2^64 - 1: the upper half of a product (the
+    -- lower one is wrap_mul), and the order
+    func word_mul_high  int -> int -> int = "edoxa_int_mul_high".
+    type word_less      int -> int -> o   = "edoxa_int_word_lt".
+
     func +     real -> real -> real = "edoxa_float_add".
     func -     real -> real -> real = "edoxa_float_sub".
     func *     real -> real -> real = "edoxa_float_mul".

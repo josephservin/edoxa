@@ -1,0 +1,42 @@
+-- Operations on the 64 bits of an int, compiled and in the runtime (closures).
+module bits.
+accumulate lists, processes.
+
+type try  string -> (int -> o) -> o.
+try Name G :- start (G X, print X) H, await H R, print " ", print Name, print " ", print R, nl.
+-- not known to the compiler
+func hide  int -> int.
+hide X = (if X = 123456789 then 0 else X).
+type use  (int -> int -> int) -> int -> int -> int -> o.
+use F X Y R :- R = F X Y.
+
+func hex  int -> string.
+hex X = digits 15 X "".
+func digits  int -> int -> string -> string.
+digits K X S = (if K < 0 then S else digit (bit_and (shift_right X (4 * K)) 15) ^ digits (K - 1) X S).
+func digit  int -> string.
+digit D = substring "0123456789abcdef" D 1.
+
+-- the least int, alone and as the 64 bits of a word
+func least  int.
+least = shift_left 1 63.
+-- the hash FNV-1a of the first numbers
+func fnv  int -> int -> int.
+fnv K H = (if K > 8 then H else fnv (K + 1) (wrap_mul (bit_xor H K) 1099511628211)).
+func ones  int -> int.
+ones X = (if X = 0 then 0 else 1 + ones (bit_and X (wrap_sub X 1))).
+
+type main  o.
+main :-
+    A = hide 6148914691236517205, B = hide 255,
+    print (hex (bit_and A B)), nl, print (hex (bit_or A B)), nl, print (hex (bit_xor A B)), nl, print (hex (bit_not A)), nl,
+    print (hex (shift_left A 1)), nl, print (hex (shift_right (~ 1) 60)), nl, print least, nl, print (shift_right least 63), nl,
+    print (shift_left (hide 5) 0), nl, print (shift_right (hide 5) 0), nl,
+    -- (2^64 - 1)^2 = 2^128 - 2^65 + 1
+    print (word_mul_high (hide (~ 1)) (~ 1)), print " ", print (wrap_mul (hide (~ 1)) (~ 1)), nl,
+    print (word_mul_high (hide least) 6), nl,
+    ( word_less 1 (hide (~ 1)) -> print "less" ; print "not less" ), nl, ( word_less (hide (~ 1)) 1 -> print "less" ; print "not less" ), nl,
+    print (hex (fnv 1 (wrap_sub 0 3750763034362895579))), nl, print (ones (hide (~ 1))), print " ", print (ones A), nl,
+    try "and closure" (x\ use bit_and A B x), try "xor closure" (x\ use bit_xor A B x), try "shift closure" (x\ use shift_right (~ 1) 60 x),
+    try "high closure" (x\ use word_mul_high (~ 1) (~ 1) x),
+    try "shift 64" (x\ x is shift_left 1 (hide 64)), try "shift ~1" (x\ x is shift_right 1 (hide (~ 1))), try "shift closure 64" (x\ use shift_left 1 64 x).

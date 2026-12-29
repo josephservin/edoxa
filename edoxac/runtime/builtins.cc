@@ -146,6 +146,27 @@ EDOXA_FN edoxa_int_wrap_add(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64
 EDOXA_FN edoxa_int_wrap_sub(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) - (uint64_t)I(a[1]))); }
 EDOXA_FN edoxa_int_wrap_mul(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) * (uint64_t)I(a[1]))); }
 
+
+// The 64 bits of an int. A shift by a distance that no word has is an error
+extern "C" [[noreturn]] void edoxa_bad_shift() { edoxa_fatal("shift_left, shift_right: the distance must be from 0 to 63"); }
+static uint64_t distance(edoxaTerm *t) {
+  uint64_t k = (uint64_t)I(t);
+  if (k > 63) {
+    edoxa_bad_shift();
+  }
+  return k;
+}
+EDOXA_FN edoxa_int_and(edoxaTerm **a) { return retI(a[2], I(a[0]) & I(a[1])); }
+EDOXA_FN edoxa_int_or(edoxaTerm **a) { return retI(a[2], I(a[0]) | I(a[1])); }
+EDOXA_FN edoxa_int_xor(edoxaTerm **a) { return retI(a[2], I(a[0]) ^ I(a[1])); }
+EDOXA_FN edoxa_int_not(edoxaTerm **a) { return retI(a[1], ~I(a[0])); }
+EDOXA_FN edoxa_int_shl(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) << distance(a[1]))); }
+EDOXA_FN edoxa_int_shr(edoxaTerm **a) { return retI(a[2], (int64_t)((uint64_t)I(a[0]) >> distance(a[1]))); }
+EDOXA_FN edoxa_int_mul_high(edoxaTerm **a) {
+  return retI(a[2], (int64_t)(uint64_t)(((unsigned __int128)(uint64_t)I(a[0]) * (uint64_t)I(a[1])) >> 64));
+}
+EDOXA_FN edoxa_int_word_lt(edoxaTerm **a) { return (uint64_t)I(a[0]) < (uint64_t)I(a[1]); }
+
 extern "C" int64_t edoxa_int_value(edoxaTerm *t) { return I(t); }
 extern "C" double edoxa_float_value(edoxaTerm *t) { return F(t); }
 extern "C" edoxaTerm *edoxa_deref(edoxaTerm *t) { return deref(t); }

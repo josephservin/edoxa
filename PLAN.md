@@ -539,7 +539,7 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 
 ### Buffers: numbers that are changed in place
 
-*Status: designed 2026-12-28, not begun. To approve first.*
+*Status: designed and approved 2026-12-28; steps 1 and 2 done.*
 
 **Why.** Arrays are persistent: each `set_array` copies a path of a tree. That suits programs that go back, and is too slow for
 numerical loops. Measured on 2026-12-28 (M3 Max), the same loops in Edoxa and in C:
@@ -628,8 +628,10 @@ method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
 
 **Steps**, each useful without the next:
 
-1. The operations on words.
-2. The analysis "cannot fail", with tests of its own. It is the part most likely to hold surprises, so it comes before the buffers.
+1. *Done 2026-12-28:* the operations on words (reference §13.2; `edoxac/tests/bits.edoxa`). The distance of a shift must be from 0 to 63.
+2. *Done 2026-12-28:* the analysis "cannot fail" (`infer.cc`, 4; `edoxac/tests/dump/cannot_fail.edoxa`; `--dump` shows it). The surprise: that an argument is not
+   known to be bound does not mean that it is unbound, so a result must go into a *new* variable. Checked by a copy of the compiler that stopped the program wherever a call failed against
+   the claim: none did, in the whole suite. Not followed: calls of predicate values, so a `map` after a write will be refused.
 3. `buffers`: cell, `at`, `put`, the copies, and the check with its messages. The sieve as the example.
 4. The transform in Edoxa, in a test, compared with the runtime's products and timed against the C++ trial. **To decide then:** at most twice the time of C++, it goes into `bigints`; else
    the transform is written in `mag.h`, and buffers stay for users.

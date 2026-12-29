@@ -106,7 +106,7 @@ FunctionCallee rt(const std::string &Name) {
       {"edoxa_run_pending", "i"},  {"edoxa_int_value", "lp"},     {"edoxa_float_value", "dp"},
       {"edoxa_deref", "pp"},       {"edoxa_idiv", "lll"},         {"edoxa_imod", "lll"},
       {"edoxa_fdiv", "ddd"},       {"edoxa_poll", "v"},
-      {"edoxa_int_overflow", "v"},
+      {"edoxa_int_overflow", "v"}, {"edoxa_bad_shift", "v"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -1375,11 +1375,13 @@ public:
   }
 
   // Go on if Ok; else the program stops with "integer overflow"
-  void noOverflow(Value *Ok) {
+  void noOverflow(Value *Ok) { orStop(Ok, "edoxa_int_overflow"); }
+  // Go on if Ok; else the program stops in Error, a function of the runtime
+  void orStop(Value *Ok, const char *Error) {
     BasicBlock *Cont = newBlock("fits"), *Over = newBlock("overflow");
     Builder.CreateCondBr(Ok, Cont, Over, MDBuilder(TheContext).createLikelyBranchWeights());
     Builder.SetInsertPoint(Over);
-    FunctionCallee F = rt("edoxa_int_overflow");
+    FunctionCallee F = rt(Error);
     if (auto *Fn = dyn_cast<Function>(F.getCallee())) {
       Fn->setDoesNotReturn();
       Fn->addFnAttr(Attribute::Cold);
@@ -1415,6 +1417,9 @@ public:
         {"edoxa_float_abs", {'F', "a"}},  {"edoxa_float_min", {'F', "m"}},  {"edoxa_float_max", {'F', "M"}},
         {"edoxa_float_sqrt", {'F', "s"}}, {"edoxa_float_lt", {'F', "<"}},   {"edoxa_float_gt", {'F', ">"}},
         {"edoxa_int_wrap_add", {'I', "A"}}, {"edoxa_int_wrap_sub", {'I', "S"}}, {"edoxa_int_wrap_mul", {'I', "T"}},
+        {"edoxa_int_and", {'I', "&"}},    {"edoxa_int_or", {'I', "|"}},     {"edoxa_int_xor", {'I', "^"}},
+        {"edoxa_int_not", {'I', "!"}},    {"edoxa_int_shl", {'I', "L"}},    {"edoxa_int_shr", {'I', "R"}},
+        {"edoxa_int_mul_high", {'I', "H"}}, {"edoxa_int_word_lt", {'I', "u"}},
         {"edoxa_float_le", {'F', "l"}},   {"edoxa_float_ge", {'F', "g"}},   {"edoxa_int_to_float", {'I', "r"}},
     };
     auto It = Dbg ? Ops.end() : Ops.find(G->Pred->Foreign);
@@ -1429,8 +1434,9 @@ public:
       B.CreateCall(rt(Int ? "edoxa_idiv" : "edoxa_fdiv"), {Constant::getNullValue(numTy(K)), D});
     }
     Value *X = num(G->Args[0], K), *R = nullptr;
-    if (Op == '~' || Op == 'a' || Op == 's' || Op == 'r') {
+    if (Op == '~' || Op == 'a' || Op == 's' || Op == 'r' || Op == '!') {
       switch (Op) {
+      case '!': R = B.CreateNot(X); break;
       case '~': R = Int ? intOp('-', i64c(0), X) : B.CreateFNeg(X); break;
       case 'a':
         if (Int && !WrapInts) { // the least int has no absolute value
@@ -1459,6 +1465,20 @@ public:
     case 'A': R = B.CreateAdd(X, Y); break;
     case 'S': R = B.CreateSub(X, Y); break;
     case 'T': R = B.CreateMul(X, Y); break;
+    case '&': R = B.CreateAnd(X, Y); break;
+    case '|': R = B.CreateOr(X, Y); break;
+    case '^': R = B.CreateXor(X, Y); break;
+    case 'L':
+    case 'R':
+      orStop(B.CreateICmpULT(Y, i64c(64)), "edoxa_bad_shift");
+      R = Op == 'L' ? B.CreateShl(X, Y) : B.CreateLShr(X, Y);
+      break;
+    case 'H': {
+      auto *Wide = B.getIntNTy(128);
+      R = B.CreateTrunc(B.CreateLShr(B.CreateMul(B.CreateZExt(X, Wide), B.CreateZExt(Y, Wide)), 64), B.getInt64Ty());
+      break;
+    }
+    case 'u': branchIf(B.CreateICmpULT(X, Y), Fail); return true;
     case 'm': R = B.CreateSelect(Less(Y, X), Y, X); break;
     case 'M': R = B.CreateSelect(Less(X, Y), Y, X); break;
     case '/':

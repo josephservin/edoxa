@@ -1,0 +1,67 @@
+-- edoxac --check --dump: which procedures cannot fail
+module cannot_fail.
+accumulate lists.
+
+-- loops: a call that does not end does not fail
+type count  int -> int -> o.
+count K N :- ( K > N -> true ; count (K + 1) N ).
+type forever  int -> o.
+forever K :- forever (K + 1).
+type sum  int -> int -> int -> o.
+sum K A S :- ( K = 0 -> S = A ; sum (K - 1) (A + K) S ).
+
+-- by cases; one is missing in "half"
+type size  list int -> int -> o.
+size [] 0.
+size [_ | L] N :- size L M, N is M + 1.
+type half  list int -> int -> o.
+half [_] 0.
+half [_, _ | L] N :- half L M, N is M + 1.
+
+-- each calls the other; "odd" has a test
+type even, odd  int -> o.
+even K :- ( K = 0 -> true ; odd (K - 1) ).
+odd K :- K > 0, even (K - 1).
+type ping, pong  int -> o.
+ping K :- ( K = 0 -> true ; pong (K - 1) ).
+pong K :- ( K = 0 -> true ; ping (K - 1) ).
+
+-- the only constructor of its kind; one of two
+kind point ::= at int int.
+kind side ::= left int | right int.
+type xs  point -> int -> o.
+xs P X :- P = at X _.
+type lefts  side -> int -> o.
+lefts S X :- S = left X.
+
+-- a result that has a value already may be another one
+type one  int -> o.
+one 1.
+type fresh, used, twice, inside  int -> o.
+fresh K :- one X, print (X + K), nl.
+used K :- X = f K, one X.
+func f  int -> int.
+f K = K.
+type same  int -> int -> o.
+same X X.
+twice K :- same X K, print X, nl.
+inside K :- pair_of K (at X X), print X, nl.
+type pair_of  int -> point -> o.
+pair_of K (at K 0).
+type equal  int -> int -> o.
+equal X X.
+
+-- a condition may fail; not, a value of a predicate and pi are not followed
+type choose  int -> o.
+choose K :- ( K > 3, K < 5 -> print K ; not (K = 7) -> nl ; true ).
+type no  int -> o.
+no K :- not (K = 7).
+type call_it  (int -> o) -> o.
+call_it P :- P 1.
+type const  int -> o.
+const K :- pi x\ (print K, Y = x).
+
+type main  o.
+main :-
+    count 1 3, sum 3 0 S, size [1, 2] N, once (half [1] _), even 2, ping 2, xs (at 1 2) X, lefts (left 1) Y,
+    fresh 1, used 1, twice 1, inside 1, equal 1 1, choose 1, no 1, call_it one, const 1, print [S, N, X, Y], forever 1.

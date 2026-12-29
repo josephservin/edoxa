@@ -78,5 +78,7 @@ void warnUnused(const Program &P);
 // the first few patterns of the arguments In that no clause of P matches, or ""
 void warnCases(const Program &P, bool Predicates);
 std::string missingCases(const PredDecl &P, const std::vector<bool> &In);
+// Do these clauses together match every input? False if that is not certain
+bool coverAll(const std::vector<const Clause *> &Cs, const std::vector<bool> &In);
 
 #endif

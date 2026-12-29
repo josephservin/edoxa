@@ -322,7 +322,7 @@ static void dump(const Program &P) {
         for (size_t I = 0; I < PM.Args.size(); ++I) {
           Ms += (I ? ", " : "") + std::string(PM.Args[I].In ? "in" : "out");
         }
-        printf("%s(%s) is %s\n", Pd->id().c_str(), Ms.c_str(), detName(PM.D));
+        printf("%s(%s) is %s%s\n", Pd->id().c_str(), Ms.c_str(), detName(PM.D), PM.NoFail ? ", cannot fail" : "");
         if (!PM.Why.empty()) {
           printf("  because %s\n", PM.Why.c_str());
         }

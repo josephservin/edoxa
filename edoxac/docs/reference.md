@@ -1099,6 +1099,17 @@ lk.edoxa:6: error: lookup/2 is declared semidet, but in mode (in, out) it is non
   that leave no choice point. The analysis is conservative, so it never
   loses a solution.
 
+**Cannot fail.** `edoxac --dump` also says so of a procedure for which it is proven. It is a little less than what `det` promises: a call has a
+solution *or does not end*. So loops are included, which `det` does not accept:
+
+```
+count.count/2(in, in) is semidet, cannot fail
+  count(K, N) :- (>(K, N) -> true ; (+(K, 1, V__1), count(V__1, N)))
+```
+
+It holds for calls whose arguments that are not input are different new variables. Calls of predicate values, `not` and `pi` count as goals that may
+fail. Nothing depends on it yet.
+
 `edoxac --dump` prints the inferred procedures. With `--check` it
 writes no executable. Under each `nondet` procedure it says why it may have
 several solutions, giving one cause:
@@ -1188,7 +1199,18 @@ expression is an instantiation error, and a result of `int` that does not fit 64
 is the error "integer overflow" (integers of any size: §14.13). Where wrapping around is meant, as for a hash, use
 `wrap_add`, `wrap_sub` and `wrap_mul`; `edoxac --wrap-ints` lets all arithmetic of a
 program wrap around. A literal that does not fit is an error of the compiler, and
-`string_to_int` fails for such a text. A predicate gains most when:
+`string_to_int` fails for such a text.
+
+The 64 bits of an `int` can be used one by one, each operation as one or two machine instructions:
+
+| Name | Meaning |
+|---|---|
+| `bit_and X Y`, `bit_or X Y`, `bit_xor X Y`, `bit_not X` | on each bit; `~ 1` has all 64 bits |
+| `shift_left X K`, `shift_right X K` | moved by K places, with zeros coming in; K from 0 to 63, else an error |
+| `word_mul_high X Y` | the upper 64 bits of the product of 128 bits, X and Y read as numbers from 0 to 2^64 - 1; the lower ones are `wrap_mul X Y` |
+| `word_less X Y` | X < Y, both read in this way: `word_less 1 (~ 1)` is true |
+
+`shift_left` never reports an overflow: `shift_left 1 63` is the least `int`. A predicate on numbers gains most from the compiler when:
 
 - its numbers are arguments of their own, not inside a list or another term;
 - it has at most one solution (see above);
@@ -1545,7 +1567,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 
 | Module | Contents |
 |----------|------------------------------------------------------------|
-| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, `wrap_add`, `wrap_sub`, `wrap_mul`, conversions); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `term_to_text` (the same on several indented lines, if one of 80 characters is too short), `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
+| `builtin` | the types of §4; arithmetic (`+ - * / div mod abs min max sqrt`, `wrap_add`, `wrap_sub`, `wrap_mul`, conversions); the bits of an `int` (`bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left`, `shift_right`, `word_mul_high`, `word_less`: §13.2); comparisons; strings (`^`, `size`, `int_to_string`, `term_to_string`, `term_to_text` (the same on several indented lines, if one of 80 characters is too short), `format`, `join`, `pad_left`, `pad_right`, `string_to_int`, `split`, `lines_of`, `trim`, `substring`, `string_index`, `string_index_from`, `byte_at`, `copy_string`, `string_to_codes`, `codes_to_string`, `to_utf8`: §14.0); output (`print`, `write`, `nl`, `printf`, `flush`, `error`); input and files (§14.0); `garbage_collect`; `solutions` (sorted, unique) and `findall`; `new_channel`, `spawn`, `stop`, `replicate` |
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |

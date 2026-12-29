@@ -1,0 +1,56 @@
+cannot_fail.count/2(in, in) is semidet, cannot fail
+  count(K, N) :- (>(K, N) -> true ; (+(K, 1, V__1), count(V__1, N)))
+cannot_fail.forever/1(in) is semidet, cannot fail
+  forever(K) :- (+(K, 1, V__2), forever(V__2))
+cannot_fail.sum/3(in, in, out) is semidet, cannot fail
+  sum(K, A, S) :- (K = 0 -> S = A ; (-(K, 1, V__3), +(A, K, V__4), sum(V__3, V__4, S)))
+cannot_fail.size/2(in, out) is semidet, cannot fail
+  size(nil, 0) :- true
+  size([_$1 | L], N) :- (size(L, M), +(M, 1, N))
+cannot_fail.half/2(in, out) is semidet
+  half([_$2], 0) :- true
+  half([_$3, _$4 | L], N) :- (half(L, M), +(M, 1, N))
+cannot_fail.even/1(in) is semidet
+  even(K) :- (K = 0 -> true ; (-(K, 1, V__5), odd(V__5)))
+cannot_fail.odd/1(in) is semidet
+  odd(K) :- (>(K, 0), (-(K, 1, V__6), even(V__6)))
+cannot_fail.ping/1(in) is semidet, cannot fail
+  ping(K) :- (K = 0 -> true ; (-(K, 1, V__7), pong(V__7)))
+cannot_fail.pong/1(in) is semidet, cannot fail
+  pong(K) :- (K = 0 -> true ; (-(K, 1, V__8), ping(V__8)))
+cannot_fail.xs/2(in, out) is semidet, cannot fail
+  xs(P, X) :- P = (at X _$5)
+cannot_fail.lefts/2(in, out) is semidet
+  lefts(S, X) :- S = (left X)
+cannot_fail.one/1(out) is semidet, cannot fail
+  one(1) :- true
+cannot_fail.one/1(in) is semidet
+  one(1) :- true
+cannot_fail.fresh/1(in) is semidet, cannot fail
+  fresh(K) :- (one(X), (+(X, K, V__9), print(V__9)), nl)
+cannot_fail.used/1(in) is semidet
+  used(K) :- (f(K, X), one(X))
+cannot_fail.twice/1(in) is semidet, cannot fail
+  twice(K) :- (same(X, K), print(X), nl)
+cannot_fail.inside/1(in) is semidet
+  inside(K) :- (pair_of(K, (at X X)), print(X), nl)
+cannot_fail.f/1(in, out) is semidet, cannot fail
+  f(K, Result$) :- Result$ = K
+cannot_fail.same/2(out, in) is semidet, cannot fail
+  same(X, X) :- true
+cannot_fail.pair_of/2(in, out) is semidet, cannot fail
+  pair_of(K, (at K 0)) :- true
+cannot_fail.equal/2(in, in) is semidet
+  equal(X, X) :- true
+cannot_fail.choose/1(in) is semidet, cannot fail
+  choose(K) :- ((>(K, 3), <(K, 5)) -> print(K) ; (not K = 7 -> nl ; true))
+cannot_fail.no/1(in) is semidet
+  no(K) :- not K = 7
+cannot_fail.call_it/1(in) is nondet
+  because the call of the predicate value P at line 60 may have several solutions
+  called in this mode by call_it(one) at line 67, in cannot_fail.main/0
+  call_it(P) :- call(P, 1)
+cannot_fail.const/1(in) is semidet
+  const(K) :- pi [...] (print(K), Y = x$6)
+cannot_fail.main/0() is semidet
+  main() :- (count(1, 3), sum(3, 0, S), size([1, 2], N), (half([1], _$7) -> true ; fail), even(2), ping(2), xs((at 1 2), X), lefts((left 1), Y), fresh(1), used(1), twice(1), inside(1), equal(1, 1), choose(1), no(1), (call_it(one) -> true ; fail), const(1), print([S, N, X, Y]), forever(1))

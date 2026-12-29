@@ -212,6 +212,39 @@ std::string missingCases(const PredDecl &Of, const std::vector<bool> &In) {
   return M.Steps > MaxSteps ? "" : listed(Ts);
 }
 
+// Is T a pattern that Matrix reads exactly: constructors, literals, and variables that
+// occur once in the inputs?
+static bool plain(const TermP &T, std::set<std::string> &Seen) {
+  if (!T) {
+    return false;
+  }
+  if (T->K == Term::Var) {
+    return T->Name == "_" || Seen.insert(T->Name).second;
+  }
+  return isLiteral(T) || (isCtor(T) && std::all_of(T->Args.begin(), T->Args.end(), [&](auto &A) { return plain(A, Seen); }));
+}
+
+bool coverAll(const std::vector<const Clause *> &Cs, const std::vector<bool> &In) {
+  Matrix M;
+  std::vector<Row> Rows;
+  for (auto *C : Cs) {
+    Row R;
+    std::set<std::string> Seen;
+    bool Plain = true;
+    for (size_t I = 0; I < C->Head.size() && Plain; ++I) {
+      if (In[I]) {
+        Plain = plain(C->Head[I], Seen);
+        R.push_back(C->Head[I]);
+      }
+    }
+    if (Plain) {
+      Rows.push_back(std::move(R));
+    }
+  }
+  bool All = M.missing(Rows, (size_t)std::count(In.begin(), In.end(), true)).empty();
+  return All && M.Steps <= MaxSteps;
+}
+
 void warnCases(const Program &Prog, bool Predicates) {
   for (auto &M : Prog.Modules) {
     if (M->IsLibrary) {

@@ -109,6 +109,7 @@ struct ProcMode {
   Det D = Det::Det;
   int Index = 0;
   bool Declared = true;
+  bool NoFail = false;  // proven: a call does not fail (infer.cc, 4)
   std::string Why;      // inferred nondet: why it may have several solutions (--dump)
   std::string Hint;     // ... which input arguments would tell its clauses apart
   std::string CalledBy; // ... the call that brought this mode in

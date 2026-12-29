@@ -1,11 +1,11 @@
-deep.form/2(in, out) is semidet
+deep.form/2(in, out) is semidet, cannot fail
   form((norm _$1 (to_do A)), A) :- true
   form((norm _$2 (to_act N)), S) :- int_to_string(N, S)
 deep.head/2(in, out) is semidet
   head([1 | _$3], "one") :- true
   head([2 | _$4], "two") :- true
   head(nil, "none") :- true
-deep.same/2(in, out) is nondet
+deep.same/2(in, out) is nondet, cannot fail
   because the clauses at lines 15 and 16 can both match: no input argument has different constants or constructors in them
   hint: no mode tells apart the heads of the clauses at lines 15 and 16: no argument has different constants or constructors in them
   called in this mode by same((norm "n" (to_do "x")), C) at line 21, in deep.main/0
