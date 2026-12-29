@@ -1,0 +1,92 @@
+-- The operations of precise_reals on balls, in Edoxa: what those in C++ (runtime/bigint.cc) have to give, to the last bit.
+-- They are compared on many balls, short and long, wide and exact, with few and many bits.
+module ball_test.
+accumulate bigints, processes, lists.
+
+kind ball  type.
+private type ball  bigint -> bigint -> int -> ball.             -- [M - R, M + R] * 2^E
+
+extern runtime {
+    func ball_round  ball -> int -> ball         = "edoxa_ball_round".
+    func ball_add    ball -> ball -> int -> ball = "edoxa_ball_add".
+    func ball_sub    ball -> ball -> int -> ball = "edoxa_ball_sub".
+    func ball_mul    ball -> ball -> int -> ball = "edoxa_ball_mul".
+    func ball_div    ball -> ball -> int -> ball = "edoxa_ball_div".
+}
+
+-- --- What they do ---
+
+func too_few  string.
+too_few = "precise: more bits are needed".
+func shift_up  bigint -> int -> bigint.
+shift_up B K = ~ (shift (~ B) K).
+
+func rounded  bigint -> bigint -> int -> int -> ball.
+rounded M R E P = X :-
+    K = max (bit_length M - P) (bit_length R - 32),
+    ( K > 0 -> M1 = shift M (~ K), E1 = E + K, ( R = big 0, shift M1 K = M -> R1 = big 0 ; R1 = shift_up R (~ K) + big 1 )
+    ; M1 = M, R1 = R, E1 = E ),
+    ( R1 > big 0, R1 + R1 >= abs M1, bit_length R1 + E1 > 0 -> error too_few ; X = ball M1 R1 E1 ).
+
+func plus  ball -> ball -> int -> ball.
+plus (ball M R E) (ball N S F) P = rounded (M1 + N1) (R1 + S1) G P :-
+    ( M = big 0, R = big 0 -> G = F ; N = big 0, S = big 0 -> G = E
+    ; G = max (min E F) (max (E + bit_length M) (F + bit_length N) - P - 2) ),
+    moved M R (E - G) M1 R1, moved N S (F - G) N1 S1.
+type moved  bigint -> bigint -> int -> bigint -> bigint -> o.
+moved M R K M1 R1 :-
+    ( M = big 0, R = big 0 -> M1 = M, R1 = R
+    ; M1 = shift M K, ( K >= 0 -> R1 = shift R K ; R1 = shift_up R K + big 1 ) ).
+func minus  ball -> ball -> int -> ball.
+minus X (ball N S F) P = plus X (ball (~ N) S F) P.
+func times  ball -> ball -> int -> ball.
+times (ball M R E) (ball N S F) P = rounded (M * N) (abs M * S + abs N * R + R * S) (E + F) P.
+
+-- The distance of (M +- R) / (N +- S) to M/N is at most (|M| S + |N| R) / (|N| (|N| - S))
+func over  ball -> ball -> int -> ball.
+over (ball M R E) (ball N S F) P = X :-
+    ( N = big 0, S = big 0 -> error "division by zero" ; abs N =< S -> error too_few ; true ),
+    K = max 0 (P + bit_length N - bit_length M + 2), A = shift M K, Q = A div N,
+    D = abs N * (abs N - S), T = shift (abs M * S + abs N * R) K,
+    ( Q * N = A -> C = big 0 ; C = big 1 ),          -- div cuts off less than 1
+    X = rounded Q ((T + D - big 1) div D + C) (E - F - K) P.
+
+-- --- The comparison ---
+
+kind answer ::= is ball | stopped string.
+type run  (ball -> o) -> answer -> o.
+run G A :- buffered 1 C, start (sigma x\ (G x, C ! x)) H, await H Z, ( Z = failed Why -> A = stopped Why ; C ? X, A = is X ).
+type same  string -> (ball -> o) -> (ball -> o) -> o.
+same Name G H :- run G A, run H B, ( A = B -> true ; print Name, print " ", print A, print " ", print B, nl ).
+
+func next  int -> int.                                          -- a simple random sequence
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func long  int -> int -> bigint.                                -- about 24 bits for each step
+long S N = (if N = 0 then big (S div 128 mod 3) else long (next S) (N - 1) * big 16777216 + big (S div 128)).
+type any  int -> ball -> int -> o.
+any S0 (ball M R E) S :-
+    S1 = next S0, S2 = next S1, S3 = next S2, S4 = next S3, S = next S4,
+    N = long S2 (S1 div 1024 mod 14), M = (if S3 div 4096 mod 2 = 0 then N else ~ N),
+    W = S3 div 65536 mod 4, R = (if W = 0 then big 0 else if W = 1 then big (S4 div 8 mod 5) else if W = 2 then big (S4 div 4) else big 1),
+    E = S4 div 65536 mod 400 - 300 - bit_length M div 2.
+
+type rounds  int -> int -> o.
+rounds N S0 :-
+    ( N = 0 -> true
+    ; any S0 X S1, any S1 Y S2, P = 20 + S2 div 4096 mod 300, X = ball M R E,
+      same "round" (z\ z = ball_round X P) (z\ z = rounded M R E P),
+      same "add" (z\ z = ball_add X Y P) (z\ z = plus X Y P), same "sub" (z\ z = ball_sub X Y P) (z\ z = minus X Y P),
+      same "mul" (z\ z = ball_mul X Y P) (z\ z = times X Y P), same "square" (z\ z = ball_mul X X P) (z\ z = times X X P),
+      same "div" (z\ z = ball_div X Y P) (z\ z = over X Y P),
+      rounds (N - 1) (next S2) ).
+
+type main o.
+main :-
+    program_args As, ( As = [T, U], string_to_int T N, string_to_int U S -> true ; N = 400, S = 1 ),
+    rounds N S, print "compared", nl,
+    -- known values
+    One = ball (big 1) (big 0) 0, Three = ball (big 3) (big 0) 0,
+    print [ball_div One Three 8, ball_add One (ball (big 5) (big 1) (~ 3)) 8, ball_mul Three Three 3, ball_sub Three Three 8], nl,
+    run (z\ z = ball_div One (ball_sub Three Three 8) 8) A, print A, nl,
+    run (z\ z = ball_div One (ball (big 1) (big 1) (~ 9)) 8) B, print B, nl,
+    run (z\ z = ball_round (ball (big 1) (big 1) 5) 8) C, print C, nl.

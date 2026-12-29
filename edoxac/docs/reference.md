@@ -2712,7 +2712,7 @@ main :-
 
   main :- approximate (x\ x = limit e_to) (ratio 1 10 ^ 50) = R, print R, nl.
   ```
-- A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.03 s, 3,000 take 0.3 s.
+- A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.004 s, 3,000 take 0.03 s.
   `examples/logistic.edoxa` compares it with `real`.
 
 ## 15. Diagnostics

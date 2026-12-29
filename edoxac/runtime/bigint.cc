@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #define EDOXA_FN extern "C" int32_t
@@ -120,11 +121,14 @@ Big get(edoxaTerm *t) {
 edoxaTerm *termOf(const Big &b) {
   size_t n = (bitsOf(b.m) + 7) / 8;
   Limb flip = b.neg ? ~(Limb)0 : 0;
-  std::string s(n + 5, b.neg ? 1 : 2);
+  char few[128];
+  std::unique_ptr<char[]> many;
+  char *s = n + 5 <= sizeof few ? few : (many.reset(new char[n + 5]), many.get());
+  s[0] = b.neg ? 1 : 2;
   for (size_t k = 0; k < 4; ++k) {
     s[1 + k] = (char)((n >> (24 - 8 * k)) ^ flip);
   }
-  char *p = s.data() + s.size();
+  char *p = s + n + 5;
   for (size_t i = 0; i < n / 8; ++i) {
     Limb x = swapped(b.m[i] ^ flip);
     memcpy(p -= 8, &x, 8);
@@ -132,7 +136,7 @@ edoxaTerm *termOf(const Big &b) {
   for (size_t i = 0; i < n % 8; ++i) {
     *--p = (char)((b.m.back() >> (8 * i)) ^ flip);
   }
-  edoxaTerm *a[1] = {stringTerm(s)};
+  edoxaTerm *a[1] = {edoxa_string_n(s, n + 5)};
   return structOf(EDOXA_CTOR("$big", 0), 1, a);
 }
 int32_t ret(edoxaTerm *out, const Big &b) { return edoxa_unify(out, termOf(b)); }
@@ -296,14 +300,13 @@ EDOXA_FN edoxa_big_pow(edoxaTerm **a) {
   }
   return ret(a[2], power(get(a[0]), (uint64_t)e));
 }
-// a * 2^k; for k < 0 rounded down, also below 0
-EDOXA_FN edoxa_big_shift(edoxaTerm **a) {
-  Big b = get(a[0]), r;
-  int64_t k = edoxa_int_value(deref(a[1]));
+// b * 2^k; for k < 0 rounded down, also below 0
+static Big shifted(const Big &b, int64_t k) {
   size_t by = k < 0 ? 0 - (uint64_t)k : (uint64_t)k;
   if (b.m.empty() || !k) {
-    return ret(a[2], b);
+    return b;
   }
+  Big r;
   if (k > 0) {
     if (by / 64 >= MaxLimbs || b.m.size() + by / 64 + 1 > MaxLimbs) {
       edoxa_fatal("the bigint is too large");
@@ -316,8 +319,9 @@ EDOXA_FN edoxa_big_shift(edoxaTerm **a) {
     }
   }
   r.neg = b.neg && !r.m.empty();
-  return ret(a[2], r);
+  return r;
 }
+EDOXA_FN edoxa_big_shift(edoxaTerm **a) { return ret(a[2], shifted(get(a[0]), edoxa_int_value(deref(a[1])))); }
 EDOXA_FN edoxa_big_isqrt(edoxaTerm **a) {
   Big b = get(a[0]), s;
   if (b.neg) {
@@ -334,6 +338,152 @@ EDOXA_FN edoxa_big_lt(edoxaTerm **a) { return compareBig(a[0], a[1]) < 0; }
 EDOXA_FN edoxa_big_gt(edoxaTerm **a) { return compareBig(a[0], a[1]) > 0; }
 EDOXA_FN edoxa_big_le(edoxaTerm **a) { return compareBig(a[0], a[1]) <= 0; }
 EDOXA_FN edoxa_big_ge(edoxaTerm **a) { return compareBig(a[0], a[1]) >= 0; }
+
+// ---------------------------------------------------------------------------
+// Balls (lib/precise_reals.edoxa): the structure ball M R E is the numbers in [M - R, M + R] * 2^E. The operations take the
+// number of bits that M may keep. Everything is rounded outwards. tests/ball_test.edoxa has the same operations in Edoxa, line
+// by line, and compares: the results are the same to the last bit.
+
+namespace {
+
+struct Ball {
+  Big m;
+  Mag r;
+  int64_t e = 0;
+  bool isZero() const { return m.m.empty() && r.empty(); }
+};
+
+// approximate and limit know this text, and run again with more bits
+[[noreturn]] void tooFew() { edoxa_fatal("precise: more bits are needed"); }
+
+int64_t plus(int64_t a, int64_t b) {
+  int64_t r;
+  if (__builtin_add_overflow(a, b, &r)) {
+    edoxa_fatal("integer overflow");
+  }
+  return r;
+}
+int64_t lengthOf(const Mag &m) { return (int64_t)bitsOf(m); }
+Mag magnitudeShifted(Mag m, int64_t k) {
+  Big b;
+  b.m = std::move(m);
+  return shifted(b, k).m;
+}
+Mag shiftedUp(const Mag &m, size_t by) { // m / 2^by, rounded up
+  Mag r = shiftRight(m, by);
+  return anyBelow(m, by) ? addMag(r, {1}) : r;
+}
+
+edoxaTerm *ballOf(edoxaTerm *t) {
+  t = deref(t);
+  if (t->tag != T_STRUCT || t->arity != 3) {
+    edoxa_fatal(t->tag == T_REF ? "instantiation error: a precise is needed, but the argument is an unbound variable"
+                                : "expected a precise, found " + showTerm(t));
+  }
+  return t;
+}
+Ball getBall(edoxaTerm *t) {
+  t = ballOf(t);
+  return {get(t->args()[0]), get(t->args()[1]).m, edoxa_int_value(deref(t->args()[2]))};
+}
+
+// b with at most so many bits, and 32 for the error. One that says next to nothing, wider than 1 and than half of its
+// number, stops the run: its exponent could grow beyond all bounds
+void roundTo(Ball &b, int64_t bits) {
+  int64_t k = std::max(lengthOf(b.m.m) - bits, lengthOf(b.r) - 32);
+  if (k > 0) {
+    bool exact = b.r.empty() && !anyBelow(b.m.m, (size_t)k);
+    b.m = shifted(b.m, -k);
+    b.r = exact ? Mag() : addMag(shiftedUp(b.r, (size_t)k), {1});
+    b.e = plus(b.e, k);
+  }
+  if (!b.r.empty() && lengthOf(b.r) + b.e > 0 && cmpMag(addMag(b.r, b.r), b.m.m) >= 0) {
+    tooFew();
+  }
+}
+
+// The ball of a[0] gives its constructor to the result
+int32_t retRounded(edoxaTerm **a, int out, Ball b, int64_t bits) {
+  roundTo(b, bits);
+  Big r;
+  r.m = std::move(b.r);
+  edoxaTerm *x[3];
+  x[0] = termOf(b.m);
+  x[1] = termOf(r);
+  x[2] = edoxa_int(b.e);
+  return edoxa_unify(a[out], structOf(ballOf(a[0])->cid, 3, x));
+}
+
+void moveTo(Ball &b, int64_t e) { // the same with the exponent e, or a little wider
+  if (!b.isZero()) {
+    int64_t k = b.e - e;
+    b.m = shifted(b.m, k);
+    b.r = k >= 0 ? magnitudeShifted(std::move(b.r), k) : addMag(shiftedUp(b.r, (size_t)-k), {1});
+  }
+  b.e = e;
+}
+
+int32_t addBalls(edoxaTerm **a, bool minus) {
+  Ball x = getBall(a[0]), y = getBall(a[1]);
+  int64_t bits = edoxa_int_value(deref(a[2]));
+  y.m.neg = y.m.neg != minus && !y.m.m.empty();
+  // Digits far below the last one of the result are cut off
+  int64_t e = x.isZero()   ? y.e
+              : y.isZero() ? x.e
+                           : std::max(std::min(x.e, y.e), std::max(x.e + lengthOf(x.m.m), y.e + lengthOf(y.m.m)) - bits - 2);
+  moveTo(x, e);
+  moveTo(y, e);
+  return retRounded(a, 3, {add(x.m, y.m, false), addMag(x.r, y.r), e}, bits);
+}
+
+} // namespace
+
+EDOXA_FN edoxa_ball_round(edoxaTerm **a) { return retRounded(a, 2, getBall(a[0]), edoxa_int_value(deref(a[1]))); }
+EDOXA_FN edoxa_ball_add(edoxaTerm **a) { return addBalls(a, false); }
+EDOXA_FN edoxa_ball_sub(edoxaTerm **a) { return addBalls(a, true); }
+EDOXA_FN edoxa_ball_mul(edoxaTerm **a) {
+  Ball x = getBall(a[0]), z;
+  int64_t bits = edoxa_int_value(deref(a[2]));
+  if (deref(a[0]) == deref(a[1])) { // a square takes less time
+    z.m = mul(x.m, x.m);
+    z.r = addMag(mulMag(addMag(x.m.m, x.m.m), x.r), mulMag(x.r, x.r));
+    z.e = plus(x.e, x.e);
+  } else {
+    Ball y = getBall(a[1]);
+    z.m = mul(x.m, y.m);
+    z.r = addMag(addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r)), mulMag(x.r, y.r));
+    z.e = plus(x.e, y.e);
+  }
+  return retRounded(a, 3, std::move(z), bits);
+}
+// The distance of (M +- R) / (N +- S) to M / N is at most (|M| S + |N| R) / (|N| (|N| - S))
+EDOXA_FN edoxa_ball_div(edoxaTerm **a) {
+  Ball x = getBall(a[0]), y = getBall(a[1]), z;
+  int64_t bits = edoxa_int_value(deref(a[2]));
+  if (y.isZero()) {
+    edoxa_fatal("division by zero");
+  }
+  if (cmpMag(y.m.m, y.r) <= 0) {
+    tooFew();
+  }
+  int64_t k = std::max<int64_t>(0, bits + lengthOf(y.m.m) - lengthOf(x.m.m) + 2);
+  Mag rest;
+  divMag(magnitudeShifted(x.m.m, k), y.m.m, z.m.m, rest);
+  z.m.neg = x.m.neg != y.m.neg && !z.m.m.empty();
+  Mag t = magnitudeShifted(addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r)), k);
+  if (!t.empty()) { // divided, and rounded up
+    Mag d = mulMag(y.m.m, subMag(y.m.m, y.r)), over;
+    divMag(t, d, z.r, over);
+    if (!over.empty()) {
+      z.r = addMag(z.r, {1});
+    }
+  }
+  if (!rest.empty()) { // the quotient was cut off by less than 1
+    z.r = addMag(z.r, {1});
+  }
+  z.e = plus(plus(x.e, -y.e), -k);
+  return retRounded(a, 3, std::move(z), bits);
+}
 
 // ---------------------------------------------------------------------------
 // Fractions: the structure $rat with two bigints in lowest terms, the second one

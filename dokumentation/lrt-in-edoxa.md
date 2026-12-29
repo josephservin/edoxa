@@ -16,9 +16,9 @@ abstract: |
   describe what was changed on the way to a usable type of real numbers: the depth of the computation is found by restarting,
   too little information is kept apart from falsehood, the compiler refuses equality on real numbers and refuses side effects in
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
-  Sixty steps of the logistic map take 1.4 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
+  Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten the factor is 2 to 24. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten and the operations on balls moved into the runtime, the factor is 0.5 to 11. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -235,7 +235,7 @@ sharp comparison, `below`, exists as well; on equal numbers it ends with `unknow
   [@Gosper1972; see also @Vuillemin1990], for which a program of Hsin-Hao Yu [@Yu] was the model, with the outward rounding of bounds taken from Edalat and Potts [-@EdalatPotts1997] and the
   expansions of the functions from Jones and Thron [-@JonesThron1980]. That addition is hard in this representation is known since Ko [-@Ko1986].
 
-The three types compare as follows on the same map, to 7 decimal places (a single run each for `lrt` and `exact`):
+The three types compare as follows on the same map, to 7 decimal places (a single run each for `lrt` and `exact`, made with the first version of the integers; `precise` as in section 8.3):
 
 | Steps | `lrt` | `exact` | `precise` |
 |---:|---:|---:|---:|
@@ -244,9 +244,9 @@ The three types compare as follows on the same map, to 7 decimal places (a singl
 | 10 | 50 s | – | – |
 | 13 | – | 3.1 s | – |
 | 15 | – | 13 s | – |
-| 60 | – | – | 0.0014 s |
-| 1,000 | – | – | 0.032 s |
-| 10,000 | – | – | 5.6 s |
+| 60 | – | – | 0.0003 s |
+| 1,000 | – | – | 0.0034 s |
+| 10,000 | – | – | 0.54 s |
 
 A dash means "not measured here". In `exact` a number that is used twice is computed twice, so its time doubles with each step. The time of `lrt` rises in jumps, as the depth does.
 
@@ -353,12 +353,60 @@ reduce it took longer than the square root itself. The new code was compared wit
 
 : Times before and after. For 50 places the factors are 2 to 22.
 
-On the logistic map the factor now falls with the length of the computation. Where the numbers are long, the integers of GMP are still 2.5 to 4.5 times faster. Where they are short, almost nothing was gained, and there the cost is not in the integers but around them.
+On the logistic map the factor then fell with the length of the computation. Where the numbers are long, the integers of GMP are still 2.5 to 4.5 times faster. Where they are short, almost nothing was gained: there the cost was not in the integers but around them.
+
+## After the operations of a ball moved into the runtime
+
+Before this step each operation of `precise` was an Edoxa function with several `bigint` intermediate results, all of them allocated. Now addition, subtraction, multiplication, division and rounding are one function of the runtime each. It unpacks its arguments once, computes with integers of
+up to 640 bits without allocating memory, and rounds. The definitions in Edoxa were not thrown away: they are the reference in a test that compares both, to the last bit, on random balls. The set-up is that of section 8.1; the columns "balls" and "iRRAM" were measured in one new session.
+
+| Task | Size | first | integers | balls | iRRAM | balls / iRRAM |
+|:---|---:|---:|---:|---:|---:|---:|
+| Logistic map, steps | 60 | 1.41 | 1.52 | 0.309 | 0.072 | 4.3 |
+|  | 1,000 | 32.2 | 15.3 | 3.37 | 1.18 | 2.9 |
+|  | 3,000 | 341 | 70.8 | 26.2 | 9.79 | 2.7 |
+|  | 10,000 | 5,596 | 796 | 543 | 143 | 3.8 |
+| $\sqrt2$, places | 50 | 0.20 | – | 0.093 | 0.059 | 1.6 |
+|  | 1,000 | 2.20 | 0.33 | 0.238 | 0.107 | 2.2 |
+|  | 10,000 | 159 | 1.63 | 1.42 | 0.233 | 6.1 |
+| $e$ | 50 | 0.76 | – | 0.160 | 0.338 | 0.5 |
+|  | 1,000 | 10.8 | 3.09 | 0.826 | 1.27 | 0.7 |
+|  | 10,000 | 773 | 81.8 | 56.9 | 36.4 | 1.6 |
+| $\log 2$ | 50 | 2.33 | – | 0.389 | 0.324 | 1.2 |
+|  | 1,000 | 20.6 | 9.40 | 1.92 | 1.18 | 1.6 |
+|  | 10,000 | 1,207 | 155 | 112 | 27.4 | 4.1 |
+| $\sin 1$ | 50 | 1.06 | – | 0.207 | 0.111 | 1.9 |
+|  | 1,000 | 17.4 | 4.52 | 1.37 | 0.450 | 3.0 |
+|  | 10,000 | 1,425 | 188 | 154 | 14.6 | 10.5 |
+| $\arctan\frac13$ | 50 | 2.42 | – | 0.392 | 0.086 | 4.6 |
+|  | 1,000 | 27.8 | 10.5 | 2.53 | 0.411 | 6.2 |
+|  | 10,000 | 1,865 | 281 | 218 | 19.9 | 11.0 |
+| $\pi$ | 50 | 1.08 | – | 0.240 | 0.123 | 2.0 |
+|  | 1,000 | 9.54 | 2.25 | 0.858 | 0.268 | 3.2 |
+|  | 10,000 | 543 | 27.8 | 22.2 | 4.06 | 5.5 |
+
+: Times in milliseconds: the first version, with the new integers, and with the ball operations in the runtime as well. A dash means that only the factor was recorded.
+
+The gain is largest where the numbers are short, as expected: 60 steps are five times faster than with the new integers alone, 10,000 steps one and a half times. On the logistic map `precise` is now about 3 to 4 times slower than iRRAM at every length. For
+$e$ up to 1,000 places it is faster. The largest factors, about 11, are those of $\sin 1$ and $\arctan\frac13$ at 10,000 places. There the series are the likely cause: `precise` sums them term by term, one long product for each term.
+
+**What the literature offers next.** Brent and Zimmermann describe two better ways to sum such a series [@BrentZimmermann2010, sections 4.4.3 and 4.9]. We tried both for the exponential function, as programs in Edoxa on the same integers; they are not part of the library, and the error bound of the second has not been worked out.
+
+| Places | Number | library | rectangular splitting | binary splitting |
+|---:|:---|---:|---:|---:|
+| 1,000 | $e$ | 0.82 | – | 0.86 |
+| | $e^{\sqrt2-1}$ | 1.05 | 0.90 | 2.00 |
+| 10,000 | $e$ | 58.7 | – | 8.9 |
+| | $e^{\sqrt2-1}$ | 132 | 50 | 42 |
+
+: Times in milliseconds, the best of three runs; for rectangular splitting the best of 20 settings. Binary splitting takes the argument in pieces of growing length ("bit-burst").
+
+Binary splitting pays for long numbers only, so a library needs both and a threshold. Faster multiplication matters later still: a number theoretic transform, tried in C++, overtook our Karatsuba multiplication at about 80,000 bits, or 25,000 decimal places.
 
 ## Against earlier LRT
 
-On 60 steps, `precise` takes 1.5 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
-iRRAM on the same computer is more telling: 73 there and 18 here.
+On 60 steps, `precise` takes 0.3 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
+iRRAM on the same computer is more telling: 73 there and 4 here.
 
 # Towards a native part of the language
 
@@ -373,8 +421,7 @@ existing programs and add no expressive power.
 **What should become native**, in this order:
 
 1. *The integers.* Done, as described in section 8.2. The alternative was to use GMP, which is still 2.5 to 4.5 times faster on long numbers. It would bring a dependency under the LGPL into a runtime that builds without it.
-2. *The operations of a ball in the runtime.* Now each is an Edoxa function with several `bigint` intermediate results. As one runtime function, it would unpack its arguments once and round in place. The precision, now a clause that is looked up in each operation, would be
-   a field of the process. This matters for short numbers, where the overhead dominates. By how much has not been measured.
+2. *The operations of a ball in the runtime.* Done, as described in section 8.3. The precision is still a clause that is looked up in each operation. To make it a field of the process would save about 5% on short numbers, so we left it.
 3. *Literals.* `precise 4 * X * (precise 1 - X)` should be written `4 * X * (1 - X)`. Where the type `precise` is expected, the compiler would read `4` as an exact integer, and `0.1` as $1/10$ and not as the nearest floating-point number. This needs a rule for overloaded literals that keeps type inference predictable.
 4. *Printing and output.* A number should be shown with as many digits as are certain, and with a sign that it is an interval.
 
@@ -383,7 +430,7 @@ test the fast one. The adequacy theorem would then be proved for `lrt`, and `pre
 
 **An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
 
-**When to stop.** After step 2 the comparison should be repeated. We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof.
+**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 3 to 4 the first condition is met. The second is not.
 
 # Related work
 
@@ -395,9 +442,9 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is 5 to 18 times slower than iRRAM on the standard example and up to 24 times on others.
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and up to 11 times on others.
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And for short numbers `precise` pays more for its bookkeeping than for its arithmetic. The last is the easiest to repair.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And for many digits its functions sum their series in a simple way. The last is the easiest to repair.
 
 # Appendix: how to repeat the measurements {-}
 
@@ -417,6 +464,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, and those of section 8.3 with the commit after it. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}

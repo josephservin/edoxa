@@ -23,19 +23,22 @@ zero = big 0.
 private func shift_up  bigint -> int -> bigint.     -- B * 2^K, rounded up
 shift_up B K = ~ (shift (~ B) K).
 
--- The ball with at most so many bits. One that says next to nothing, wider than 1 and than half
--- of its number, stops the run: its exponent could grow beyond all bounds
+-- The operations with P bits, in runtime/bigint.cc; tests/ball_test.edoxa says in Edoxa what they do. ball_round also stops the run
+-- for a ball that says next to nothing, wider than 1 and than half of its number: its exponent could grow beyond all bounds
+extern runtime {
+    private func ball_round  precise -> int -> precise            = "edoxa_ball_round".
+    private func ball_add    precise -> precise -> int -> precise = "edoxa_ball_add".
+    private func ball_sub    precise -> precise -> int -> precise = "edoxa_ball_sub".
+    private func ball_mul    precise -> precise -> int -> precise = "edoxa_ball_mul".
+    private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
+}
 private func rounded  bigint -> bigint -> int -> precise.
-rounded M R E = X :-
-    K = max (bit_length M - bits) (bit_length R - 32),
-    ( K > 0 -> M1 = shift M (~ K), E1 = E + K, ( R = zero, shift M1 K = M -> R1 = zero ; R1 = shift_up R (~ K) + big 1 )
-    ; M1 = M, R1 = R, E1 = E ),
-    ( R1 > zero, R1 + R1 >= abs M1, bit_length R1 + E1 > 0 -> error too_few ; X = ball M1 R1 E1 ).
+rounded M R E = ball_round (ball M R E) bits.
 
 func precise  int -> precise.
 precise N = rounded (big N) zero 0.
 func precise_ratio  rational -> precise.
-precise_ratio Q = quotient (numerator Q) zero (denominator Q) zero 0.
+precise_ratio Q = ball (numerator Q) zero 0 / ball (denominator Q) zero 0.
 
 -- An exact number, to as many places after the point as there are bits. It is computed again in each run
 -- and for each use. The steps are limited, for enclose may never come to an end
@@ -50,22 +53,13 @@ func ~  precise -> precise.
 func -  precise -> precise.
 - X = ~ X.
 func +  precise -> precise -> precise.
-X + Y = rounded (M + N) (R + S) E :- aligned X Y M R N S E.
+X + Y = ball_add X Y bits.
 func -  precise -> precise -> precise.
-X - Y = X + ~ Y.
+X - Y = ball_sub X Y bits.
 func *  precise -> precise -> precise.
-ball M R E * ball N S F = rounded (M * N) (abs M * S + abs N * R + R * S) (E + F).
+X * Y = ball_mul X Y bits.
 func /  precise -> precise -> precise.
-ball M R E / ball N S F = quotient M R N S (E - F).
-
--- (M +- R) / (N +- S) * 2^E. The distance to M/N is at most (|M| S + |N| R) / (|N| (|N| - S))
-private func quotient  bigint -> bigint -> bigint -> bigint -> int -> precise.
-quotient M R N S E = X :-
-    ( N = zero, S = zero -> error "division by zero" ; abs N =< S -> error too_few ; true ),
-    K = max 0 (bits + bit_length N - bit_length M + 2), A = shift M K, Q = A div N,
-    D = abs N * (abs N - S), T = shift (abs M * S + abs N * R) K,
-    ( Q * N = A -> C = zero ; C = big 1 ),          -- div cuts off less than 1
-    X = rounded Q ((T + D - big 1) div D + C) (E - K).
+X / Y = ball_div X Y bits.
 
 func abs  precise -> precise.
 abs (ball M R E) = ball (abs M) R E.
@@ -177,7 +171,7 @@ log (ball M R E) = X :-
     ( M = shift (big 1) (~ E) -> Z = precise 0
     ; B = bit_length M, ( shift M 2 < shift (big 3) B -> K = B + E - 1 ; K = B + E ),     -- 3/4 =< m / 2^K < 3/2
       P = bits, W = P + bit_length (big K) + 8, precision W => Z = log_near (ball M zero E) K P ),
-    ( R = zero -> X = Z + precise 0 ; X = Z + quotient zero R (M - R) zero 0 ).
+    ( R = zero -> X = Z + precise 0 ; X = Z + ball zero R 0 / ball (M - R) zero 0 ).
 
 -- log m to about W bits, from any Y near it: with z = m / e^Y and u = (z - 1) / (z + 1) it is
 -- Y + log z = Y + 2u +- abs u^3, if abs u =< 1/2. So Y need not be proven, and W/3 bits of it are enough

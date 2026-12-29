@@ -1,10 +1,11 @@
-// Natural numbers of any size, for bigint.cc: vectors of 64-bit digits ("limbs"), outside the heap.
+// Natural numbers of any size, for bigint.cc: rows of 64-bit digits ("limbs"), outside the heap.
 // Nothing here knows of terms, so that it can be tested alone (tests/mag_test.cc).
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 
@@ -12,7 +13,99 @@ namespace mag {
 
 using Limb = uint64_t;
 using Wide = unsigned __int128;
-using Mag = std::vector<Limb>; // the lowest first, no zero at the end
+
+// The limbs of a number, the lowest first, no zero at the end. Used like a std::vector, but up to Own limbs need no
+// malloc, which would take longer than the arithmetic on them
+class Mag {
+  static const size_t Own = 10;
+  Limb *p = own;
+  size_t n = 0, room = Own;
+  Limb own[Own];
+
+  void grow(size_t to) {
+    if (to > room) {
+      size_t more = std::max(to, 2 * room);
+      Limb *q = new Limb[more];
+      std::copy(p, p + n, q);
+      drop();
+      p = q;
+      room = more;
+    }
+  }
+  void drop() {
+    if (p != own) {
+      delete[] p;
+    }
+  }
+  void take(Mag &b) { // this has nothing
+    if (b.p == b.own) {
+      std::copy(b.p, b.p + b.n, own);
+    } else {
+      p = std::exchange(b.p, b.own);
+      room = std::exchange(b.room, Own);
+    }
+    n = std::exchange(b.n, 0);
+  }
+
+public:
+  Mag() {}
+  explicit Mag(size_t size) { resize(size); }
+  Mag(const Limb *from, const Limb *to) { append(from, to); }
+  Mag(std::initializer_list<Limb> l) { append(l.begin(), l.end()); }
+  Mag(const Mag &b) { append(b.begin(), b.end()); }
+  Mag(Mag &&b) noexcept { take(b); }
+  ~Mag() { drop(); }
+  Mag &operator=(const Mag &b) {
+    if (this != &b) {
+      n = 0;
+      append(b.begin(), b.end());
+    }
+    return *this;
+  }
+  Mag &operator=(Mag &&b) noexcept {
+    if (this != &b) {
+      drop();
+      p = own;
+      room = Own;
+      take(b);
+    }
+    return *this;
+  }
+  void swap(Mag &b) { std::swap(*this, b); }
+
+  size_t size() const { return n; }
+  bool empty() const { return !n; }
+  Limb *data() { return p; }
+  const Limb *data() const { return p; }
+  Limb *begin() { return p; }
+  Limb *end() { return p + n; }
+  const Limb *begin() const { return p; }
+  const Limb *end() const { return p + n; }
+  Limb &operator[](size_t i) { return p[i]; }
+  Limb operator[](size_t i) const { return p[i]; }
+  Limb &back() { return p[n - 1]; }
+  Limb back() const { return p[n - 1]; }
+  bool operator==(const Mag &b) const { return n == b.n && std::equal(p, p + n, b.p); }
+
+  void clear() { n = 0; }
+  void resize(size_t size) { // new limbs are 0
+    if (size > n) {
+      grow(size);
+      std::fill(p + n, p + size, 0);
+    }
+    n = size;
+  }
+  void append(const Limb *from, const Limb *to) { // not of this
+    grow(n + (size_t)(to - from));
+    std::copy(from, to, p + n);
+    n += (size_t)(to - from);
+  }
+  void push_back(Limb x) {
+    grow(n + 1);
+    p[n++] = x;
+  }
+  void pop_back() { --n; }
+};
 
 // From so many limbs on the methods for long numbers are faster (measured)
 const size_t KaratsubaFrom = 32, DivideFrom = 48;
@@ -309,9 +402,7 @@ inline int cmpMag(const Mag &a, const Mag &b) {
 }
 inline Mag addMag(const Mag &a, const Mag &b) {
   const Mag &x = a.size() < b.size() ? b : a, &y = a.size() < b.size() ? a : b;
-  Mag r;
-  r.reserve(x.size() + 1);
-  r = x;
+  Mag r(x);
   r.push_back(0);
   carryInto(r.data() + y.size(), addN(r.data(), r.data(), y.data(), y.size()));
   trim(r);
@@ -388,7 +479,7 @@ inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
     r = lowest(a, 64 * k); // now r = rest * B^k + a mod B^k
     if (!rest.empty()) {
       r.resize(k);
-      r.insert(r.end(), rest.begin(), rest.end());
+      r.append(rest.begin(), rest.end());
     }
     Mag p = mulMag(q, lowest(b, 64 * k));
     while (cmpMag(r, p) < 0) {
@@ -402,7 +493,8 @@ inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
     Mag v = shiftLeft(b, s);
     r = shiftLeft(a, s);
     r.resize(a.size() + 1);
-    q.assign(m, 0);
+    q.clear();
+    q.resize(m);
     divSchool(q.data(), r.data(), v.data(), n, m);
   } else { // b with zeros below, so that its length can be halved often; a in pieces of that length
     size_t unit = 1;
@@ -418,7 +510,8 @@ inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
     if (cmpN(r.data() + (pieces - 1) * len, v.data(), len) >= 0) {
       r.resize(++pieces * len);
     }
-    q.assign((pieces - 1) * len, 0);
+    q.clear();
+    q.resize((pieces - 1) * len);
     for (size_t i = pieces - 1; i--;) {
       divHalves(q.data() + i * len, r.data() + i * len, v.data(), len, t.data());
     }

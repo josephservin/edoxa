@@ -409,6 +409,9 @@ public:
   // The incomparable type of which A = B certainly compares two complete terms,
   // or "". (What only may do so, such as L = M between lists, is left to the runtime.)
   std::string compares(const TermP &A, const TermP &B, const TypeP &T, const GState &S) {
+    if (A->K == Term::Var && B->K == Term::Var && A->Name == B->Name) {
+      return ""; // a term is equal to itself
+    }
     if (T->K != Type::Con) {
       return "";
     }

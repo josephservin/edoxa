@@ -508,7 +508,12 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 5. Measured against iRRAM 2026-12-28 (`dokumentation/lrt-in-edoxa.pdf`, section 8): the need is there.
    *Done 2026-12-28:* the integers (`runtime/mag.h`, tested against GMP by `tests/mag_test.cc`): 64-bit limbs, recursive division, a square root and a gcd
    for long numbers. 10,000 steps of the logistic map: 5.6 s before, 0.8 s now, iRRAM 0.15 s.
-   To do: the operations of a ball in C++, and the precision in the process instead of in a clause, for short numbers.
+   *Done 2026-12-28:* the operations of a ball in C++ (`runtime/bigint.cc`; `tests/ball_test.edoxa` has them in Edoxa and compares). 60 steps: 0.3 ms
+   instead of 1.5, 1,000 steps 3.4 instead of 15; now 3 to 4 times slower than iRRAM on the map, 0.5 to 11 times on the constants. The precision stays in a
+   clause: looking it up takes about 5% of the time.
+6. Not begun; from Brent and Zimmermann, *Modern Computer Arithmetic*, tried outside of the library (paper, section 8.3): binary splitting with bit-burst (§4.9) for
+   `exp`, `sin`, `cos`, `arctan` with many digits (e to 10,000 places in 9 ms instead of 59; no gain at 1,000; its error bound is to be proved), rectangular
+   splitting (§4.4.3) for the middle range, then Toom-Cook 3 and a transform for products (the transform wins from about 80,000 bits).
 
 **How to check it**
 
