@@ -10,6 +10,12 @@ q R = precise_ratio R.
 func over  int -> precise.
 over D = arctan (precise 1 / precise D).
 
+-- pi by the arithmetic-geometric mean of Gauss and Legendre, as the library had it before: a third way. With 9 steps it is right to 600 places
+func mean  int -> precise -> precise -> precise -> precise -> precise.
+mean N A B T P = X :-
+    ( N = 0 -> X = (A + B) * (A + B) / (4 * T)
+    ; A1 = (A + B) / 2, D = A - A1, X = mean (N - 1) A1 (sqrt (A * B)) (T - P * D * D) (P + P) ).
+
 type main  o.
 main :-
     near 50 (x\ x = precise_pi), near 50 (x\ x = precise 16 * over 5 - precise 4 * over 239), near 300 (x\ x = precise_pi - precise 4 * arctan (precise 1)),
@@ -21,6 +27,7 @@ main :-
     near 30 (x\ x = over 2 + over 3 - precise_pi / precise 4),
     -- an argument that is not known with 64 bits
     near 20 (x\ x = arctan (q (ratio 10 1 ^ 30 + ratio 1 3) - q (ratio 10 1 ^ 30))),
+    near 500 (x\ x = precise_pi - mean 9 1 (sqrt (1 / 2)) (1 / 4) 1),
     -- as exact computes it
     near 40 (x\ x = precise_pi), print (exact_to_decimal exact_pi 40), nl,
     near 30 (x\ x = over 3), print (exact_to_decimal (exact_arctan (ratio 1 3)) 30), nl.

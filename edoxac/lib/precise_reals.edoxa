@@ -164,17 +164,6 @@ sin_pieces Y A V S0 C0 S C :-
         S1 = S0 * Z + C0 * X, C1 = C0 * Z - S0 * X ),
       sin_pieces (Y - shift H (V - B)) B V S1 C1 S C ).
 
--- pi, by Gauss and Legendre. After N steps the error is below pi^2 2^(N+4) e^(-pi 2^(N+1)) (E. Salamin,
--- Computation of pi using arithmetic-geometric mean, 1976), which for N >= 1 is below 2^(-2^(N+2))
-func precise_pi  precise.
-precise_pi = X + precise 0 :-
-    P = bits, W = P + 4 * bit_length (big P) + 8, N = bit_length (big W) - 2,
-    precision W => X = pi_steps N (precise 1) (sqrt (precise 1 / precise 2)) (precise 1 / precise 4) (precise 1) + ball zero (big 1) (~ W).
-private func pi_steps  int -> precise -> precise -> precise -> precise -> precise.
-pi_steps N A B T P = X :-
-    ( N = 0 -> X = (A + B) * (A + B) / (precise 4 * T)
-    ; A1 = (A + B) / precise 2, D = A - A1, X = pi_steps (N - 1) A1 (sqrt (A * B)) (T - P * D * D) (P + P) ).
-
 -- The arc tangent. For x = m +- r it is at most r away from that of m. Proved in proofs/EdoxaProofs/Arctan.lean,
 -- for a model that proofs/check.sh compares with this text: change both together
 func arctan  precise -> precise.
@@ -188,12 +177,14 @@ arctan (ball M R E) = X :-
 -- d = cos Y + m sin Y and e = m cos Y - sin Y. If d > 0 and abs Y < 3, no full turn is lost, and arctan m
 -- is Y + arctan u with u = e / d, which is u +- abs u^3. So Y need not be proven
 private func arctan_near  precise -> int -> precise.
-arctan_near X W = Y + U + ball zero (H * H * H) (3 * F) :-
+arctan_near X W = turned_on Y (X * C - S) D :-
     ( W < 20 -> arctan_guess X = ball A _ G
     ; precision (W div 3 + 12) => arctan_near X (W div 3 + 2) = ball A _ G ),
     Y = ball A zero G, sin_cos Y S C, D = C + X * S,
-    ( below (abs Y) (precise 3), below (precise 0) D -> true ; error too_few ),
-    U = (X * C - S) / D, U = ball M R E, rounded zero (abs M + R) E = ball _ H F.
+    ( below (abs Y) (precise 3), below (precise 0) D -> true ; error too_few ).
+-- Y + u +- abs u^3 for u = S / C: the angle Y + v, if S / C is the tangent of v and v is not beyond a quarter turn
+private func turned_on  precise -> precise -> precise -> precise.
+turned_on Y S C = Y + U + ball zero (H * H * H) (3 * F) :- U = S / C, U = ball M R E, rounded zero (abs M + R) E = ball _ H F.
 -- wrong by less than 0.01; nothing is proven from it
 private func arctan_guess  precise -> precise.
 arctan_guess X = Y :-
@@ -202,6 +193,20 @@ arctan_guess X = Y :-
     ; Q = ( if M > zero then ratio 11 7 else ratio (~ 11) 7 ), Y = precise_ratio Q - arctan_formula (precise 1 / X) ).
 private func arctan_formula  precise -> precise.
 arctan_formula X = X / (precise 1 + precise_ratio (ratio 7 25) * X * X).
+
+-- pi. From any Y between 0 and 7 with cos Y < 0, pi is Y + v with tan v = sin Y / - cos Y, as for the arc tangent. The mean of Gauss and
+-- Legendre is twice as fast, but its error is not proved here. Proved in proofs/EdoxaProofs/PrecisePi.lean, for a model that proofs/check.sh compares
+-- with this text: change both together
+func precise_pi  precise.
+precise_pi = X + precise 0 :- P = bits, W = P + 2 * bit_length (big P) + 8, precision W => X = pi_near W.
+-- pi to about W bits
+private func pi_near  int -> precise.
+pi_near W = turned_on Y S (~ C) :-
+    ( W < 280 -> Y = ball pi_100 zero (~ 100)
+    ; precision (W div 3 + 12) => pi_near (W div 3 + 2) = ball A _ G, Y = ball A zero G ),
+    sin_cos Y S C, ( below (precise 0) Y, below Y (precise 7), below C (precise 0) -> true ; error too_few ).
+private func pi_100  bigint.                        -- pi * 2^100, about
+pi_100 = big 3982441812995697 * (big 10 ^ 15) + big 363688351113952.
 
 -- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m. Proved in proofs/EdoxaProofs/Log.lean,
 -- for a model that proofs/check.sh compares with this text: change both together

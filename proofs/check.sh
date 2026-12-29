@@ -74,6 +74,8 @@ open Edoxa
 #print axioms Ball.arctan_step
 #print axioms Ball.arctan_near
 #print axioms Ball.arctan_sound
+#print axioms Ball.pi_sound
+#print axioms Ball.pi_unique
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"
@@ -82,7 +84,7 @@ if echo "$out" | tr ',[]' '\n\n\n' | grep -q -E "sorryAx|ofReduceBool|trustCompi
   echo "0 proved, 1 failed"; exit 1
 fi
 echo "$n proved, 0 failed"
-# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean and Arctan.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
+# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean and PrecisePi.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
   mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa slots.edoxa .lake/balls.d/ || exit 1
   sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \

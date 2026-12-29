@@ -1,5 +1,5 @@
 /-
-`arctan` of `precise` (lib/precise_reals.edoxa: arctan, arctan_near, arctan_guess, arctan_formula).
+`arctan` of `precise` (lib/precise_reals.edoxa: arctan, arctan_near, turned_on, arctan_guess, arctan_formula).
 
 From some y near arctan m, the library turns the point (1, m) back by y. The new point is (d, e) with d = cos y + m sin y and e = m cos y - sin y,
 and arctan m is y + u with u = e / d, wrong by at most |u|^3. Nothing is assumed of y, which comes from the same function with a third of the bits, or
@@ -33,14 +33,18 @@ def arctanGuess (x : Ball) (q : Int) : Result Ball :=
     let h ← div (lit (if 0 < x.m then 11 else -11)) (lit 7) q
     sub h (← arctanFormula (← div (lit 1) x q) q) q
 
-/-- y + u + a ball around 0 for |u|^3. -/
+/-- `turned_on`: y + u + a ball around 0 for |u|^3, where u = n / d. -/
+def turnedOn (y n d : Ball) (q : Int) : Result Ball := do
+  let u ← div n d q
+  let h ← round { m := 0, r := u.m.natAbs + u.r, e := u.e } q
+  add (← add y u q) { m := 0, r := h.r * h.r * h.r, e := 3 * h.e } q
+
+/-- One step from y towards arctan x. -/
 def arctanStep (x y : Ball) (q : Int) : Result Ball := do
   let t ← sinCos y q
   let d ← add t.2 (← mul x t.1 q) q
   if (← below (abs y) (lit 3) q) && (← below (lit 0) d q) then
-    let u ← div (← sub (← mul x t.2 q) t.1 q) d q
-    let h ← round { m := 0, r := u.m.natAbs + u.r, e := u.e } q
-    add (← add y u q) { m := 0, r := h.r * h.r * h.r, e := 3 * h.e } q
+    turnedOn y (← sub (← mul x t.2 q) t.1 q) d q
   else .error .tooFew
 
 /-- `arctan_near`, where q is the precision. -/
@@ -285,6 +289,20 @@ theorem arctan_zero (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at')
 
 /-! ### The balls -/
 
+theorem turnedOn_sound (h : IsTrig sn cs) {y v n d : K} {b bn bd c : Ball} {q : Int} (l : -(23 / 5) ≤ v) (g : v ≤ 23 / 5) (p : 0 < cs v)
+    (t : sn v = n / d * cs v) (hy : Holds y b) (hn : Holds n bn) (hd : Holds d bd) (r : turnedOn b bn bd q = .ok c) : Holds (y + v) c := by
+  unfold turnedOn at r
+  replace ⟨u, hu, r⟩ := bind_ok r
+  replace ⟨w, hw, r⟩ := bind_ok r
+  replace ⟨s, hs, r⟩ := bind_ok r
+  have hu := (div_sound hn hd hu).2
+  generalize n / d = z at *
+  have hz := radius_sound hu hw
+  have s3 := arctan_step h l g p t hz.1 hz.2
+  rw [cube_ball] at s3
+  have := add_sound (add_sound hy hu hs) (holds_zero s3.1 s3.2) r
+  rwa [show y + z + (v - z) = y + v by grind] at this
+
 theorem arctanStep_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x y : K} {a b c : Ball} {q : Int} (hq : 0 < q)
     (hx : Holds x a) (hy : Holds y b) (r : arctanStep a b q = .ok c) : Holds (at' x) c := by
   unfold arctanStep at r
@@ -301,9 +319,6 @@ theorem arctanStep_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs
   rw [both.2] at hb2
   replace ⟨xc, hxc, r⟩ := bind_ok r
   replace ⟨n, hn, r⟩ := bind_ok r
-  replace ⟨u, hu, r⟩ := bind_ok r
-  replace ⟨w, hw, r⟩ := bind_ok r
-  replace ⟨s, hs, r⟩ := bind_ok r
   have ht := sinCos_sound h hq hy ht
   have hd := add_sound ht.2 (mul_sound hx ht.1 hxs) hd
   have hn := sub_sound (mul_sound hx ht.2 hxc) ht.1 hn
@@ -319,7 +334,6 @@ theorem arctanStep_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs
     · have := below_sound (abs_sound hy (y := -y) (by grind) (.inr rfl)) (lit_sound 3) hb1
       simp only [ite_true] at this
       constructor <;> grind
-  have hu := (div_sound hn hd hu).2
   have l := ha.low x
   have g := ha.high x
   have pc := ha.pos x
@@ -329,12 +343,8 @@ theorem arctanStep_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs
   have e2 : sn (at' x + -y) = cs (at' x) * (x * cs y - sn y) := by rw [h.addS, h.odd, h.even, tn]; grind
   have cp : 0 < cs (at' x + -y) := by rw [e1]; exact mul_pos pc d0
   have tv : sn (at' x + -y) = (x * cs y - sn y) / (cs y + x * sn y) * cs (at' x + -y) := by rw [e1, e2]; grind
-  generalize (x * cs y - sn y) / (cs y + x * sn y) = v at *
-  have hv := radius_sound hu hw
-  have s3 := arctan_step h (by grind) (by grind) cp tv hv.1 hv.2
-  rw [cube_ball] at s3
-  have := add_sound (add_sound hy hu hs) (holds_zero s3.1 s3.2) r
-  rwa [show y + v + (at' x + -y - v) = at' x by grind] at this
+  have := turnedOn_sound h (by grind) (by grind) cp tv hy hn hd r
+  rwa [show y + (at' x + -y) = at' x by grind] at this
 
 theorem arctanNear_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x : K} {a c : Ball} (w : Nat) {q : Int} (hq : 0 < q)
     (hx : Holds x a) (r : arctanNear a w q = .ok c) : Holds (at' x) c := by
