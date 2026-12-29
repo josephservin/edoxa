@@ -76,6 +76,12 @@ open Edoxa
 #print axioms Ball.arctan_sound
 #print axioms Ball.pi_sound
 #print axioms Ball.pi_unique
+#print axioms Ball.exp_fits
+#print axioms Ball.sin_fits
+#print axioms Ball.cube_fits
+#print axioms Ball.log_fits
+#print axioms Ball.arctan_fits
+#print axioms Ball.pi_fits
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

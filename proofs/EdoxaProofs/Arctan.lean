@@ -36,8 +36,8 @@ def arctanGuess (x : Ball) (q : Int) : Result Ball :=
 /-- `turned_on`: y + u + a ball around 0 for |u|^3, where u = n / d. -/
 def turnedOn (y n d : Ball) (q : Int) : Result Ball := do
   let u ← div n d q
-  let h ← round { m := 0, r := u.m.natAbs + u.r, e := u.e } q
-  add (← add y u q) { m := 0, r := h.r * h.r * h.r, e := 3 * h.e } q
+  let h ← cubeOf u q
+  add (← add y u q) h q
 
 /-- One step from y towards arctan x. -/
 def arctanStep (x y : Ball) (q : Int) : Result Ball := do
@@ -59,7 +59,9 @@ termination_by w
 
 /-- The arc tangent of the middle. -/
 def arctanMiddle (x : Ball) (p : Int) : Result Ball :=
-  if x.m = 0 then .ok (lit 0) else arctanNear { x with r := 0 } (p + 2 * len p.toNat + 8).toNat (p + 2 * len p.toNat + 8)
+  if x.m = 0 then .ok (lit 0)
+  else if 2 * (len x.m.natAbs + x.e) ≤ -p - 8 then add { x with r := 0 } { m := 0, r := 1, e := len x.m.natAbs + x.e - p - 8 } p
+  else arctanNear { x with r := 0 } (p + 2 * len p.toNat + 8).toNat (p + 2 * len p.toNat + 8)
 
 /-- `arctan`. -/
 def arctan (x : Ball) (p : Int) : Result Ball :=
@@ -90,21 +92,6 @@ theorem double (h : IsTrig sn cs) (y : K) : sn y = 2 * (sn (y / 2) * cs (y / 2))
   have c := squares h (y / 2)
   rw [show y / 2 + y / 2 = y by grind] at a b
   constructor <;> grind
-
-/-- y (1 - y^2 / 3) <= sin y. -/
-theorem sin_least (h : IsTrig sn cs) {y : K} (l : 0 ≤ y) (u : y ≤ 1) : y - y * (y * y) / 3 ≤ sn y := by
-  rcases (show y = 0 ∨ 0 < y by grind) with z | p
-  · rw [z, sin_zero h]; grind
-  have r1 : (((sinTerm (0 + 0 + 1) : Nat) : Int) : K) = 6 := Ring.intCast_ofNat 6
-  have e1 : prod (sincRatio y) 0 1 = -(y * y) / 6 := by simp only [prod, sincRatio]; rw [r1]; grind
-  have e2 : sum (sincRatio y) 0 1 = -(y * y) / 6 := by simp only [sum, prod, sincRatio]; rw [r1]; grind
-  have q := square_nonneg y
-  have s := (sinc_near h p u (n := 1) (t := y * y / 6) (by rw [e1]; grind) (by rw [e1]; grind)).1
-  rw [e2] at s
-  have e : sn y = sn y / y * y := by rw [Field.div_mul_cancel]; grind
-  generalize sn y / y = T at *
-  have := OrderedRing.mul_nonneg (show 0 ≤ T - (1 - y * y / 3) by grind) l
-  grind
 
 theorem below_tangent1 (h : IsTrig sn cs) {y : K} (l : 0 ≤ y) (u : y ≤ 1) : y * cs y ≤ sn y := by
   have a := sin_least h l u
@@ -297,10 +284,9 @@ theorem turnedOn_sound (h : IsTrig sn cs) {y v n d : K} {b bn bd c : Ball} {q : 
   replace ⟨s, hs, r⟩ := bind_ok r
   have hu := (div_sound hn hd hu).2
   generalize n / d = z at *
-  have hz := radius_sound hu hw
-  have s3 := arctan_step h l g p t hz.1 hz.2
-  rw [cube_ball] at s3
-  have := add_sound (add_sound hy hu hs) (holds_zero s3.1 s3.2) r
+  obtain ⟨a, a1, a2, _, cu⟩ := cubeOf_sound hu hw
+  have s3 := arctan_step h l g p t a1 a2
+  have := add_sound (add_sound hy hu hs) (cu _ s3.1 s3.2) r
   rwa [show y + z + (v - z) = y + v by grind] at this
 
 theorem arctanStep_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x y : K} {a b c : Ball} {q : Int} (hq : 0 < q)
@@ -367,6 +353,15 @@ theorem arctan_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at'
       cases hz
       rw [m0, Ring.intCast_zero, show (0 : K) * 2 ^ a.e = 0 by grind, arctan_zero h ha, ← Ring.intCast_zero (α := K)]
       exact lit_sound 0
+    split at hz
+    · next small =>
+      have b := middle_lt (K := K) a.m a.e
+      have w := (small_powers (K := K) small).1
+      have l := ha.low ((a.m : K) * 2 ^ a.e)
+      have g := ha.high ((a.m : K) * 2 ^ a.e)
+      have s := arctan_step h (by grind) (by grind) (ha.pos _) (ha.tan _) b.1 b.2
+      have := add_sound (point (n := a.m) (e := a.e)) (unit_ball (Std.le_trans (by grind) s.1) (Std.le_trans s.2 (by grind))) hz
+      rwa [show ∀ a b : K, a + (b - a) = b by grind] at this
     · exact arctanNear_sound h ha _ (by have := len_nonneg p.toNat; omega) point hz
   unfold Holds at hx
   rw [Ring.intCast_sub, Ring.intCast_add] at hx

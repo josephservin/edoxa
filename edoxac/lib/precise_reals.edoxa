@@ -133,7 +133,8 @@ split F H B L A C P Q T :-
     ; D = (A + C) div 2, split F H B inner A D P1 Q1 T1, split F H B L D C P2 Q2 T2,
       ( L = last -> P = zero ; P = P1 * P2 ), Q = Q1 * Q2, T = shift (T1 * Q2) (B * (C - D)) + P1 * T2 ).
 
--- Sine and cosine. For x = m +- r they are at most r away from those of m. No pi is needed: the angle
+-- Sine and cosine. For x = m +- r they are at most r away from those of m. For abs m < 2^B so small that 2 B =< - P - 8, m and 1 are near
+-- enough: sin m is m +- abs m^3 and cos m is 1 +- m^2. No pi is needed: the angle
 -- is halved K times and the pair doubled as often, which costs two bits each time. Proved in
 -- proofs/EdoxaProofs/Trig.lean, for a model that proofs/check.sh compares with this text: change both together
 func sin  precise -> precise.
@@ -145,6 +146,7 @@ sin_cos (ball M R E) S C :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
     ( ( bit_length R + E > 0 ; B > 1048576 ) -> error too_few ; true ),
     ( M = zero -> S0 = precise 0, C0 = precise 1
+    ; 2 * B =< ~ P - 8 -> S0 = ball M zero E + ball zero (big 1) (B - P - 8), C0 = precise 1 + ball zero (big 1) (~ P - 8)
     ; K = max 0 (B + 8), W = P + 2 * K + 2 * bit_length (big P) + 8, A = K - B, V = W + A, U = ball zero (big 1) (~ V),
       precision W => ( sin_pieces (shift (abs M) (E - K + V)) A V (precise 0) (precise 1) S2 C2, S1 = S2 + U,
                        doubled K (if M < zero then ~ S1 else S1) (C2 + U) S0 C0 ) ),
@@ -164,13 +166,13 @@ sin_pieces Y A V S0 C0 S C :-
         S1 = S0 * Z + C0 * X, C1 = C0 * Z - S0 * X ),
       sin_pieces (Y - shift H (V - B)) B V S1 C1 S C ).
 
--- The arc tangent. For x = m +- r it is at most r away from that of m. Proved in proofs/EdoxaProofs/Arctan.lean,
+-- The arc tangent. For x = m +- r it is at most r away from that of m, and for a small m it is m +- abs m^3, as for the sine. Proved in proofs/EdoxaProofs/Arctan.lean,
 -- for a model that proofs/check.sh compares with this text: change both together
 func arctan  precise -> precise.
 arctan (ball M R E) = X :-
     ( bit_length R + E > 0 -> error too_few ; true ),
-    P = bits, W = P + 2 * bit_length (big P) + 8,
-    ( M = zero -> Z = precise 0 ; precision W => Z = arctan_near (ball M zero E) W ),
+    P = bits, W = P + 2 * bit_length (big P) + 8, B = bit_length M + E,
+    ( M = zero -> Z = precise 0 ; 2 * B =< ~ P - 8 -> Z = ball M zero E + ball zero (big 1) (B - P - 8) ; precision W => Z = arctan_near (ball M zero E) W ),
     ( R = zero -> X = Z + precise 0 ; X = Z + ball zero R E ).
 
 -- arctan m to about W bits, from any Y near it. Turned back by Y, the point (1, m) is (d, e) with
@@ -184,7 +186,12 @@ arctan_near X W = turned_on Y (X * C - S) D :-
     ( below (abs Y) (precise 3), below (precise 0) D -> true ; error too_few ).
 -- Y + u +- abs u^3 for u = S / C: the angle Y + v, if S / C is the tangent of v and v is not beyond a quarter turn
 private func turned_on  precise -> precise -> precise -> precise.
-turned_on Y S C = Y + U + ball zero (H * H * H) (3 * F) :- U = S / C, U = ball M R E, rounded zero (abs M + R) E = ball _ H F.
+turned_on Y S C = Y + U + Q :- U = S / C, Q = cube_of U.
+-- 0 +- abs u^3, for abs u =< 1/2. No u is as close to 0 as 2^(-2^60), but this shows that 3 F has 64 bits (proofs/EdoxaProofs/Fits.lean)
+private func cube_of  precise -> precise.
+cube_of (ball M R E) = ball zero (H * H * H) (3 * F) :-
+    rounded zero (abs M + R) E = ball _ H F,
+    ( bit_length H + F > ~ 1 -> error too_few ; F < ~ 1152921504606846976 -> error "precise: the number is too large or too close to 0" ; true ).
 -- wrong by less than 0.01; nothing is proven from it
 private func arctan_guess  precise -> precise.
 arctan_guess X = Y :-
@@ -213,19 +220,19 @@ pi_100 = big 3982441812995697 * (big 10 ^ 15) + big 363688351113952.
 func log  precise -> precise.
 log (ball M R E) = X :-
     ( M + R =< zero -> error "log: the number is not positive" ; M =< R -> error too_few ; true ),
-    ( M = shift (big 1) (~ E) -> Z = precise 0
-    ; B = bit_length M, ( shift M 2 < shift (big 3) B -> K = B + E - 1 ; K = B + E ),     -- 3/4 =< m / 2^K < 3/2
+    B = bit_length M,
+    ( B + E = 1, M = shift (big 1) (B - 1) -> Z = precise 0
+    ; ( shift M 2 < shift (big 3) B -> K = B + E - 1 ; K = B + E ),     -- 3/4 =< m / 2^K < 3/2
       P = bits, W = P + bit_length (big K) + 8, precision W => Z = log_near (ball M zero E) K P ),
     ( R = zero -> X = Z + precise 0 ; X = Z + ball zero R 0 / ball (M - R) zero 0 ).
 
 -- log m to about W bits, from any Y near it: with z = m / e^Y and u = (z - 1) / (z + 1) it is
 -- Y + log z = Y + 2u +- abs u^3, if abs u =< 1/2. So Y need not be proven, and W/3 bits of it are enough
 private func log_near  precise -> int -> int -> precise.
-log_near X K W = Y + U + U + ball zero (H * H * H) (3 * F) :-
+log_near X K W = Y + U + U + Q :-
     ( W < 8 -> Y = ball (big K * log_2) zero (~ 100)
     ; precision (W div 3 + bit_length (big K) + 10) => log_near X K (W div 3 + 2) = ball A _ G, Y = ball A zero G ),
-    Z = X * exp (~ Y), U = (Z - precise 1) / (Z + precise 1), U = ball M R E,
-    rounded zero (abs M + R) E = ball _ H F, ( bit_length H + F > ~ 1 -> error too_few ; true ).
+    Z = X * exp (~ Y), U = (Z - precise 1) / (Z + precise 1), Q = cube_of U.
 private func log_2  bigint.                         -- log 2 * 2^100, about
 log_2 = big 878668439483319 * (big 10 ^ 15) + big 573618263538048.
 

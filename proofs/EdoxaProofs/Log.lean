@@ -20,13 +20,19 @@ open Lean.Grind
 /-- log 2 * 2^100, about (`log_2`). -/
 def log2 : Int := 878668439483319573618263538048
 
-/-- u, and |u|^3 as a ball around 0, for z = x / e^y: y + 2u + the ball. -/
+/-- `cube_of`: a ball around 0 for |u|^3, where |u| <= 1/2. -/
+def cubeOf (u : Ball) (q : Int) : Result Ball := do
+  let h ← round { m := 0, r := u.m.natAbs + u.r, e := u.e } q
+  if -1 < len h.r + h.e then .error .tooFew
+  else if h.e < -1152921504606846976 then .error .tooLarge
+  else .ok { m := 0, r := h.r * h.r * h.r, e := 3 * h.e }
+
+/-- u for z = x / e^y, and y + 2u + the ball for |u|^3. -/
 def logStep (x y : Ball) (q : Int) : Result Ball := do
   let z ← mul x (← exp (neg y) q) q
   let u ← div (← sub z (lit 1) q) (← add z (lit 1) q) q
-  let h ← round { m := 0, r := u.m.natAbs + u.r, e := u.e } q
-  if -1 < len h.r + h.e then .error .tooFew
-  else add (← add (← add y u q) u q) { m := 0, r := h.r * h.r * h.r, e := 3 * h.e } q
+  let h ← cubeOf u q
+  add (← add (← add y u q) u q) h q
 
 /-- `log_near`, where q is the precision. -/
 def logNear (x : Ball) (k : Int) (w : Nat) (q : Int) : Result Ball :=
@@ -38,7 +44,7 @@ termination_by w
 
 /-- The logarithm of the middle, m > 0. -/
 def logMiddle (m : Nat) (e p : Int) : Result Ball :=
-  if m = shift 1 (-e) then .ok (lit 0)
+  if len m + e = 1 ∧ m = shift 1 (len m - 1) then .ok (lit 0)
   else
     let b := len m
     let k := if m * 4 < 3 * 2 ^ b.toNat then b + e - 1 else b + e
@@ -246,11 +252,6 @@ theorem round_middle {r : Nat} {e p : Int} {c : Ball} (h : round { m := 0, r := 
   rw [← this]
   split <;> simp [cut, down]
 
-theorem point {n e : Int} : Holds ((n : K) * 2 ^ e) { m := n, r := 0, e := e } := by
-  unfold Holds
-  simp only [Int.natCast_zero, Int.sub_zero, Int.add_zero]
-  exact ⟨Std.IsPreorder.le_refl _, Std.IsPreorder.le_refl _⟩
-
 /-- |w| is no more than the radius of the ball that `rounded zero (abs M + R) E` gives. -/
 theorem radius_sound {w : K} {u h : Ball} {q : Int} (hu : Holds w u) (hh : round { m := 0, r := u.m.natAbs + u.r, e := u.e } q = .ok h) :
     -(((h.r : Int) : K) * 2 ^ h.e) ≤ w ∧ w ≤ ((h.r : Int) : K) * 2 ^ h.e := by
@@ -273,6 +274,30 @@ theorem cube_ball (r : Nat) (e : Int) : ((r : Int) : K) * 2 ^ e * (((r : Int) : 
   rw [show 3 * e = e + e + e by omega, Field.zpow_add two_ne, Field.zpow_add two_ne, Int.natCast_mul, Int.natCast_mul, Ring.intCast_mul, Ring.intCast_mul]
   grind
 
+theorem cubeOf_sound {w : K} {u c : Ball} {q : Int} (hu : Holds w u) (r : cubeOf u q = .ok c) :
+    ∃ t : K, -t ≤ w ∧ w ≤ t ∧ t ≤ 1 / 2 ∧ ∀ d, -(t * t * t) ≤ d → d ≤ t * t * t → Holds d c := by
+  unfold cubeOf at r
+  replace ⟨h, hh, r⟩ := bind_ok r
+  have hw := radius_sound hu hh
+  split at r
+  · cases r
+  next hs =>
+  split at r
+  · cases r
+  cases r
+  refine ⟨_, hw.1, hw.2, ?_, fun d l u => ?_⟩
+  · have l := lt_len h.r
+    have l0 := len_nonneg h.r
+    have l := le_cast (K := K) (show (h.r : Int) ≤ 2 ^ (len h.r).toNat by exact_mod_cast Nat.le_of_lt l)
+    rw [cast_pow, ← Field.zpow_natCast] at l
+    have := OrderedRing.mul_le_mul_of_nonneg_right l (Std.le_of_lt (zpow_pos (K := K) h.e))
+    rw [← Field.zpow_add two_ne] at this
+    have := zpow_mono (K := K) (show ((len h.r).toNat : Int) + h.e ≤ -1 by omega)
+    rw [Field.zpow_neg_one] at this
+    grind
+  · rw [cube_ball] at l u
+    exact holds_zero l u
+
 theorem logStep_sound {e : K → K} (he : IsExp e) (ar : Archimedean K) {l y : K} {x b c : Ball} {q : Int} (hq : 0 < q)
     (hx : Holds (e l) x) (hy : Holds y b) (r : logStep x b q = .ok c) : Holds l c := by
   unfold logStep at r
@@ -290,25 +315,11 @@ theorem logStep_sound {e : K → K} (he : IsExp e) (ar : Archimedean K) {l y : K
   obtain ⟨d0, hu⟩ := div_sound hn hd hu
   have ev : (1 - (e (l + -y) - 1) / (e (l + -y) + 1)) * e (l + -y) = 1 + (e (l + -y) - 1) / (e (l + -y) + 1) := by grind
   generalize (e (l + -y) - 1) / (e (l + -y) + 1) = w at *
-  have hw := radius_sound hu hh
-  split at r
-  · cases r
-  next hs =>
   replace ⟨a1, ha1, r⟩ := bind_ok r
   replace ⟨a2, ha2, r⟩ := bind_ok r
-  have t1 : ((h.r : Int) : K) * 2 ^ h.e ≤ 1 / 2 := by
-    have l := lt_len h.r
-    have l0 := len_nonneg h.r
-    have l := le_cast (K := K) (show (h.r : Int) ≤ 2 ^ (len h.r).toNat by exact_mod_cast Nat.le_of_lt l)
-    rw [cast_pow, ← Field.zpow_natCast] at l
-    have := OrderedRing.mul_le_mul_of_nonneg_right l (Std.le_of_lt (zpow_pos (K := K) h.e))
-    rw [← Field.zpow_add two_ne] at this
-    have := zpow_mono (K := K) (show ((len h.r).toNat : Int) + h.e ≤ -1 by omega)
-    rw [Field.zpow_neg_one] at this
-    grind
-  have s := log_step he ar (by grind) (by grind) ev hw.1 hw.2
-  rw [cube_ball] at s
-  have := add_sound (add_sound (add_sound hy hu ha1) hu ha2) (holds_zero s.1 s.2) r
+  obtain ⟨t, t1, t2, t3, cu⟩ := cubeOf_sound hu hh
+  have s := log_step he ar (by grind) (by grind) ev t1 t2
+  have := add_sound (add_sound (add_sound hy hu ha1) hu ha2) (cu _ s.1 s.2) r
   rwa [show y + w + w + (l + -y - (w + w)) = l by grind] at this
 
 theorem logNear_sound {e : K → K} (he : IsExp e) (ar : Archimedean K) {l : K} {x c : Ball} {k : Int} (w : Nat) {q : Int} (hq : 0 < q)
@@ -341,13 +352,11 @@ theorem logMiddle_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl
   split at r
   · next h =>
     cases r
+    obtain ⟨h1, h⟩ := h
     have f0 : f ≤ 0 := by
-      apply Classical.byContradiction
-      intro c
-      unfold shift at h
-      rw [ite_eq_right (by omega)] at h
-      have : 1 / 2 ^ (- -f).toNat = 0 := Nat.div_eq_of_lt (Nat.one_lt_two_pow (by omega))
+      have := (len_le hm).2
       omega
+    rw [show len m - 1 = -f by omega] at h
     unfold shift at h
     rw [ite_eq_left (by omega), Nat.one_mul] at h
     have : ((m : Int) : K) * 2 ^ f = 1 := by

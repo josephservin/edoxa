@@ -73,6 +73,10 @@ def doubled (k : Nat) (s c : Ball) (q : Int) : Result (Ball × Ball) :=
 /-- Sine and cosine of the middle. -/
 def trigMiddle (x : Ball) (p : Int) : Result (Ball × Ball) :=
   if x.m = 0 then .ok (lit 0, lit 1)
+  else if 2 * (len x.m.natAbs + x.e) ≤ -p - 8 then do
+    let s ← add { x with r := 0 } { m := 0, r := 1, e := len x.m.natAbs + x.e - p - 8 } p
+    let c ← add (lit 1) { m := 0, r := 1, e := -p - 8 } p
+    .ok (s, c)
   else
     let b := len x.m.natAbs + x.e
     let k := Max.max 0 (b + 8)
@@ -427,6 +431,63 @@ theorem shift_small {m a v : Nat} {k : Int} (h : len m + k + a ≤ v) : shift m 
     rw [Nat.mul_right_comm]
     exact Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by decide) (by omega))
 
+/-- The middle of a ball is below 2^b in size. -/
+theorem middle_lt (m e : Int) : -(2 ^ (len m.natAbs + e) : K) ≤ (m : K) * 2 ^ e ∧ (m : K) * 2 ^ e ≤ 2 ^ (len m.natAbs + e) := by
+  have l := lt_len m.natAbs
+  have l0 := len_nonneg m.natAbs
+  have na := natAbs_bounds (K := K) m
+  have l := le_cast (K := K) (show (m.natAbs : Int) ≤ 2 ^ (len m.natAbs).toNat by exact_mod_cast Nat.le_of_lt l)
+  rw [cast_pow, ← Field.zpow_natCast, show (((len m.natAbs).toNat : Int)) = len m.natAbs by omega] at l
+  rw [Field.zpow_add two_ne]
+  have pw := Std.le_of_lt (zpow_pos (K := K) e)
+  have a := OrderedRing.mul_le_mul_of_nonneg_right (show (m : K) ≤ 2 ^ len m.natAbs by grind) pw
+  have b := OrderedRing.mul_le_mul_of_nonneg_right (show -(2 ^ len m.natAbs : K) ≤ m by grind) pw
+  constructor <;> grind
+
+theorem small_powers {b p : Int} (h : 2 * b ≤ -p - 8) :
+    (2 ^ b * (2 ^ b * 2 ^ b) : K) ≤ 2 ^ (b - p - 8) ∧ (2 ^ b * 2 ^ b : K) ≤ 2 ^ (-p - 8) := by
+  rw [← Field.zpow_add two_ne, ← Field.zpow_add two_ne]
+  exact ⟨zpow_mono (by omega), zpow_mono (by omega)⟩
+
+/-- y (1 - y^2 / 3) <= sin y. -/
+theorem sin_least (h : IsTrig sn cs) {y : K} (l : 0 ≤ y) (u : y ≤ 1) : y - y * (y * y) / 3 ≤ sn y := by
+  rcases (show y = 0 ∨ 0 < y by grind) with z | p
+  · rw [z, sin_zero h]; grind
+  have r1 : (((sinTerm (0 + 0 + 1) : Nat) : Int) : K) = 6 := Ring.intCast_ofNat 6
+  have e1 : prod (sincRatio y) 0 1 = -(y * y) / 6 := by simp only [prod, sincRatio]; rw [r1]; grind
+  have e2 : sum (sincRatio y) 0 1 = -(y * y) / 6 := by simp only [sum, prod, sincRatio]; rw [r1]; grind
+  have q := square_nonneg y
+  have s := (sinc_near h p u (n := 1) (t := y * y / 6) (by rw [e1]; grind) (by rw [e1]; grind)).1
+  rw [e2] at s
+  have e : sn y = sn y / y * y := by rw [Field.div_mul_cancel]; grind
+  generalize sn y / y = T at *
+  have := OrderedRing.mul_nonneg (show 0 ≤ T - (1 - y * y / 3) by grind) l
+  grind
+
+/-- For a small angle, y and 1 will do. -/
+theorem small_angle (t : IsTrig sn cs) {y d : K} (l : -d ≤ y) (u : y ≤ d) (d1 : d ≤ 1) :
+    (-(d * (d * d)) ≤ sn y - y ∧ sn y - y ≤ d * (d * d)) ∧ (-(d * d) ≤ cs y - 1 ∧ cs y - 1 ≤ d * d) := by
+  have pos : ∀ z : K, 0 ≤ z → z ≤ d → (-(d * (d * d)) ≤ sn z - z ∧ sn z - z ≤ d * (d * d)) ∧ (-(d * d) ≤ cs z - 1 ∧ cs z - 1 ≤ d * d) := by
+    intro z z0 zd
+    have a := sin_small t z0 (by grind)
+    have b := sin_least t z0 (by grind)
+    have c := sin_small t (y := z / 2) (by grind) (by grind)
+    have q := (mul_bound (a := z) (b := z) (A := d) (B := d) (by grind) zd (by grind) zd).2
+    have q0 := OrderedRing.mul_nonneg z0 z0
+    have k := (mul_bound (a := z) (b := z * z) (A := d) (B := d * d) (by grind) zd (by grind) q).2
+    have k0 := OrderedRing.mul_nonneg z0 q0
+    have s := (mul_bound (a := sn (z / 2)) (b := sn (z / 2)) (A := z / 2) (B := z / 2) (by grind) c.2 (by grind) c.2).2
+    have s0 := OrderedRing.mul_nonneg c.1 c.1
+    have e := t.addC (z / 2) (z / 2)
+    have f := squares t (z / 2)
+    rw [show z / 2 + z / 2 = z by grind] at e
+    refine ⟨⟨?_, ?_⟩, ?_, ?_⟩ <;> grind
+  rcases Std.le_total (a := 0) (b := y) with c | c
+  · exact pos y c u
+  · have := pos (-y) (by grind) (by grind)
+    rw [t.odd, t.even] at this
+    refine ⟨⟨?_, ?_⟩, this.2⟩ <;> grind
+
 theorem trigMiddle_sound (t : IsTrig sn cs) {x : Ball} {p : Int} (hp : 0 < p) {r : Ball × Ball} (h : trigMiddle x p = .ok r) :
     Holds (sn ((x.m : K) * 2 ^ x.e)) r.1 ∧ Holds (cs ((x.m : K) * 2 ^ x.e)) r.2 := by
   have zero : Holds (sn 0) (lit 0) := by rw [sin_zero t, ← Ring.intCast_zero (α := K)]; exact lit_sound 0
@@ -438,6 +499,21 @@ theorem trigMiddle_sound (t : IsTrig sn cs) {x : Ball} {p : Int} (hp : 0 < p) {r
     rw [m0, Ring.intCast_zero, show (0 : K) * 2 ^ x.e = 0 by grind]
     exact ⟨zero, one⟩
   next m0 =>
+  split at h
+  · next small =>
+    replace ⟨s, hs, h⟩ := bind_ok h
+    replace ⟨c, hc, h⟩ := bind_ok h
+    cases h
+    have b := middle_lt (K := K) x.m x.e
+    have b1 := zpow_mono (K := K) (show len x.m.natAbs + x.e ≤ 0 by omega)
+    rw [Field.zpow_zero] at b1
+    have d := small_angle t b.1 b.2 b1
+    have w := small_powers (K := K) small
+    have hs := add_sound (point (n := x.m) (e := x.e)) (unit_ball (Std.le_trans (by grind) d.1.1) (Std.le_trans d.1.2 w.1)) hs
+    have hc := add_sound (lit_sound 1) (unit_ball (Std.le_trans (by grind) d.2.1) (Std.le_trans d.2.2 w.2)) hc
+    rw [Ring.intCast_one] at hc
+    rw [show ∀ a b : K, a + (b - a) = b by grind] at hs hc
+    exact ⟨hs, hc⟩
   dsimp only at h
   have l3 := len_nonneg p.toNat
   generalize hk : Max.max 0 (len x.m.natAbs + x.e + 8) = k at *

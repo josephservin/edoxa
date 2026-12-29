@@ -1,0 +1,20 @@
+-- Numbers very close to 0 and very large: no exponent on the way may overflow (proofs/EdoxaProofs/Fits.lean). The same with --wrap-ints
+module precise_extremes_test.
+accumulate precise_reals.
+
+-- X^(2^N)
+func deep  int -> precise -> precise.
+deep N X = (if N = 0 then X else deep (N - 1) (X * X)).
+type show  (precise -> o) -> o.
+show G :- ( approximate G (ratio 1 1000000) = between Lo Hi -> print (rational_to_decimal ((Lo + Hi) / ratio 2 1) 5) ; print "unknown" ), nl.
+
+-- about 2^(-1.8 * 10^18) for N = 60, and 2^(-3.6 * 10^18) for 61, near the last exponent of all
+func tiny  int -> precise.
+tiny N = deep N (1 / 3).
+type all  int -> o.
+all N :- show (x\ x = sin (tiny N) / tiny N), show (x\ x = cos (tiny N)), show (x\ x = arctan (tiny N) / tiny N), show (x\ x = exp (tiny N)).
+
+type main  o.
+main :-
+    all 20, all 60, all 61,
+    show (x\ x = log (deep 40 (1 / 2))), show (x\ x = log (tiny 40)), show (x\ x = log (deep 40 3)), show (x\ x = log (precise 1024 / 1024)).

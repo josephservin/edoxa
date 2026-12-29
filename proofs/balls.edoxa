@@ -53,7 +53,7 @@ positive S (ball M R _) = ball N R1 E :-
 
 type run  (precise -> o) -> o.
 run G :- buffered 1 C, start (sigma x\ (G x, C ! x)) H, await H Z,
-    ( Z = failed Why -> ( Why = "division by zero" -> print "zero" ; Why = "sqrt: the number is negative" -> print "negative" ; Why = "precise: more bits are needed" -> print "bits" ; Why = "exp: the exponent is too large" -> print "large" ; Why = "log: the number is not positive" -> print "negative" ; print Why )
+    ( Z = failed Why -> ( Why = "division by zero" -> print "zero" ; Why = "sqrt: the number is negative" -> print "negative" ; Why = "precise: more bits are needed" -> print "bits" ; Why = "exp: the exponent is too large" -> print "large" ; Why = "precise: the number is too large or too close to 0" -> print "large" ; Why = "log: the number is not positive" -> print "negative" ; print Why )
     ; C ? ball M R E, printf "%s %s %d" [s (big_to_string M), s (big_to_string R), i E] ), nl.
 type line  string -> int -> precise -> precise -> o.
 line Op P (ball M R E) (ball N S F) :-
@@ -71,6 +71,9 @@ rounds N S0 :-
       line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
       line "sin" P T Y, run (z\ precision P => z = sin T), line "cos" P T Y, run (z\ precision P => z = cos T), angles (16 + P) (8 + pick S1 30) V, pieces (16 + P) (16 + pick S1 30) V (pick S3 2 * 2 - 1),
       line "arctan" P V Y, run (z\ precision P => z = arctan V), line "arctan" P Y X, run (z\ precision P => z = arctan Y), nears (P + 10) (1 + pick S1 150) V,
+      -- close to 0, about where the short way begins, and far below
+      V = ball VM VR VE, TE = (if pick S3 2 = 0 then 50 * pick S1 100 else P div 2 + pick S1 40), TB = VE + bit_length VM + TE, TV = ball VM VR (VE - TB),
+      line "sin" P TV Y, run (z\ precision P => z = sin TV), line "cos" P TV Y, run (z\ precision P => z = cos TV), line "arctan" P TV Y, run (z\ precision P => z = arctan TV),
       rounds (N - 1) (next S3) ).
 type main  o.
 main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S, pis (N div 5).

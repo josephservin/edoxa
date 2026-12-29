@@ -199,6 +199,11 @@ theorem holds_zero {d : K} {r : Nat} {e : Int} (l : -(((r : Int) : K) * 2 ^ e) �
   rw [Int.zero_sub, Int.zero_add, Ring.intCast_neg]
   constructor <;> grind
 
+theorem point {n e : Int} : Holds ((n : K) * 2 ^ e) { m := n, r := 0, e := e } := by
+  unfold Holds
+  simp only [Int.natCast_zero, Int.sub_zero, Int.add_zero]
+  exact ⟨Std.IsPreorder.le_refl _, Std.IsPreorder.le_refl _⟩
+
 theorem intCast_one : ((1 : Int) : K) = 1 := Ring.intCast_one
 
 theorem unit_ball {d : K} {e : Int} (l : -(2 ^ e : K) ≤ d) (u : d ≤ (2 ^ e : K)) : Holds d { m := 0, r := 1, e := e } := by
