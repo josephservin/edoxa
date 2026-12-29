@@ -129,7 +129,7 @@ TermP Reader::primary() {
     return Term::integer(T.Int, T.Line);
   case tok_float:
     advance();
-    return Term::floating(T.Float, T.Line);
+    return Term::floating(T.Float, T.Line, T.Text);
   case tok_string:
     advance();
     return Term::string(T.Text, T.Line);
@@ -236,7 +236,7 @@ TermP Reader::parseLeft(int MaxPrec, int &Prec) {
       advance();
       Token N = cur();
       advance();
-      return N.Kind == tok_int ? Term::integer(-N.Int, T.Line) : Term::floating(-N.Float, T.Line);
+      return N.Kind == tok_int ? Term::integer(-N.Int, T.Line) : Term::floating(-N.Float, T.Line, "-" + N.Text);
     }
     // if C then T else E: self-delimiting, so it may stand anywhere a goal
     // or a term may (also inside a conjunction); the else branch extends to

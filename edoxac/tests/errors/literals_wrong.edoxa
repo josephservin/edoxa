@@ -1,0 +1,22 @@
+-- literals f, g: which functions can be named
+module literals_wrong.
+accumulate precise_reals.
+
+kind frac ::= over int int.
+func whole, whole2  int -> frac.
+whole N = over N 1.
+whole2 N = over N 1.
+func digits  string -> int -> frac.
+digits _ K = over 1 K.
+func two  int -> int -> frac.
+two N M = over N M.
+func other  int -> precise.
+other N = precise N.
+literals whole, digits.
+literals whole2.                       -- a second one
+literals two.
+literals other.                        -- precise is not a kind of this module
+literals missing.
+
+type main  o.
+main :- true.

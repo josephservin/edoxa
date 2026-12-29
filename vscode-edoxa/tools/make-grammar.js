@@ -219,6 +219,11 @@ const grammar = {
           match: `^\\s*(incomparable)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)(?=\\s*\\.(?:\\s|$))`,
           captures: caps(['keyword.other.declaration.edoxa', 'entity.name.type.edoxa']),
           comment: 'incomparable t, u.'
+        },
+        {
+          match: `^\\s*(literals)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)(?=\\s*\\.(?:\\s|$))`,
+          captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa']),
+          comment: 'literals f, g.'
         }
       ]
     },

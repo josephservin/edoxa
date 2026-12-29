@@ -37,6 +37,11 @@ rounded M R E = ball_round (ball M R E) bits.
 
 func precise  int -> precise.
 precise N = rounded (big N) zero 0.
+literals precise, decimal.                          -- 4 and 0.25, where a precise is expected
+private func decimal  string -> int -> precise.     -- decimal "25" (~ 2) is 0.25
+decimal S K = X :-
+    string_to_big S M,
+    ( K >= 0 -> X = rounded (M * (big 10 ^ K)) zero 0 ; X = ball M zero 0 / ball (big 10 ^ (~ K)) zero 0 ).
 func precise_ratio  rational -> precise.
 precise_ratio Q = ball (numerator Q) zero 0 / ball (denominator Q) zero 0.
 

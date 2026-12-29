@@ -219,9 +219,9 @@ iRRAM [@Mueller2001], and balls are the representation of Arb [@Johansson2017]. 
 type orbit  int -> precise -> precise -> o.
 orbit N X R :-
     ( N = 0 -> R = X
-    ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+    ; orbit (N - 1) (4 * X * (1 - X)) R ).
 
-approximate (x\ orbit 60 (precise_ratio (ratio 43 64)) x) (ratio 1 1000000)
+approximate (x\ orbit 60 (43 / 64) x) (ratio 1 1000000)
 -- 0.315445...
 ```
 
@@ -520,7 +520,7 @@ existing programs and add no expressive power.
 
 1. *The integers.* Done, as described in sections 8.2 and 8.5. The alternative was to use GMP, which is still 1.6 to 4.5 times faster on long numbers. It would bring a dependency under the LGPL into a runtime that builds without it.
 2. *The operations of a ball in the runtime.* Done, as described in section 8.3. The precision is still a clause that is looked up in each operation. To make it a field of the process would save about 5% on short numbers, so we left it.
-3. *Literals.* `precise 4 * X * (precise 1 - X)` should be written `4 * X * (1 - X)`. Where the type `precise` is expected, the compiler would read `4` as an exact integer, and `0.1` as $1/10$ and not as the nearest floating-point number. This needs a rule for overloaded literals that keeps type inference predictable.
+3. *Literals.* Done. `precise 4 * X * (precise 1 - X)` can now be written `4 * X * (1 - X)`. Where the type `precise` is expected, the compiler reads `4` as an exact integer, and `0.1` as $1/10$ and not as the nearest floating-point number. The module says so with `literals precise, decimal.`, which names the two functions that make such numbers, and any module can do the same for a type of its own. The rule for overloading is simple: a literal is an `int` or a `real` wherever that reading is possible, so programs that were right before keep their meaning.
 4. *Printing and output.* A number should be shown with as many digits as are certain, and with a sign that it is an interval.
 
 **What LRT is for, then.** It keeps two tasks. It is the *specification*: a native `precise` has to give, for each program written with `rtest`, only answers that the relational reading of the program allows. And it is the *reference implementation*: slow, close to the papers, and usable to

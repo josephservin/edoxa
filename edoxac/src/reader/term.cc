@@ -40,9 +40,10 @@ TermP Term::integer(long long V, int Line) {
   return T;
 }
 
-TermP Term::floating(double V, int Line) {
+TermP Term::floating(double V, int Line, const std::string &Text) {
   auto T = std::make_shared<Term>();
   T->K = Float;
+  T->Name = Text;
   T->F = V;
   T->Line = Line;
   return T;

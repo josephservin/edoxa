@@ -35,6 +35,7 @@ struct Env {
   std::map<const Goal *, PredDecl *> Calls;
   std::map<const Goal *, TypeP> Eqs; // equations: the type of both sides
   std::map<const Term *, TypeP> Reps; // $typerep terms: the type they describe
+  int Made = 0; // literals read as numbers of a type that has declared them (literal)
 };
 
 using Envs = std::vector<Env>;
@@ -375,11 +376,77 @@ public:
     return Out;
   }
 
+  // ---- literals --------------------------------------------------------------
+  //
+  // 4 is an int and 0.1 a real. Where a type is expected that has declared "literals f, g", they are
+  // f 4 and g "1" (~ 1). A reading that does this counts only if there is none without it.
+
+  bool HaveLiterals = false; // in some type of the program
+
+  static std::vector<TermP> literalArgs(const Term &T) {
+    if (T.K == Term::Int) {
+      return {Term::integer(T.I, T.Line)};
+    }
+    std::string Digits;
+    long long Exp = 0;
+    size_t I = 0;
+    for (bool Point = false; I < T.Name.size() && T.Name[I] != 'e' && T.Name[I] != 'E'; ++I) {
+      if (T.Name[I] == '.') {
+        Point = true;
+      } else {
+        Digits += T.Name[I];
+        Exp -= Point;
+      }
+    }
+    if (I < T.Name.size()) {
+      Exp += std::max(-1000000000000LL, std::min(1000000000000LL, strtoll(T.Name.c_str() + I + 1, nullptr, 10)));
+    }
+    return {Term::string(Digits, T.Line), Term::integer(Exp, T.Line)};
+  }
+
+  bool literal(const TermP &T, const TypeP &L, const TypeP &Expected, Env &E) {
+    Decision D;
+    if (!unify(L, Expected, E)) {
+      TypeP X = deref(Expected, E);
+      TypeDef *Of = X->K == Type::Con ? typeDefByName(X->Name) : nullptr;
+      D.P = !Of || (T->K == Term::Float && T->Name.empty()) ? nullptr : T->K == Term::Int ? Of->OfInt : T->K == Term::Float ? Of->OfDecimal : nullptr;
+      if (!D.P) {
+        return false;
+      }
+      D.R = Term::RFunc;
+      ++E.Made;
+    }
+    // The same term may stand in two places (an argument of a macro)
+    return !HaveLiterals || E.Terms.insert({T.get(), D}).first->second == D;
+  }
+
+  // From From on, Out has the readings of one term or goal, before which Made literals had been made
+  static bool hasPlain(const Envs &Out, size_t From, int Made) {
+    return std::any_of(Out.begin() + (ptrdiff_t)From, Out.end(), [&](const Env &E) { return E.Made == Made; });
+  }
+  static void onlyPlain(Envs &Out, size_t From, int Made) {
+    Out.erase(std::remove_if(Out.begin() + (ptrdiff_t)From, Out.end(), [&](const Env &E) { return E.Made > Made; }), Out.end());
+  }
+
+  // A number, or an overloaded function of such terms: nothing in it says of which type it is
+  bool onlyLiterals(const TermP &T) {
+    if (T->K != Term::Functor) {
+      return T->K == Term::Int || T->K == Term::Float;
+    }
+    size_t N = T->Args.size();
+    return N && T->R == Term::RNone && std::all_of(T->Args.begin(), T->Args.end(), [&](auto &A) { return onlyLiterals(A); }) &&
+           ctors(*T, N).empty() && funcs(*T, N).size() > 1;
+  }
+
   // ---- terms ---------------------------------------------------------------
 
   Envs args(const std::vector<TermP> &As, size_t From, const std::vector<TypeP> &Ts, Envs In) {
-    for (size_t I = 0; I < Ts.size() && !In.empty(); ++I) {
-      In = term(As[From + I], Ts[I], std::move(In));
+    for (int Last = 0; Last <= HaveLiterals; ++Last) { // literals last: in [1, X], X says what 1 is
+      for (size_t I = 0; I < Ts.size() && !In.empty(); ++I) {
+        if (!HaveLiterals || onlyLiterals(As[From + I]) == (bool)Last) {
+          In = term(As[From + I], Ts[I], std::move(In));
+        }
+      }
     }
     return In;
   }
@@ -443,7 +510,7 @@ public:
     case Term::String: {
       TypeP L = T->K == Term::Int ? intType() : T->K == Term::Float ? floatType() : stringType();
       for (auto &E : In) {
-        if (unify(L, Expected, E)) {
+        if (literal(T, L, Expected, E)) {
           Out.push_back(std::move(E));
         } else {
           fail(T->Line, T->str() + " has type " + L->str() + " but is expected to have type " +
@@ -574,7 +641,7 @@ public:
       }
       // A closure is a fallback: it is considered only when no constructor
       // or function reading of the term fits the expected type
-      for (PredDecl *P : (Out.size() > Before ? std::vector<PredDecl *>{} : Closures)) {
+      for (PredDecl *P : (hasPlain(Out, Before, E0.Made) ? std::vector<PredDecl *>{} : Closures)) {
         Env E = E0;
         std::vector<TypeP> Inst = instantiateCall(P, E, T.get(), false, T->Line);
         std::vector<TypeP> Rest(Inst.begin() + N, Inst.end());
@@ -612,6 +679,11 @@ public:
         for (auto &E2 : args(T->Args, 1, Ts, R)) {
           Out.push_back(std::move(E2));
         }
+      }
+      // 1 + 2 alone, where any type may stand, does not become the number of some type
+      if (HaveLiterals && (hasPlain(Out, Before, E0.Made) ||
+                           (deref(Expected, E0)->K == Type::Var && onlyLiterals(T)))) {
+        onlyPlain(Out, Before, E0.Made);
       }
       // An overloaded symbol none of whose versions fits: name them all
       if (Out.size() == Before && NoValue && !Closed.count(NoValue)) {
@@ -766,8 +838,9 @@ public:
           }
           T = Type::func(Ts);
         }
-        Envs R = term(G->A, T, {E});
-        R = term(G->B, T, std::move(R));
+        bool Last = HaveLiterals && onlyLiterals(G->A); // 1 = X: X says what 1 is
+        Envs R = term(Last ? G->B : G->A, T, {E});
+        R = term(Last ? G->A : G->B, T, std::move(R));
         for (auto &X : R) {
           X.Eqs[G.get()] = T;
           Out.push_back(std::move(X));
@@ -797,6 +870,7 @@ public:
       Ps = nearest(*G, Ps);
       Envs Out;
       for (auto &E0 : In) {
+        size_t Before = Out.size();
         for (PredDecl *P : Ps) {
           Env E = E0;
           E.Calls[G.get()] = P;
@@ -804,6 +878,9 @@ public:
           for (auto &R : args(G->Args, 0, Inst, {E})) {
             Out.push_back(std::move(R));
           }
+        }
+        if (HaveLiterals && hasPlain(Out, Before, E0.Made)) {
+          onlyPlain(Out, Before, E0.Made);
         }
       }
       return Out;
@@ -921,6 +998,9 @@ public:
     }
     // Prefer function calls and constructors to closures: keep only the
     // assignments that create the fewest closures
+    if (hasPlain(Es, 0, 0)) {
+      onlyPlain(Es, 0, 0);
+    }
     if (Es.size() > 1) {
       auto closures = [](const Env &E) {
         int N = 0;
@@ -947,8 +1027,7 @@ public:
       for (auto &D : Es[0].Terms) {
         auto It = Es[I].Terms.find(D.first);
         if (It != Es[I].Terms.end() && It->second != D.second) {
-          LogErrorAt(File, D.first->Line, "ambiguous overloading of " + D.first->Name + "/" +
-                                              std::to_string(D.first->Args.size()) +
+          LogErrorAt(File, D.first->Line, "ambiguous overloading of " + (D.first->K == Term::Functor ? D.first->Name + "/" + std::to_string(D.first->Args.size()) : D.first->str()) +
                                               "; qualify it with its module or add type information");
           return;
         }
@@ -965,6 +1044,14 @@ public:
     Env &E = Es[0];
     for (auto &D : E.Terms) {
       Term *T = const_cast<Term *>(D.first);
+      if (T->K != Term::Functor) {
+        if (!D.second.P) {
+          continue;
+        }
+        T->Args = literalArgs(*T);
+        T->K = Term::Functor;
+        T->Name = D.second.P->Name;
+      }
       T->R = D.second.R;
       T->Ct = D.second.C;
       T->Fn = D.second.P;
@@ -1013,8 +1100,10 @@ int Checker::freshTypeVarIdForCheck() { return freshTypeVarId(); }
 int freshTypeVarId();
 
 bool typecheckProgram(Program &P) {
+  bool Literals = std::any_of(P.Modules.begin(), P.Modules.end(), [](auto &M) { return !M->Literals.empty(); });
   for (auto &M : P.Modules) {
     Checker C(scopeOf(M.get()));
+    C.HaveLiterals = Literals;
     for (auto &Pd : M->Preds) {
       for (auto &Cl : Pd->Clauses) {
         C.clause(*Pd, *Cl);

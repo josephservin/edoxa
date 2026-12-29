@@ -111,6 +111,7 @@ item        ::= 'module' name '.'
             |   'mode' name '(' modes ')' det '.'
             |   'table' name { ',' name } '.'        (* a fact, if the module has a predicate table *)
             |   'incomparable' name { ',' name } '.' (* kinds of this module; a fact, if it has a predicate incomparable *)
+            |   'literals' name { ',' name } '.'     (* functions of this module, int -> t or string -> int -> t; a fact, if it has a predicate literals *)
             |   'explain' name { ',' name } '.'      (* only in the library: explanations look into them *)
             |   'repeats' name { ',' name } '.'      (* only in the library: they run their goals several times *)
             |   externblock

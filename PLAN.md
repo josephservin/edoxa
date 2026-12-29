@@ -443,7 +443,7 @@ whole computation runs with a fixed number of bits. If they do not suffice, it i
 
 ```edoxa
 type orbit  int -> precise -> precise -> o.
-orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).   -- see "Open": literals
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).
 
 main :- approximate (R\ orbit 1000 (precise_ratio (ratio 43 64)) R) (ratio 1 1000000) = between Lo Hi, ...
 ```
@@ -518,6 +518,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    version and is not worth a step of its own: no gain below 250,000 bits.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
+9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
+   `tests/errors/literals*.edoxa`). A literal is an `int` or a `real` wherever that reading is possible, so older programs keep their meaning. Not declared for `rational`, `exact`, `bigint` and `line`, which could have them too.
 
 **How to check it**
 
@@ -532,8 +534,8 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 
 **Open, to decide**
 
-- *Native parts.* The grammar is that of the language, so steps 0 to 3 need no change to the compiler. To come last, when the
-  meaning is settled: literals (`4 * X`, `0.1` read as 1/10), and the checks of step 4.
+- *Native parts.* The grammar is that of the language, so steps 0 to 3 need no change to the compiler. The checks of step 4 and the
+  literals of step 9 are in the compiler.
 - *The names* `precise`, `below`, `approximate`; or those of LRT.
 - *What is new here?* Real PCF, LRT, ERC (Park et al., arXiv 1608.05787) and Clerical (Bauer, Park and Simpson, arXiv 2409.11946) are
   functional or imperative. One search found no logic language with exact reals; that needs a proper review of

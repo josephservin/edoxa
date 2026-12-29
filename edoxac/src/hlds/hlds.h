@@ -71,6 +71,7 @@ struct TypeDef {
   bool CtorsExported = false; // false for abstract exports
   bool Private = false; // known in its module only. After resolution Name is module.name
   bool Incomparable = false; // incomparable t: = and the standard order say nothing of its terms
+  struct PredDecl *OfInt = nullptr, *OfDecimal = nullptr; // literals f, g: the functions that make a number of the type
   std::string CType; // kind k = "T *" in an extern block: the C type of its values
   std::string CFree; // ... free "f": the C code that frees them
   std::string File;
@@ -285,6 +286,7 @@ struct Module {
   std::vector<ExternBlock> Externs;
   std::vector<std::pair<std::string, int>> Tabled; // table p, q.  With their lines
   std::vector<std::pair<std::string, int>> Incomparable; // incomparable t, u.  With their lines
+  std::vector<std::pair<std::string, int>> Literals;     // literals f, g.  With their lines
   // check "text" :- G.   never "%s and %s" [X, Y] :- G.   The compiler runs them
   // (check/checks.cc)
   struct Check {

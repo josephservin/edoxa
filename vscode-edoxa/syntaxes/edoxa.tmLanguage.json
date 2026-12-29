@@ -471,6 +471,18 @@
             }
           },
           "comment": "incomparable t, u."
+        },
+        {
+          "match": "^\\s*(literals)\\s+([a-z][A-Za-z0-9_']*(?:\\s*,\\s*[a-z][A-Za-z0-9_']*)*)(?=\\s*\\.(?:\\s|$))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.edoxa"
+            },
+            "2": {
+              "name": "entity.name.function.edoxa"
+            }
+          },
+          "comment": "literals f, g."
         }
       ]
     },

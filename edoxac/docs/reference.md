@@ -1562,6 +1562,41 @@ What remains allowed:
 A tabled predicate cannot have an argument of such a type (§13.9). The types `exact`, `unit`, `line` and `precise` of §14.15 to
 §14.17 are incomparable. A module with a predicate of the name `incomparable` can state facts about it as before.
 
+### 13.11 Literals of other types
+
+`4` is an `int` and `0.1` a `real`. A module can say that its own type is written with the same numbers:
+
+```edoxa
+kind money ::= cents bigint int.                     -- n / 10^k
+
+func whole  int -> money.                            -- for 4: whole 4
+whole N = cents (big N) 0.
+func decimal_money  string -> int -> money.          -- for 4.25: decimal_money "425" (~ 2)
+decimal_money S K = X :- string_to_big S M, ( K > 0 -> X = cents (M * (big 10 ^ K)) 0 ; X = cents M (~ K) ).
+
+literals whole, decimal_money.
+
+func price  string -> money.
+price "tea" = 3.
+price _ = 4.25.
+```
+
+`literals f, g.` names functions of the module: one of type `int -> t` for whole numbers, one of type `string -> int -> t` for
+those with a point or an exponent, or only one of them. `t` is a kind of the module without parameters. The second function gets
+the digits, with a `-` in front of a negative number, and a power of ten, so that no digit is lost. The functions may be private.
+
+- **A literal is an `int` or a `real` wherever that is possible.** It becomes a number of the type `t` only where `t` is
+  expected: as an argument, as the result of a function, beside a number of this type in `4 * X`, `[1, X]` or `1 = X`. So a
+  program that was right before means the same.
+- The type must be known when the goal with the literal is read, from the left to the right. In `Y = 1, p Y` nothing says
+  that 1 is a `money`, and Y is an `int`: write `p 1`, or `Y = whole 1`.
+- Literals alone do not choose a type: `1.5 + 2` is an error, also where some type would take both, unless its type is expected.
+- In the head of a clause, a literal of such a type is computed and compared as with `=`, not matched. If the type is incomparable
+  (§13.10), that is an error.
+- The function is called each time that the literal is used, as if it were written there.
+
+In the library, `precise` (§14.17) has literals. A module with a predicate of the name `literals` can state facts about it as before.
+
 ## 14. Standard library
 
 The modules are in `edoxac/lib`, written in Edoxa. `builtin`, `processes`, `maps`,
@@ -2690,15 +2725,16 @@ at a number that is hardly known.
 accumulate precise_reals.
 
 type orbit  int -> precise -> precise -> o.
-orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (precise 4 * X * (precise 1 - X)) R ).
+orbit N X R :- ( N = 0 -> R = X ; orbit (N - 1) (4 * X * (1 - X)) R ).
 
 main :-
-    approximate (x\ orbit 60 (precise_ratio (ratio 43 64)) x) (ratio 1 1000000) = between Lo Hi,
+    approximate (x\ orbit 60 (43 / 64) x) (ratio 1 1000000) = between Lo Hi,
     print (rational_to_decimal Lo 5), nl.             -- 0.31545; with real it is 0.75715
 ```
 
 | Name | Meaning |
 |---|---|
+| `4`, `0.1`, `-2.5e-3` | where a `precise` is expected, exactly the number that is written: `0.1` is 1/10 (§13.11) |
 | `precise N`, `precise_ratio Q`, `from_exact X` | an `int`, a `rational`, an `exact` (§14.15) |
 | `+` `-` `*` `/` `~` `abs` `min` `max` | `/` by a number that is certainly 0 is an error |
 | `sqrt X` | an error if X is certainly negative; close to 0, a negative X counts as 0 |
@@ -2710,8 +2746,8 @@ main :-
 | `below X Y` | true if X < Y, false if X >= Y |
 | `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are right, and one or both are found |
 
-- **All numbers are made inside of `approximate`**, also the constants: `approximate (x\ p (precise 2) x) Eps`, not
-  `approximate (p (precise 2)) Eps`, which is an error.
+- **All numbers are made inside of `approximate`**, also the constants: `approximate (x\ p 2 x) Eps`, not
+  `approximate (p 2) Eps`, which is an error.
 - **Too few bits is not false.** If `below` or `rtest` cannot tell, the run stops as a whole, also in a `not` or a
   condition, and starts again. So G is run several times, and it cannot bind variables outside.
 - **G must only compute.** The compiler refuses a goal that reaches input or output, the clock or random numbers, or that uses a channel
@@ -2726,7 +2762,7 @@ main :-
 - **`below` on equal numbers** never ends well, unless both are known exactly, as 1/2 and `precise 3` are: the
   answer is `unknown`. Where it does not matter on which side a number close to a bound is put, use `rtest`: some number of bits
   always suffices for it. `not (rtest L R X left)` proves nothing, as in §14.16.
-- `=` between two numbers is an error, and so is putting them in order with `sort` (§13.10). Use `below` or `rtest`. `x = precise 2` for
+- `=` between two numbers is an error, and so is putting them in order with `sort` (§13.10). Use `below` or `rtest`. `x = 2` for
   an x without a value is allowed.
 - `from_exact X` computes X again in each run and for each use: give the result a name if you use it twice. If X divides by a
   number that is 0 but not known to be, as in `exact 1 / (y * y - exact 2)` with `y = exact_sqrt (ratio 2 1)`, it does not end in
@@ -2736,7 +2772,7 @@ main :-
 
   ```edoxa
   func e_to  int -> precise.
-  e_to N = sum 1 (N + 2) (precise 1) (precise 1).
+  e_to N = sum 1 (N + 2) 1 1.
   func sum  int -> int -> precise -> precise -> precise.
   sum I N T S = (if I > N then S else sum (I + 1) N (T / precise I) (S + T / precise I)).
 
@@ -2824,6 +2860,7 @@ that changes a buffer, and the program is refused.
 | a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | an incomparable type | `=` between two terms of it (§13.10) |
+| `literals f` | f is no function of the module from `int`, or from `string` and `int`, to a kind of the module (§13.11) |
 | a goal that is run several times | in `approximate` and `evaluate`, it does more than compute (§14.17) |
 | a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |
 | a constraint | `constrain` with something else than comparisons of `int` (§14.12) |

@@ -358,6 +358,42 @@ public:
     }
   }
 
+  // literals f, g.   f: int -> t is for 4, and g: string -> int -> t for 0.25, as g "25" (~ 2)
+  void literals(Module &M) {
+    for (auto &[Name, Line] : M.Literals) {
+      PredDecl *F = nullptr;
+      TypeDef *Of = nullptr;
+      bool Decimal = false, Found = false;
+      for (auto &Pd : M.Preds) {
+        if (Pd->Name != Name || !Pd->IsFunc) {
+          continue;
+        }
+        Found = true;
+        auto Is = [&](size_t I, const TypeP &T) { return Pd->ArgTypes[I]->K == Type::Con && Pd->ArgTypes[I]->Name == T->Name; };
+        size_t N = Pd->arity() - 1;
+        const TypeP &R = Pd->ArgTypes[N];
+        auto T = R->K == Type::Con && R->Args.empty() ? TypeTable.find(R->Name) : TypeTable.end();
+        bool Own = T != TypeTable.end() && !T->second->EquivTo &&
+                   std::any_of(M.Types.begin(), M.Types.end(), [&](auto &X) { return X.get() == T->second; });
+        if (Own && ((N == 1 && Is(0, intType())) || (N == 2 && Is(0, stringType()) && Is(1, intType())))) {
+          F = Pd.get();
+          Of = T->second;
+          Decimal = N == 2;
+        }
+      }
+      if (!Found) {
+        LogErrorAt(M.File, Line, "literals " + Name + ": no function of this name is declared in this module");
+      } else if (!F) {
+        LogErrorAt(M.File, Line, "literals " + Name + ": its type must be int -> t, or string -> int -> t for decimal numbers, "
+                                 "where t is a kind of this module without parameters");
+      } else if (PredDecl *&L = Decimal ? Of->OfDecimal : Of->OfInt; L && L != F) {
+        LogErrorAt(M.File, Line, "literals " + Name + ": " + L->Name + " is declared for these numbers already");
+      } else {
+        L = F;
+      }
+    }
+  }
+
   bool run() {
     for (auto &M : P.Modules) {
       for (auto &T : M->Types) {
@@ -433,6 +469,7 @@ public:
     }
     for (auto &M : P.Modules) {
       incomparable(*M);
+      literals(*M);
     }
     for (auto &M : P.Modules) {
       Scope &S = Scopes[M.get()];

@@ -1,0 +1,14 @@
+-- A literal is a number of another type only where that type is expected
+module literals.
+accumulate precise_reals, rationals.
+
+type p, q, r, s, u, v  precise -> o.
+p X :- Y = 1, below X Y.               -- nothing says so when 1 is read: Y is an int
+q X :- below (1.5 + 2) X.              -- right
+r X :- Y = 1.5 + 2, below X Y.         -- numbers alone are no precise
+s X :- below X "1".
+u X :- Z = X + 1, Z = ratio 1 2.
+v X :- W = [1, X], print W.            -- right
+
+type main  o.
+main :- true.
