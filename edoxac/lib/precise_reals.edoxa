@@ -78,7 +78,7 @@ private func between_ends  bigint -> bigint -> int -> precise.
 between_ends A B E = rounded (A + B) (B - A) (E - 1).
 
 -- The square root. A number that may be a little below 0 counts as 0 there, or that of X - X could not
--- be computed. For x >= m - r >= 0, sqrt x is at most r / sqrt m away from sqrt m
+-- be computed. For x >= m - r >= 0, sqrt x is at most r / sqrt m away from sqrt m (min, max, sqrt: proved in proofs/EdoxaProofs/Ball.lean)
 func sqrt  precise -> precise.
 sqrt (ball M R E) = X :-
     P = bits_or_trial,

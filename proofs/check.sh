@@ -49,6 +49,10 @@ open Edoxa
 #print axioms Ball.add_fits
 #print axioms Ball.mul_fits
 #print axioms Ball.div_fits
+#print axioms Ball.min_sound
+#print axioms Ball.max_sound
+#print axioms Ball.sqrt_sound
+#print axioms Ball.sqrt_fits
 #print axioms Ball.eval_sound
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
@@ -60,7 +64,10 @@ fi
 echo "$n proved, 0 failed"
 # The model of Ball.lean against the runtime, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
-  ../edoxac/build/edoxac balls.edoxa -o .lake/balls || exit 1
+  mkdir -p .lake/balls.d && cp balls.edoxa .lake/balls.d/ || exit 1
+  sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \
+    > .lake/balls.d/precise_open.edoxa || exit 1
+  ../edoxac/build/edoxac .lake/balls.d/balls.edoxa -o .lake/balls || exit 1
   .lake/balls "${1:-5000}" "${2:-1}" > .lake/balls.txt || exit 1
   lake env lean --run Compare.lean < .lake/balls.txt || exit 1
 else

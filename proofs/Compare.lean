@@ -6,6 +6,7 @@ def show' : Result Ball → String
   | .ok b => s!"{b.m} {b.r} {b.e}"
   | .error .tooFew => "bits"
   | .error .zeroDivisor => "zero"
+  | .error .negative => "negative"
 
 def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   match op with
@@ -14,6 +15,9 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "sub" => some (sub x y p)
   | "mul" => some (mul x y p)
   | "div" => some (div x y p)
+  | "min" => some (min x y p)
+  | "max" => some (max x y p)
+  | "sqrt" => some (sqrt x p)
   | _ => none
 
 def check1 (l : String) : Option Bool := do
@@ -35,7 +39,7 @@ def main : IO UInt32 := do
     if l.isEmpty then break
     let l := l.trimAsciiEnd.toString
     n := n + 1
-    if l.endsWith "bits" || l.endsWith "zero" then stops := stops + 1
+    if l.endsWith "bits" || l.endsWith "zero" || l.endsWith "negative" then stops := stops + 1
     if check1 l != some true then
       bad := bad + 1
       if bad ≤ 5 then IO.println s!"differs: {l}"

@@ -1,16 +1,8 @@
 -- Random balls and what the operations of the runtime make of them, for Compare.lean. One line for each: the operation, the number
--- of bits, M R E of both balls, and M R E of the result, or "bits" or "zero" if it stopped.   Arguments: how many, and a seed
+-- of bits, M R E of both balls, and M R E of the result, or "bits" "zero" or "negative" if it stopped. precise_open is lib/precise_reals.edoxa with its
+-- private names open (check.sh makes it): min, max and sqrt are written there, in Edoxa.   Arguments: how many, and a seed
 module balls.
-accumulate bigints, processes, lists.
-kind ball  type.
-private type ball  bigint -> bigint -> int -> ball.
-extern runtime {
-    func ball_round  ball -> int -> ball         = "edoxa_ball_round".
-    func ball_add    ball -> ball -> int -> ball = "edoxa_ball_add".
-    func ball_sub    ball -> ball -> int -> ball = "edoxa_ball_sub".
-    func ball_mul    ball -> ball -> int -> ball = "edoxa_ball_mul".
-    func ball_div    ball -> ball -> int -> ball = "edoxa_ball_div".
-}
+accumulate precise_open, bigints, processes, lists.
 func next  int -> int.                                          -- a simple random sequence
 next S = (S * 1103515245 + 12345) mod 2147483648.
 func long  int -> int -> bigint.                                -- about 24 bits for each step
@@ -18,7 +10,7 @@ long S N = (if N = 0 then big (S div 128 mod 9) else long (next S) (N - 1) * big
 func pick  int -> int -> int.
 pick S N = S div 1024 mod N.
 -- Short and long, exact and wide, with ends of zeros, and with exponents close to each other and far apart
-type any  int -> ball -> int -> o.
+type any  int -> precise -> int -> o.
 any S0 (ball M R1 E) S :-
     S1 = next S0, S2 = next S1, S3 = next S2, S4 = next S3, S5 = next S4, S = next S5,
     L = pick S1 9, N = shift (long S2 L) (if pick S5 4 = 0 then pick S2 90 else 0), M = (if pick S3 2 = 0 then N else ~ N),
@@ -27,11 +19,11 @@ any S0 (ball M R1 E) S :-
     R1 = (if R < big 0 then big 0 else R),
     E = (if pick S1 3 = 0 then pick S5 5000 - 2500 else pick S5 80 - 40 - bit_length M div 2).
 
-type run  (ball -> o) -> o.
+type run  (precise -> o) -> o.
 run G :- buffered 1 C, start (sigma x\ (G x, C ! x)) H, await H Z,
-    ( Z = failed Why -> ( Why = "division by zero" -> print "zero" ; Why = "precise: more bits are needed" -> print "bits" ; print Why )
+    ( Z = failed Why -> ( Why = "division by zero" -> print "zero" ; Why = "sqrt: the number is negative" -> print "negative" ; Why = "precise: more bits are needed" -> print "bits" ; print Why )
     ; C ? ball M R E, printf "%s %s %d" [s (big_to_string M), s (big_to_string R), i E] ), nl.
-type line  string -> int -> ball -> ball -> o.
+type line  string -> int -> precise -> precise -> o.
 line Op P (ball M R E) (ball N S F) :-
     printf "%s %d %s %s %d %s %s %d " [s Op, i P, s (big_to_string M), s (big_to_string R), i E, s (big_to_string N), s (big_to_string S), i F].
 type rounds  int -> int -> o.
@@ -42,6 +34,8 @@ rounds N S0 :-
       line "sub" P X Y, run (z\ z = ball_sub X Y P), line "mul" P X Y, run (z\ z = ball_mul X Y P),
       line "mul" P X X, run (z\ z = ball_mul X X P), line "sub" P X X, run (z\ z = ball_sub X X P),
       line "div" P X Y, run (z\ z = ball_div X Y P),
+      line "min" P X Y, run (z\ precision P => z = min X Y), line "max" P X Y, run (z\ precision P => z = max X Y),
+      line "sqrt" P X Y, run (z\ precision P => z = sqrt X), line "sqrt" P Y X, run (z\ precision P => z = sqrt Y),
       rounds (N - 1) (next S3) ).
 type main  o.
 main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

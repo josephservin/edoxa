@@ -1,5 +1,5 @@
 /-
-The operations of `precise` on balls (runtime/bigint.cc: roundTo, moveTo, addBalls, edoxa_ball_*).
+The operations of `precise` on balls (runtime/bigint.cc: roundTo, moveTo, addBalls, edoxa_ball_*; lib/precise_reals.edoxa: min, max, sqrt).
 
 `ball M R E` stands for the numbers in [M - R, M + R] * 2^E. The operations keep about P bits
 of M, 32 of R, and round outwards; or they stop, and `approximate` runs again with more bits.
@@ -15,9 +15,11 @@ rationals another, so nothing about K is assumed that is not true of them.
 * `add_sound`, `sub_sound`, `mul_sound`  if x and y are in two balls, the result of the
                  operation on x and y is in the ball that the runtime computes
 * `div_sound`    the same for x / y, and y is not 0
+* `min_sound`, `max_sound`  the same for the smaller and the larger one
+* `sqrt_sound`   if y >= 0 and y * y = x, y is in the ball of `sqrt`; for x < 0 it holds 0
 * `below_sound`  if `below` says true, x < y; if it says false, y <= x
 * `rtest_sound`  if `rtest` answers left, x < b; if it answers right, a < x
-* `add_fits`, `mul_fits`, `div_fits`  no exponent overflows in the runtime
+* `add_fits`, `mul_fits`, `div_fits`, `sqrt_fits`  no exponent overflows in the runtime
 * `eval_sound`   **the ball computed for an expression holds its value**
 -/
 namespace Edoxa.Ball
@@ -33,6 +35,7 @@ structure Ball where
 inductive Stop where
   | tooFew
   | zeroDivisor
+  | negative
   deriving DecidableEq, Repr
 
 abbrev Result := Except Stop
@@ -60,7 +63,7 @@ def check (c : Ball) : Result Ball :=
 
 /-- `roundTo`. -/
 def round (b : Ball) (p : Int) : Result Ball :=
-  let k := max (len b.m.natAbs - p) (len b.r - 32)
+  let k := Max.max (len b.m.natAbs - p) (len b.r - 32)
   check (if 0 < k then cut b k.toNat else b)
 
 def Ball.isZero (b : Ball) : Prop := b.m = 0 ∧ b.r = 0
@@ -73,10 +76,14 @@ def move (b : Ball) (e : Int) : Ball :=
   else if 0 ≤ k then { m := b.m * 2 ^ k.toNat, r := b.r * 2 ^ k.toNat, e := e }
   else { m := down b.m (-k).toNat, r := up b.r (-k).toNat + 1, e := e }
 
+/-- The exponent for both numbers, in `addBalls` and in `aligned` of the library. -/
+def common (x y : Ball) (p : Int) : Int :=
+  if x.isZero then y.e else if y.isZero then x.e
+  else Max.max (Min.min x.e y.e) (Max.max (x.e + len x.m.natAbs) (y.e + len y.m.natAbs) - p - 2)
+
 /-- `addBalls`. -/
 def add (x y : Ball) (p : Int) : Result Ball :=
-  let e := if x.isZero then y.e else if y.isZero then x.e
-           else max (min x.e y.e) (max (x.e + len x.m.natAbs) (y.e + len y.m.natAbs) - p - 2)
+  let e := common x y p
   round { m := (move x e).m + (move y e).m, r := (move x e).r + (move y e).r, e := e } p
 
 def neg (x : Ball) : Ball := { x with m := -x.m }
@@ -92,7 +99,7 @@ def div (x y : Ball) (p : Int) : Result Ball :=
   if y.isZero then .error .zeroDivisor
   else if y.m.natAbs ≤ y.r then .error .tooFew
   else
-    let k := (max 0 (p + len y.m.natAbs - len x.m.natAbs + 2)).toNat
+    let k := (Max.max 0 (p + len y.m.natAbs - len x.m.natAbs + 2)).toNat
     let a := x.m * 2 ^ k
     let t := (x.m.natAbs * y.r + y.m.natAbs * x.r) * 2 ^ k
     let d := y.m.natAbs * (y.m.natAbs - y.r)
@@ -102,6 +109,30 @@ def div (x y : Ball) (p : Int) : Result Ball :=
 
 /-- An `int` (`precise N`). -/
 def lit (n : Int) : Ball := { m := n, r := 0, e := 0 }
+
+/-- `between_ends`: the numbers in [a, b] * 2^e. -/
+def between (a b e p : Int) : Result Ball := round { m := a + b, r := (b - a).toNat, e := e - 1 } p
+
+def min (x y : Ball) (p : Int) : Result Ball :=
+  let e := common x y p
+  let u := move x e
+  let v := move y e
+  between (Min.min (u.m - u.r) (v.m - v.r)) (Min.min (u.m + u.r) (v.m + v.r)) e p
+
+def max (x y : Ball) (p : Int) : Result Ball := do .ok (neg (← min (neg x) (neg y) p))
+
+/-- `sqrt`. A number that may be a little below 0 counts as 0 there. -/
+def sqrt (x : Ball) (p : Int) : Result Ball :=
+  if x.m + x.r < 0 then .error .negative
+  else
+    let k := 2 * Max.max 0 (p - len x.m.natAbs / 2 + 2) + x.e % 2
+    let f := (x.e - k) / 2
+    if x.m < x.r then between 0 (Nat.sqrt ((x.m + x.r).toNat * 2 ^ k.toNat) + 1 : Nat) f p
+    else if x.m = 0 then .ok { m := 0, r := 0, e := 0 }
+    else
+      let a := x.m.toNat * 2 ^ k.toNat
+      let s := Nat.sqrt a
+      round { m := s, r := (x.r * 2 ^ k.toNat + s - 1) / s + (if s * s = a then 0 else 1), e := f } p
 
 /-- `below` of lib/precise_reals.edoxa. -/
 def below (x y : Ball) (p : Int) : Result Bool := do
@@ -133,8 +164,8 @@ def Short (n : Int) : Prop := 0 ≤ n ∧ n < 2 ^ 33
 
 /-- `addBalls`: the ends of both numbers, the common exponent, and how far both are moved. -/
 theorem add_fits {e f l n p : Int} (he : Small e) (hf : Small f) (hl : Short l) (hn : Short n) (hp : Short p) :
-    let g := max (min e f) (max (e + l) (f + n) - p - 2)
-    Fits (e + l) ∧ Fits (f + n) ∧ Fits (max (e + l) (f + n) - p - 2) ∧ Fits g ∧ Fits (e - g) ∧ Fits (f - g) := by
+    let g := Max.max (Min.min e f) (Max.max (e + l) (f + n) - p - 2)
+    Fits (e + l) ∧ Fits (f + n) ∧ Fits (Max.max (e + l) (f + n) - p - 2) ∧ Fits g ∧ Fits (e - g) ∧ Fits (f - g) := by
   simp only [Small, Short, Fits, maxExponent] at *
   omega
 
@@ -146,8 +177,15 @@ theorem mul_fits {e f k n : Int} (he : Small e) (hf : Small f) (hk : Short k) (h
 
 /-- `edoxa_ball_div`: the digits added to the dividend, and the exponent. -/
 theorem div_fits {e f l n p : Int} (he : Small e) (hf : Small f) (hl : Short l) (hn : Short n) (hp : Short p) :
-    let k := max 0 (p + n - l + 2)
+    let k := Max.max 0 (p + n - l + 2)
     Fits (p + n - l + 2) ∧ Fits (-f) ∧ Fits (e + -f) ∧ Fits (e + -f + -k) := by
+  simp only [Small, Short, Fits, maxExponent] at *
+  omega
+
+/-- `sqrt` of the library: the digits added, and the exponent. -/
+theorem sqrt_fits {e l p : Int} (he : Small e) (hl : Short l) (hp : Short p) :
+    let k := 2 * Max.max 0 (p - l / 2 + 2) + e % 2
+    0 ≤ k ∧ Fits k ∧ Fits (e - k) ∧ Fits ((e - k) / 2 - 1) := by
   simp only [Small, Short, Fits, maxExponent] at *
   omega
 
@@ -310,7 +348,7 @@ theorem add_sound {x y : K} {a b c : Ball} {p : Int} (hx : Holds x a) (hy : Hold
     (r : add a b p = .ok c) : Holds (x + y) c := by
   simp only [add] at r
   refine round_sound ?_ r
-  generalize (if a.isZero then b.e else _) = e
+  generalize common a b p = e
   have h1 := move_holds hx e
   have h2 := move_holds hy e
   unfold Holds at *
@@ -478,7 +516,7 @@ theorem div_sound {x y : K} {a b c : Ball} {p : Int} (hx : Holds x a) (hy : Hold
   have yn : v * 2 ^ b.e ≠ 0 := by
     intro z; rcases Field.of_mul_eq_zero z with z | z <;> grind
   refine ⟨yn, round_sound ?_ r⟩
-  generalize (max 0 (p + len b.m.natAbs - len a.m.natAbs + 2)).toNat = k
+  generalize (Max.max 0 (p + len b.m.natAbs - len a.m.natAbs + 2)).toNat = k
   have P := pow_pos (K := K) k
   refine holds_iff.mpr ⟨u * 2 ^ k / v, ?_, ?_⟩
   · -- the exponents
@@ -519,6 +557,211 @@ theorem div_sound {x y : K} {a b c : Ball} {p : Int} (hx : Holds x a) (hy : Hold
     have a1 : W - q - g ≤ ((t' : Int) : K) := le_of_mul pos (by grind)
     have a2 : -((t' : Int) : K) ≤ W - q - g := le_of_mul pos (by grind)
     constructor <;> grind
+
+/-! ### Minimum and maximum -/
+
+theorem between_holds {w : K} {a b e : Int} (h1 : (a : K) ≤ w) (h2 : w ≤ (b : K)) :
+    Holds (w * 2 ^ e) { m := a + b, r := (b - a).toNat, e := e - 1 } := by
+  refine holds_iff.mpr ⟨w * 2, ?_, ?_, ?_⟩
+  · have : (2 : K) ^ e = 2 ^ (e - 1) * 2 := by rw [← Field.zpow_add_one two_ne]; congr 1; omega
+    dsimp only
+    rw [this]; grind
+  · have := le_cast (K := K) (show a + b - ((b - a).toNat : Int) ≤ a + a by omega)
+    rw [Ring.intCast_sub, Ring.intCast_add a a] at this
+    dsimp only
+    grind
+  · have := le_cast (K := K) (show b + b ≤ a + b + ((b - a).toNat : Int) by omega)
+    rw [Ring.intCast_add b b, Ring.intCast_add (a + b)] at this
+    dsimp only
+    grind
+
+/-- z is the smaller one of x and y. -/
+def IsMin (x y z : K) : Prop := z ≤ x ∧ z ≤ y ∧ (z = x ∨ z = y)
+def IsMax (x y z : K) : Prop := x ≤ z ∧ y ≤ z ∧ (z = x ∨ z = y)
+
+theorem min_sound {x y z : K} {a b c : Ball} {p : Int} (hx : Holds x a) (hy : Holds y b) (hz : IsMin x y z)
+    (r : min a b p = .ok c) : Holds z c := by
+  unfold min between at r
+  dsimp only at r
+  generalize common a b p = e at r
+  have q := zpow_pos (K := K) e
+  obtain ⟨u, hu, u1, u2⟩ := holds_iff.mp (move_holds hx e)
+  obtain ⟨v, hv, v1, v2⟩ := holds_iff.mp (move_holds hy e)
+  rw [move_e] at hu hv
+  generalize move a e = A at *
+  generalize move b e = B at *
+  refine round_sound ?_ r
+  obtain ⟨zx, zy, hz⟩ := hz
+  have lo1 := le_cast (K := K) (show Min.min (A.m - A.r) (B.m - B.r) ≤ A.m - A.r by omega)
+  have lo2 := le_cast (K := K) (show Min.min (A.m - A.r) (B.m - B.r) ≤ B.m - B.r by omega)
+  rw [Ring.intCast_sub] at lo1 lo2
+  have hi : ∀ w : K, w ≤ u → w ≤ v → w ≤ ((Min.min (A.m + A.r) (B.m + B.r) : Int) : K) := by
+    intro w w1 w2
+    rcases (by omega : Min.min (A.m + A.r) (B.m + B.r) = A.m + A.r ∨ Min.min (A.m + A.r) (B.m + B.r) = B.m + B.r) with h | h
+    · rw [h, Ring.intCast_add]; grind
+    · rw [h, Ring.intCast_add]; grind
+  rcases hz with rfl | rfl
+  · rw [hu]
+    have uv : u ≤ v := le_of_mul q (by rw [← hu, ← hv]; exact zy)
+    exact between_holds (by grind) (hi u (Std.le_refl _) uv)
+  · rw [hv]
+    have vu : v ≤ u := le_of_mul q (by rw [← hu, ← hv]; exact zx)
+    exact between_holds (by grind) (hi v vu (Std.le_refl _))
+
+theorem max_sound {x y z : K} {a b c : Ball} {p : Int} (hx : Holds x a) (hy : Holds y b) (hz : IsMax x y z)
+    (r : max a b p = .ok c) : Holds z c := by
+  unfold max at r
+  cases h : min (neg a) (neg b) p with
+  | error s => rw [h] at r; cases r
+  | ok d =>
+    rw [h] at r
+    cases r
+    obtain ⟨h1, h2, h3⟩ := hz
+    have m : IsMin (-x) (-y) (-z) := ⟨by grind, by grind, by grind⟩
+    have := neg_sound (min_sound (neg_sound hx) (neg_sound hy) m h)
+    rwa [show - -z = z by grind] at this
+
+/-! ### Square root -/
+
+/-- y is the root of x; 0 counts as the root of a number below 0. -/
+def IsRoot (x y : K) : Prop := 0 ≤ y ∧ (y * y = x ∨ x < 0 ∧ y = 0)
+
+theorem lt_of_sq {a b : K} (hb : 0 ≤ b) (h : a * a < b * b) : a < b := by
+  apply Classical.byContradiction
+  intro n
+  have n : b ≤ a := by grind
+  have h1 := OrderedRing.mul_le_mul_of_nonneg_left n hb
+  have h2 := OrderedRing.mul_le_mul_of_nonneg_right n (show 0 ≤ a by grind)
+  grind
+
+/-- The root w of u is close to s, the root of a rounded down, if u is within t * s of a. -/
+theorem root_near {w u a s t c : K} (hw : 0 ≤ w) (hu : w * w = u) (hs : 0 ≤ s) (ht : 0 ≤ t) (hc : 0 ≤ c)
+    (h1 : s * s ≤ a) (h2 : a ≤ (s + c) * (s + c)) (l : a - t * s ≤ u) (r : u ≤ a + t * s) :
+    s - (t + c) ≤ w ∧ w ≤ s + (t + c) := by
+  have ts := OrderedRing.mul_nonneg ht hs
+  have tt := OrderedRing.mul_nonneg ht ht
+  have tc := OrderedRing.mul_nonneg ht hc
+  constructor
+  · apply Classical.byContradiction
+    intro n
+    have n : w < s - (t + c) := by grind
+    -- w^2 < (s - t)^2 = s^2 - t s - t (s - t)
+    have k1 := OrderedRing.mul_le_mul_of_nonneg_left (Std.le_of_lt n) hw
+    have k2 := OrderedRing.mul_lt_mul_of_pos_right n (show 0 < s - (t + c) by grind)
+    have k3 := OrderedRing.mul_nonneg ht (show 0 ≤ s - t by grind)
+    have k4 := OrderedRing.mul_nonneg hc (show 0 ≤ s - (t + c) by grind)
+    have k5 := OrderedRing.mul_nonneg hc (show 0 ≤ s - t by grind)
+    grind
+  · apply Classical.byContradiction
+    intro n
+    have n : s + (t + c) < w := by grind
+    have k1 := OrderedRing.mul_le_mul_of_nonneg_left (Std.le_of_lt n) hw
+    have k2 := OrderedRing.mul_lt_mul_of_pos_right n (show 0 < w by grind)
+    have k3 := OrderedRing.mul_le_mul_of_nonneg_left (Std.le_of_lt n) (show 0 ≤ s + (t + c) by grind)
+    grind
+
+theorem sqrt_sound {x y : K} {a c : Ball} {p : Int} (hx : Holds x a) (hy : IsRoot x y)
+    (r : sqrt a p = .ok c) : Holds y c := by
+  unfold sqrt at r
+  split at r
+  · cases r
+  next pos =>
+  dsimp only at r
+  have even : a.e % 2 = 0 ∨ a.e % 2 = 1 := by omega
+  generalize hk : 2 * Max.max 0 (p - len a.m.natAbs / 2 + 2) + a.e % 2 = k at r
+  have k0 : 0 ≤ k := by omega
+  generalize hf : (a.e - k) / 2 = f at r
+  have ef : a.e = f + f + (k.toNat : Int) := by omega
+  generalize k.toNat = n at *
+  have F := zpow_pos (K := K) f
+  have P := pow_pos (K := K) n
+  have P0 := Std.le_of_lt P
+  obtain ⟨u, hu, u1, u2⟩ := holds_iff.mp hx
+  obtain ⟨y0, hy⟩ := hy
+  -- y = w * 2^f, and w^2 = u * 2^n
+  have yw : y = y / 2 ^ f * 2 ^ f := by rw [Field.div_mul_cancel]; grind
+  generalize y / 2 ^ f = w at yw
+  have w0 : 0 ≤ w := le_of_mul F (by rw [← yw]; grind)
+  have E : (2 : K) ^ a.e = 2 ^ f * 2 ^ f * 2 ^ n := by
+    rw [ef, Field.zpow_add two_ne, Field.zpow_add two_ne, Field.zpow_natCast]
+  have ww : y * y = x → w * w = u * 2 ^ n := by
+    intro h
+    rw [yw, hu, E] at h
+    have FF := OrderedRing.mul_pos F F
+    have h1 : w * w * (2 ^ f * 2 ^ f) = u * 2 ^ n * (2 ^ f * 2 ^ f) := by grind
+    exact Std.le_antisymm (le_of_mul FF (by grind)) (le_of_mul FF (by grind))
+  split at r
+  · -- the ball reaches below 0
+    refine round_sound ?_ r
+    rw [yw]
+    refine between_holds (by rw [Ring.intCast_zero]; exact w0) ?_
+    have s1 : (a.m + a.r).toNat * 2 ^ n < (Nat.sqrt ((a.m + a.r).toNat * 2 ^ n) + 1) * (Nat.sqrt ((a.m + a.r).toNat * 2 ^ n) + 1) :=
+      Nat.lt_succ_sqrt _
+    generalize Nat.sqrt ((a.m + a.r).toNat * 2 ^ n) + 1 = s at *
+    have s1 := lt_cast (K := K) (Int.ofNat_lt.mpr s1)
+    have s0 : (0 : K) ≤ ((s : Int) : K) := OrderedRing.nonneg_intCast_of_nonneg _ (by omega)
+    rw [Int.natCast_mul, Int.natCast_mul, Int.toNat_of_nonneg (by omega), Int.natCast_pow, Int.cast_ofNat_Int, Ring.intCast_mul,
+      Ring.intCast_mul, cast_pow, Ring.intCast_add] at s1
+    rcases hy with h | h
+    · have h := ww h
+      have := OrderedRing.mul_le_mul_of_nonneg_right u2 P0
+      exact Std.le_of_lt (lt_of_sq s0 (by grind))
+    · have : w = 0 := by
+        have z := h.2; rw [yw] at z
+        rcases Field.of_mul_eq_zero z with z | z <;> grind
+      rw [this]; exact s0
+  next low =>
+  have low := le_cast (K := K) (show (a.r : Int) ≤ a.m by omega)
+  have x0 : 0 ≤ x := by rw [hu]; exact OrderedRing.mul_nonneg (by grind) (Std.le_of_lt (zpow_pos a.e))
+  have hy : y * y = x := by rcases hy with h | h <;> grind
+  split at r
+  · next z =>
+    cases r
+    have r0 : a.r = 0 := by omega
+    have u0 : u = 0 := by
+      rw [z, r0, Int.natCast_zero, Ring.intCast_zero] at u1 u2; grind
+    have : y = 0 := by
+      rw [hu, u0, Semiring.zero_mul] at hy
+      rcases Field.of_mul_eq_zero hy with h | h <;> exact h
+    rw [this]
+    refine holds_iff.mpr ⟨0, ?_, ?_⟩
+    · rw [Semiring.zero_mul]
+    · simp only [Int.natCast_zero, Ring.intCast_zero]; grind
+  next nz =>
+  refine round_sound ?_ r
+  refine holds_iff.mpr ⟨w, yw, ?_⟩
+  have ww := ww hy
+  have q1 : 0 < 2 ^ n := Nat.two_pow_pos n
+  have a0 : 0 < a.m.toNat * 2 ^ n := Nat.mul_pos (by omega) q1
+  have s1 : Nat.sqrt (a.m.toNat * 2 ^ n) * Nat.sqrt (a.m.toNat * 2 ^ n) ≤ a.m.toNat * 2 ^ n := Nat.sqrt_le _
+  have s2 : a.m.toNat * 2 ^ n < (Nat.sqrt (a.m.toNat * 2 ^ n) + 1) * (Nat.sqrt (a.m.toNat * 2 ^ n) + 1) := Nat.lt_succ_sqrt _
+  have cA : (((a.m.toNat * 2 ^ n : Nat) : Int) : K) = (a.m : K) * 2 ^ n := by
+    rw [Int.natCast_mul, Int.toNat_of_nonneg (by omega), Int.natCast_pow, Int.cast_ofNat_Int, Ring.intCast_mul, cast_pow]
+  generalize a.m.toNat * 2 ^ n = A at *
+  generalize Nat.sqrt A = s at *
+  have sp : 0 < s := by
+    rcases Nat.eq_zero_or_pos s with z | z
+    · subst z; omega
+    · exact z
+  have t1 : a.r * 2 ^ n ≤ (a.r * 2 ^ n + s - 1) / s * s := by
+    have e := Nat.div_add_mod (a.r * 2 ^ n + s - 1) s
+    have l := Nat.mod_lt (a.r * 2 ^ n + s - 1) sp
+    rw [Nat.mul_comm] at e
+    omega
+  generalize (a.r * 2 ^ n + s - 1) / s = t at *
+  have s3 : A ≤ (s + if s * s = A then 0 else 1) * (s + if s * s = A then 0 else 1) := by
+    split
+    · next h => simp only [Nat.add_zero]; omega
+    · omega
+  generalize (if s * s = A then 0 else 1 : Nat) = c' at *
+  have t1 := le_cast (K := K) (Int.ofNat_le.mpr t1)
+  have s1 := le_cast (K := K) (Int.ofNat_le.mpr s1)
+  have s3 := le_cast (K := K) (Int.ofNat_le.mpr s3)
+  have c0 : ∀ i : Nat, (0 : K) ≤ ((i : Int) : K) := fun i => OrderedRing.nonneg_intCast_of_nonneg _ (by omega)
+  have h1 := OrderedRing.mul_le_mul_of_nonneg_right u1 P0
+  have h2 := OrderedRing.mul_le_mul_of_nonneg_right u2 P0
+  simp only [Int.natCast_add, Int.natCast_mul, Int.natCast_pow, Int.cast_ofNat_Int, Ring.intCast_add, Ring.intCast_mul, cast_pow] at *
+  exact root_near w0 ww (c0 s) (c0 t) (c0 c') s1 s3 (by grind) (by grind)
 
 /-! ### Comparisons -/
 
@@ -595,23 +838,42 @@ inductive Expr where
   | sub (s t : Expr)
   | mul (s t : Expr)
   | div (s t : Expr)
+  | abs (s : Expr)
+  | min (s t : Expr)
+  | max (s t : Expr)
+  | sqrt (s : Expr)
 
-/-- What it means. -/
-def Expr.value (ρ : Nat → K) : Expr → K
+open Classical in
+/-- What it means. Not every field has roots; `root` is where they come from. -/
+noncomputable def Expr.value (root : K → K) (ρ : Nat → K) : Expr → K
   | .var i => ρ i
   | .lit n => (n : K)
-  | .neg s => -s.value ρ
-  | .add s t => s.value ρ + t.value ρ
-  | .sub s t => s.value ρ - t.value ρ
-  | .mul s t => s.value ρ * t.value ρ
-  | .div s t => s.value ρ / t.value ρ
+  | .neg s => -s.value root ρ
+  | .add s t => s.value root ρ + t.value root ρ
+  | .sub s t => s.value root ρ - t.value root ρ
+  | .mul s t => s.value root ρ * t.value root ρ
+  | .div s t => s.value root ρ / t.value root ρ
+  | .abs s => if 0 ≤ s.value root ρ then s.value root ρ else -s.value root ρ
+  | .min s t => if s.value root ρ ≤ t.value root ρ then s.value root ρ else t.value root ρ
+  | .max s t => if s.value root ρ ≤ t.value root ρ then t.value root ρ else s.value root ρ
+  | .sqrt s => root (s.value root ρ)
+
+/-- `root` gives a root wherever the expression asks for one. In the real numbers it always can. -/
+def Expr.Rooted (root : K → K) (ρ : Nat → K) : Expr → Prop
+  | .var _ | .lit _ => True
+  | .neg s | .abs s => s.Rooted root ρ
+  | .add s t | .sub s t | .mul s t | .div s t | .min s t | .max s t => s.Rooted root ρ ∧ t.Rooted root ρ
+  | .sqrt s => s.Rooted root ρ ∧ IsRoot (s.value root ρ) (root (s.value root ρ))
+
+theorem rooted {root : K → K} (h : ∀ x, IsRoot x (root x)) (ρ : Nat → K) (t : Expr) : t.Rooted root ρ := by
+  induction t <;> simp_all [Expr.Rooted]
 
 /-- No divisor is 0. -/
-def Expr.Defined (ρ : Nat → K) : Expr → Prop
+def Expr.Defined (root : K → K) (ρ : Nat → K) : Expr → Prop
   | .var _ | .lit _ => True
-  | .neg s => s.Defined ρ
-  | .add s t | .sub s t | .mul s t => s.Defined ρ ∧ t.Defined ρ
-  | .div s t => s.Defined ρ ∧ t.Defined ρ ∧ t.value ρ ≠ 0
+  | .neg s | .abs s | .sqrt s => s.Defined root ρ
+  | .add s t | .sub s t | .mul s t | .min s t | .max s t => s.Defined root ρ ∧ t.Defined root ρ
+  | .div s t => s.Defined root ρ ∧ t.Defined root ρ ∧ t.value root ρ ≠ 0
 
 /-- What a run with p bits computes. -/
 def Expr.eval (β : Nat → Ball) (p : Int) : Expr → Result Ball
@@ -622,6 +884,10 @@ def Expr.eval (β : Nat → Ball) (p : Int) : Expr → Result Ball
   | .sub s t => do let a ← s.eval β p; let b ← t.eval β p; Ball.sub a b p
   | .mul s t => do let a ← s.eval β p; let b ← t.eval β p; Ball.mul a b p
   | .div s t => do let a ← s.eval β p; let b ← t.eval β p; Ball.div a b p
+  | .abs s => do let a ← s.eval β p; .ok (Ball.abs a)
+  | .min s t => do let a ← s.eval β p; let b ← t.eval β p; Ball.min a b p
+  | .max s t => do let a ← s.eval β p; let b ← t.eval β p; Ball.max a b p
+  | .sqrt s => do let a ← s.eval β p; Ball.sqrt a p
 
 theorem bind_ok {α β : Type} {r : Result α} {f : α → Result β} {c : β} (h : r >>= f = .ok c) :
     ∃ a, r = .ok a ∧ f a = .ok c := by
@@ -630,34 +896,51 @@ theorem bind_ok {α β : Type} {r : Result α} {f : α → Result β} {c : β} (
   | ok a => exact ⟨a, rfl, h⟩
 
 /-- A run that ends has divided by no 0, and its ball holds the value. -/
-theorem eval_sound {ρ : Nat → K} {β : Nat → Ball} {p : Int} (hv : ∀ i, Holds (ρ i) (β i)) (t : Expr) {c : Ball}
-    (h : t.eval β p = .ok c) : t.Defined ρ ∧ Holds (t.value ρ) c := by
+theorem eval_sound {root : K → K} {ρ : Nat → K} {β : Nat → Ball} {p : Int} (hv : ∀ i, Holds (ρ i) (β i)) (t : Expr) (hr : t.Rooted root ρ) {c : Ball}
+    (h : t.eval β p = .ok c) : t.Defined root ρ ∧ Holds (t.value root ρ) c := by
   induction t generalizing c with
   | var i => cases h; exact ⟨trivial, hv i⟩
   | lit n => cases h; exact ⟨trivial, lit_sound n⟩
   | neg s ih =>
     obtain ⟨a, ha, h⟩ := bind_ok h
     cases h
-    exact ⟨(ih ha).1, neg_sound (ih ha).2⟩
+    exact ⟨(ih hr ha).1, neg_sound (ih hr ha).2⟩
   | add s t ih1 ih2 =>
     obtain ⟨a, ha, h⟩ := bind_ok h; obtain ⟨b, hb, h⟩ := bind_ok h
-    exact ⟨⟨(ih1 ha).1, (ih2 hb).1⟩, add_sound (ih1 ha).2 (ih2 hb).2 h⟩
+    exact ⟨⟨(ih1 hr.1 ha).1, (ih2 hr.2 hb).1⟩, add_sound (ih1 hr.1 ha).2 (ih2 hr.2 hb).2 h⟩
   | sub s t ih1 ih2 =>
     obtain ⟨a, ha, h⟩ := bind_ok h; obtain ⟨b, hb, h⟩ := bind_ok h
-    exact ⟨⟨(ih1 ha).1, (ih2 hb).1⟩, sub_sound (ih1 ha).2 (ih2 hb).2 h⟩
+    exact ⟨⟨(ih1 hr.1 ha).1, (ih2 hr.2 hb).1⟩, sub_sound (ih1 hr.1 ha).2 (ih2 hr.2 hb).2 h⟩
   | mul s t ih1 ih2 =>
     obtain ⟨a, ha, h⟩ := bind_ok h; obtain ⟨b, hb, h⟩ := bind_ok h
-    exact ⟨⟨(ih1 ha).1, (ih2 hb).1⟩, mul_sound (ih1 ha).2 (ih2 hb).2 h⟩
+    exact ⟨⟨(ih1 hr.1 ha).1, (ih2 hr.2 hb).1⟩, mul_sound (ih1 hr.1 ha).2 (ih2 hr.2 hb).2 h⟩
   | div s t ih1 ih2 =>
     obtain ⟨a, ha, h⟩ := bind_ok h; obtain ⟨b, hb, h⟩ := bind_ok h
-    have d := div_sound (ih1 ha).2 (ih2 hb).2 h
-    exact ⟨⟨(ih1 ha).1, (ih2 hb).1, d.1⟩, d.2⟩
+    have d := div_sound (ih1 hr.1 ha).2 (ih2 hr.2 hb).2 h
+    exact ⟨⟨(ih1 hr.1 ha).1, (ih2 hr.2 hb).1, d.1⟩, d.2⟩
+  | abs s ih =>
+    obtain ⟨a, ha, h⟩ := bind_ok h
+    cases h
+    refine ⟨(ih hr ha).1, abs_sound (ih hr ha).2 ?_ ?_⟩ <;> simp only [Expr.value] <;> split <;> grind
+  | min s t ih1 ih2 =>
+    obtain ⟨a, ha, h⟩ := bind_ok h; obtain ⟨b, hb, h⟩ := bind_ok h
+    refine ⟨⟨(ih1 hr.1 ha).1, (ih2 hr.2 hb).1⟩, min_sound (ih1 hr.1 ha).2 (ih2 hr.2 hb).2 ?_ h⟩
+    simp only [Expr.value, IsMin]; split <;> grind
+  | max s t ih1 ih2 =>
+    obtain ⟨a, ha, h⟩ := bind_ok h; obtain ⟨b, hb, h⟩ := bind_ok h
+    refine ⟨⟨(ih1 hr.1 ha).1, (ih2 hr.2 hb).1⟩, max_sound (ih1 hr.1 ha).2 (ih2 hr.2 hb).2 ?_ h⟩
+    simp only [Expr.value, IsMax]; split <;> grind
+  | sqrt s ih =>
+    obtain ⟨a, ha, h⟩ := bind_ok h
+    exact ⟨(ih hr.1 ha).1, sqrt_sound (ih hr.1 ha).2 hr.2 h⟩
 
 end
 
-/-- The rationals are such a field, so the theorems do not speak of nothing. -/
-example {p : Int} (t : Expr) {c : Ball} (h : t.eval (fun _ => lit 0) p = .ok c) :
-    Holds (K := Rat) (t.value fun _ => 0) c :=
-  (eval_sound (fun _ => by have := lit_sound (K := Rat) 0; rwa [Ring.intCast_zero] at this) t h).2
+/-- The rationals are such a field, so the theorems do not speak of nothing: here without roots, or with one that is rational. -/
+example {p : Int} (t : Expr) (hr : t.Rooted id fun _ => (0 : Rat)) {c : Ball} (h : t.eval (fun _ => lit 0) p = .ok c) :
+    Holds (t.value id fun _ => (0 : Rat)) c :=
+  (eval_sound (fun _ => by have := lit_sound (K := Rat) 0; rwa [Ring.intCast_zero] at this) t hr h).2
+example {p : Int} {c : Ball} (h : sqrt (lit 4) p = .ok c) : Holds (2 : Rat) c :=
+  sqrt_sound (lit_sound 4) ⟨by decide, .inl (by rw [Ring.intCast_ofNat]; grind)⟩ h
 
 end Edoxa.Ball
