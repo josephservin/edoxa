@@ -1,0 +1,22 @@
+-- buffers: numbers of 64 bits, side by side, that are changed in place.
+-- A buffer belongs to the goal of with_buffer and is gone when that ends. The compiler
+-- (src/check/buffers.cc, infer.cc) refuses programs in which a goal could fail after a
+-- change, for the change would remain, and those that let a buffer out of its goal.
+module buffers.
+accumulate arrays.
+
+kind buffer  type.
+
+extern runtime {
+    -- with_buffer N (b\ G): G, with a new buffer b of N zeros. The abstraction is
+    -- written at the call; the compiler puts G in its place
+    type with_buffer det    int -> (buffer -> o) -> o = "edoxa_buf_with".
+    private type new_buffer (in, out) det  int -> buffer -> o = "edoxa_buf_new".
+    -- a place is a number from 0 to the size - 1; any other is an error
+    func at                 int -> buffer -> int = "edoxa_buf_at".
+    type put (in, in, in) det  int -> int -> buffer -> o = "edoxa_buf_put".
+    func buffer_size        buffer -> int = "edoxa_buf_size".
+    type buffer_to_array (in, out) det  buffer -> array int -> o = "edoxa_buf_to_array".
+    -- array_to_buffer A I B: the elements of A go to the places from I on
+    type array_to_buffer (in, in, in) det  array int -> int -> buffer -> o = "edoxa_buf_load".
+}

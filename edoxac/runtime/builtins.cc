@@ -1199,6 +1199,14 @@ EDOXA_FN edoxa_first_solutions(edoxaTerm **a) { return edoxa_unify(a[2], edoxa_l
 // ---------------------------------------------------------------------------
 // list
 
+EDOXA_FN edoxa_term_append(edoxaTerm **a) {
+  edoxaVec xs;
+  if (!listToVector(a[0], xs)) {
+    edoxa_fatal("append_proofs: a list is needed");
+  }
+  return edoxa_unify(a[2], edoxa_list(xs, a[1]));
+}
+
 EDOXA_FN edoxa_list_sort(edoxaTerm **a) {
   edoxaVec xs;
   if (!listToVector(a[0], xs)) {

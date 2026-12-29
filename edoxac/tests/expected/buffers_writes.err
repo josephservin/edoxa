@@ -1,0 +1,15 @@
+buffers_writes.edoxa:34: error: overlap(1, b) changes the buffer b and may have several solutions: a later failure would go back into it
+  (a buffer keeps its changes when a goal fails, so no goal may fail after a change while the buffer is still in use)
+buffers_writes.edoxa:36: error: results(b, Z, Z) may fail after the change of the buffer b at line 36 (results(b, Z, Z)):
+  a result of it could have a value already
+buffers_writes.edoxa:37: error: this goal fails after the change of the buffer b at line 37 (put(0, 1, b))
+buffers_writes.edoxa:38: error: the change of the buffer b at line 38 (put(0, 1, b)) is in not, which goes on when its goal fails
+buffers_writes.edoxa:39: error: the change of the buffer b at line 39 (put(0, 1, b)) is in a branch of (;), and a later failure would try the next one: write (C -> A ; B)
+buffers_writes.edoxa:40: error: the buffer b is changed (put(0, V__12, b)) after a goal that may have several solutions, member(X, [1, 2, 3]) at line 40: a later failure would go back to it
+buffers_writes.edoxa:27: error: last(V__2, B) may fail after the change of the buffer B at line 26 (put(I, 1, B)):
+  in it, one(I) at line 28 may fail
+buffers_writes.edoxa:7: error: >(X, 3) may fail after the change of the buffer B at line 6 (put(0, X, B))
+buffers_writes.edoxa:13: error: one(X) may fail after the change of the buffer B at line 12 (put(0, X, B)):
+  it has no clause for one (another number)
+buffers_writes.edoxa:15: error: overlap changes the buffer B in this clause, and the clause at line 16 can match as well: a later failure would try it
+buffers_writes.edoxa:20: error: at(0, B, X) may fail after the change of the buffer B at line 19 (put(0, 1, B))

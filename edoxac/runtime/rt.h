@@ -27,7 +27,7 @@ enum edoxaTag : int32_t {
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
-enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE };
+enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER };
 
 struct Channel;
 struct Env;
@@ -269,7 +269,7 @@ bool isRat(const edoxaTerm *t);
 std::string showRat(edoxaTerm *t);
 int compareRat(edoxaTerm *a, edoxaTerm *b);
 
-edoxaTerm *edoxa_list(const edoxaVec &elems);
+edoxaTerm *edoxa_list(const edoxaVec &elems, edoxaTerm *tail = nullptr); // tail: [] if not given
 edoxaVec allSolutions(edoxaTerm *closure, int64_t limit = -1); // copies of the X with closure X (builtins.cc)
 edoxaTerm *stringTerm(const std::string &s);
 bool listToVector(edoxaTerm *l, edoxaVec &out);

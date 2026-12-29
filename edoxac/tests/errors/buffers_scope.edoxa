@@ -1,0 +1,19 @@
+-- A buffer stays in the goal of with_buffer
+module buffers_scope.
+accumulate buffers, lists.
+type any A -> int -> o.
+any X 1.
+type fill buffer -> o.
+fill B :- put 0 1 B.
+type main o.
+main :-
+    with_buffer 1 (b\ (L = [b], length L N)),
+    with_buffer 1 (b\ print b),
+    with_buffer 1 (b\ D = b),
+    with_buffer 1 (b\ any b X),
+    with_buffer 1 (b\ spawn (fill b)),
+    with_buffer 1 (b\ map (x\ y\ y = x + at 0 b) [1, 2] M),
+    with_buffer 1 (b\ (fill b | fill b)),
+    with_buffer 1 (b\ (new_channel C, C ! b)),
+    fill B,
+    map (x\ y\ fill x) [] K.

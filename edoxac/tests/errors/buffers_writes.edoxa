@@ -1,0 +1,40 @@
+-- No goal may fail after a change of a buffer that is still in use
+module buffers_writes.
+accumulate buffers, lists.
+type test_after int -> buffer -> o.
+test_after X B :-
+    put 0 X B,
+    X > 3.
+type one int -> o.
+one 1.
+type missing int -> buffer -> o.
+missing X B :-
+    put 0 X B,
+    one X.
+type overlap int -> buffer -> o.
+overlap X B :- put 0 X B.
+overlap X B :- put 0 (X + 1) B.
+type result buffer -> int -> o.
+result B X :-
+    put 0 1 B,
+    X = at 0 B.
+type results buffer -> int -> int -> o.
+results B X Y :- put 0 1 B, X = 1, Y = 2.
+type last int -> buffer -> o.
+last I B :-
+    ( I < 3 ->
+        put I 1 B,
+        last (I + 1) B
+    ; one I ).
+type main o.
+main :-
+    with_buffer 3 (b\ last 0 b),
+    with_buffer 1 (b\ (test_after 1 b -> true ; print (at 0 b))),
+    with_buffer 1 (b\ (missing 1 b, print (at 0 b))),
+    with_buffer 1 (b\ (overlap 1 b, print (at 0 b))),
+    with_buffer 1 (b\ (result b 2 -> true ; print (at 0 b))),
+    with_buffer 1 (b\ (results b Z Z -> true ; print (at 0 b))),
+    with_buffer 1 (b\ (put 0 1 b, fail -> true ; print (at 0 b))),
+    with_buffer 1 (b\ (not (put 0 1 b) ; print (at 0 b))),
+    with_buffer 1 (b\ ((put 0 1 b ; put 0 2 b), at 0 b = 2)),
+    with_buffer 1 (b\ (member X [1, 2, 3], put 0 (at 0 b + X) b, X = 3)).

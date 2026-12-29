@@ -539,7 +539,7 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 
 ### Buffers: numbers that are changed in place
 
-*Status: designed and approved 2026-12-28; steps 1 and 2 done.*
+*Status: designed and approved 2026-12-28; steps 1 to 3 done.*
 
 **Why.** Arrays are persistent: each `set_array` copies a path of a tree. That suits programs that go back, and is too slow for
 numerical loops. Measured on 2026-12-28 (M3 Max), the same loops in Edoxa and in C:
@@ -548,6 +548,7 @@ numerical loops. Measured on 2026-12-28 (M3 Max), the same loops in Edoxa and in
 |---|---:|---:|---:|
 | 20 million steps of `(X * W + N) mod p`, no array | 87 ms | 65 ms | 1.3 |
 | 409,600 updates of an `array int` | 61 ms | 0.3 ms | about 200 |
+| the same with a buffer (step 3) | 0.35 ms | 0.3 ms | 1.2; 1.5 in a run 200 times as long |
 
 The code for numbers is good; the store is missing. With one, the sieve, matrices, dynamic programming, and the fast multiplication of long integers
 could be written in Edoxa.
@@ -582,13 +583,13 @@ The elements are `int`, 64 bits each, side by side. A place that does not exist 
 **The meaning: no goal may see a change that should not have happened.** If a goal fails, Edoxa goes back, but a change in place would remain. Instead of undoing
 changes, which costs time and memory for each, the compiler refuses the programs in which it could be noticed:
 
-> *After a write, nothing may fail, up to the end of the goal of `with_buffer`.*
+> *A goal that fails has changed nothing.*
 
-A *writer* is a predicate that reaches `put` (or another goal that writes) with a buffer that it was given. Then:
+(The first design asked for more: that a writer can never fail. The rule built in step 3 allows all that is harmless.) In each clause:
 
-1. a writer has at most one solution and *cannot fail* (see below), and the same holds for each goal that follows a write in the same body;
-2. a writer cannot stand in the condition of `->`, in `not`, `once`, `findall`, or in a choice `;` without a condition. Conditions may read;
-3. What comes after `with_buffer` may fail: the buffer is out of reach by then.
+1. After a change no goal may fail, unless the buffer is gone where the program goes on: a failure of the goal of `with_buffer` itself is allowed, and so is a test before the first change of a predicate;
+2. no change may follow a goal with several solutions in the scope of the buffer, nor stand in a branch of `;` or in a clause that another one overlaps;
+3. a change may stand in the condition of `->`, if nothing after it can fail there; not in `not`.
 
 *Cannot fail* is not what the compiler knows as `det` today. It proves `det` only without recursion: `count K N :- ( K > N -> true ; count (K + 1) N )`, declared
 `det`, is refused as "not proven to always succeed" (tried 2026-12-28), and every loop over a buffer has this form. A loop that never ends does not succeed, but it does not fail either, and only failure matters here. So a new
@@ -614,10 +615,10 @@ Useful by themselves, for hashes and sets of small numbers.
 
 **In the compiler and the runtime**
 
-- *Runtime:* a new cell with a pointer to N words outside of the collected heap; the collector only frees it, and counts its size. The words hold no pointers, so nothing in them is marked.
-- *Code:* `at` and `put` become a comparison with the size and one load or store, without a call. If the size is read anew in each step, a loop costs about one load more; to be measured before
-  anything cleverer.
-- *Check:* `src/check/infer.cc` gets the analysis "cannot fail"; `src/check/buffers.cc` uses it, with "at most one solution", for rules 1 and 2. The messages name the way to the write, as those of `repeats` do.
+- *Runtime:* a handle (`HD_BUFFER`, `runtime/buffers.cc`) with N and the address of N words in a block of the heap that is marked but not looked into.
+- *Code:* `at` and `put` are a comparison with the size and one load or store. The variable of a buffer is always the handle itself, never a variable bound to it, so no tag is looked at, and LLVM takes
+  the size and the address out of the loop. This made the loop almost four times faster (0.84 ns a step instead of 3.2). An empty instruction that uses the handle keeps it for the collector, as LLVM may keep only an address outside of the words.
+- *Check:* `src/check/buffers.cc` puts the goal of `with_buffer` in the place of the call and sees that no buffer leaves it; `infer.cc` ("buffers") checks the rules above.
 
 **The first use: products of long integers.** A number theoretic transform modulo p = 2^64 − 2^32 + 1, in Edoxa. The trial in C++ (2026-12-28) takes 0.22 ms for 98,304 bits, against 0.38 ms with Karatsuba's
 method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
@@ -632,7 +633,9 @@ method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
 2. *Done 2026-12-28:* the analysis "cannot fail" (`infer.cc`, 4; `edoxac/tests/dump/cannot_fail.edoxa`; `--dump` shows it). The surprise: that an argument is not
    known to be bound does not mean that it is unbound, so a result must go into a *new* variable. Checked by a copy of the compiler that stopped the program wherever a call failed against
    the claim: none did, in the whole suite. Not followed: calls of predicate values, so a `map` after a write will be refused.
-3. `buffers`: cell, `at`, `put`, the copies, and the check with its messages. The sieve as the example.
+3. *Done 2026-12-28:* `buffers`: `at`, `put`, the copies, and the check with its messages (`edoxac/tests/buffers_test.edoxa`, `tests/errors/buffers_*.edoxa`, `examples/sieve_buffer.edoxa`). `tests/buffers_fuzz.py`, run by hand, looks for holes in the check:
+   it makes random programs, keeps those whose output would show a change that was not undone, and asks the compiler. All of 37,651 such programs were refused. With a rule switched off it finds programs that are wrongly accepted, except for two rules: overlapping clauses, which rule 2 refuses at the call
+   anyway, and a result given to a variable that may be bound, which has a test of its own. `big_to_buffer` and `buffer_to_big` are left for step 4. Not possible: `explain_not` of a loop that writes.
 4. The transform in Edoxa, in a test, compared with the runtime's products and timed against the C++ trial. **To decide then:** at most twice the time of C++, it goes into `bigints`; else
    the transform is written in `mag.h`, and buffers stay for users.
 5. `*` of `bigint` and `precise` for long numbers; then division and square root.

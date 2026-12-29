@@ -1624,6 +1624,21 @@ public:
     return false;
   }
 
+  // The variables of the head of a clause that are not new in its body: a result that is
+  // a variable of its own is
+  static Names headNames(const Proc *P, size_t Clause) {
+    const auto &Head = P->P->Clauses[Clause]->Head;
+    Names Seen, Twice;
+    for (size_t A = 0; A < Head.size(); ++A) {
+      if (P->In[A] || Head[A]->K != Term::Var) {
+        see(Head[A], Seen);
+      } else if (!Twice.insert(Head[A]->Name).second) {
+        Seen.insert(Head[A]->Name);
+      }
+    }
+    return Seen;
+  }
+
   bool procNoFail(Proc *P) {
     PredDecl &D = *P->P;
     if (!D.Foreign.empty() || D.Dynamic || D.Table || D.Tabled) {
@@ -1632,20 +1647,364 @@ public:
     std::vector<const Clause *> Good; // whose bodies do not fail
     for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
       const Clause &C = *D.Clauses[I];
-      // In the head, a result that is a variable of its own is new in the body
-      Names Seen, Twice;
-      for (size_t A = 0; A < C.Head.size(); ++A) {
-        if (P->In[A] || C.Head[A]->K != Term::Var) {
-          see(C.Head[A], Seen);
-        } else if (!Twice.insert(C.Head[A]->Name).second) {
-          Seen.insert(C.Head[A]->Name);
-        }
-      }
-      if (noFail(P->Bodies[I], Seen)) {
+      if (noFail(P->Bodies[I], headNames(P, I))) {
         Good.push_back(&C);
       }
     }
     return coverAll(Good, P->In);
+  }
+
+  // ---- buffers: a goal that fails has changed nothing -----------------------------
+  //
+  // put changes a buffer in place, and failure does not undo it. So the compiler refuses
+  // a program in which one could be told: where a goal fails after a change and another
+  // goal, tried instead, finds the buffer changed. The other goal has the buffer only if
+  // the buffer was made before the choice between the two. Hence, in each clause:
+  //
+  //  - After a change, no goal may fail, unless the failure leaves the scope of the
+  //    buffer (of a with_buffer in this clause), or goes to an alternative that was
+  //    there before the change, in a condition that makes no change itself.
+  //  - No change may follow a goal, in the scope of the buffer, that may have several
+  //    solutions, nor stand in a branch of ; or a clause that others can follow: a
+  //    later failure would go back there.
+  //
+  // For a buffer that is an argument the scope is not known, so that a failure of the
+  // clause counts. Buffers are in no term and in no closure (buffers.cc), so that all
+  // the goals that have one are seen here.
+
+  std::map<Proc *, std::set<size_t>> Writes; // the arguments that a procedure changes
+  std::set<std::pair<std::string, int>> SaidWrites;
+
+  struct Change {
+    std::string By; // the call
+    int Line;
+  };
+  using Changes = std::map<std::string, Change>; // by buffer
+  struct BState {
+    Changes Changed, Chosen; // Chosen: the goal with several solutions since the buffer is there
+    std::set<std::string> Alive;
+    Names Seen;
+  };
+
+  // The arguments that the call G changes
+  std::set<size_t> writes(const GoalP &G) {
+    if (G->K != Goal::Call || !G->Pred) {
+      return {};
+    }
+    if (G->Pred->Foreign == "edoxa_buf_put" || G->Pred->Foreign == "edoxa_buf_load") {
+      return {2};
+    }
+    auto It = CallProc.find(G.get());
+    auto W = It == CallProc.end() ? Writes.end() : Writes.find(It->second);
+    return W == Writes.end() ? std::set<size_t>{} : W->second;
+  }
+  void writesOf(const GoalP &G, std::set<std::string> &Out) {
+    for (size_t I : writes(G)) {
+      Out.insert(G->Args[I]->Name);
+    }
+    for (auto &S : G->Sub) {
+      writesOf(S, Out);
+    }
+    for (auto &B : G->Branches) {
+      writesOf(B.Body, Out);
+    }
+  }
+
+  // Without the numbers that buffers.cc gives to variables: X$3
+  static std::string shown(const std::string &S) {
+    std::string R;
+    for (size_t I = 0; I < S.size(); ++I) {
+      if (S[I] == '$' && I + 1 < S.size() && isdigit((unsigned char)S[I + 1])) {
+        while (I + 1 < S.size() && isdigit((unsigned char)S[I + 1])) {
+          ++I;
+        }
+      } else {
+        R += S[I];
+      }
+    }
+    return R;
+  }
+  static std::string at(int Line) { return Line ? " at line " + std::to_string(Line) : ""; }
+
+  // The first goal in G that may fail; but a call of Skip, which may fail because of
+  // another goal, is passed over
+  std::string whyFails(const GoalP &G, Names &Seen, int Line, Proc *Skip) {
+    Line = G->Line ? G->Line : Line;
+    auto It = CallProc.find(G.get());
+    if (Skip && It != CallProc.end() && It->second == Skip) {
+      return "";
+    }
+    if (G->K == Goal::Conj || G->K == Goal::Some || G->K == Goal::Assume) {
+      for (auto &S : G->Sub) {
+        if (!noFail(S, Seen)) {
+          std::string W = whyFails(S, Seen, Line, Skip);
+          if (!W.empty()) {
+            return W;
+          }
+        }
+        see(S, Seen);
+      }
+      return "";
+    }
+    if (G->K == Goal::ITE && G->Sub.size() == 3) {
+      Names Then = Seen, Else = Seen;
+      see(G->Sub[0], Then);
+      std::string W = noFail(G->Sub[1], Then) ? "" : whyFails(G->Sub[1], Then, Line, Skip);
+      return !W.empty() || noFail(G->Sub[2], Else) ? W : whyFails(G->Sub[2], Else, Line, Skip);
+    }
+    return (G->K == Goal::Fail ? "fail" : G->str()) + at(Line);
+  }
+  std::string whyFails(const GoalP &G, const Names &Seen) {
+    auto It = CallProc.find(G.get());
+    if (It == CallProc.end()) {
+      return "";
+    }
+    Proc *P = It->second;
+    if (P->NoFail) {
+      return "a result of it could have a value already";
+    }
+    std::string Missing = P->P->Dynamic ? "" : missingCases(*P->P, P->In);
+    if (!Missing.empty()) {
+      return "it has no clause for " + Missing;
+    }
+    for (Proc *Skip : {P, (Proc *)nullptr}) {
+      for (size_t I = 0; I < P->Bodies.size(); ++I) {
+        Names S = headNames(P, I);
+        std::string W = noFail(P->Bodies[I], S) ? "" : whyFails(P->Bodies[I], S, P->P->Clauses[I]->Line, Skip);
+        if (!W.empty()) {
+          return "in it, " + W + " may fail";
+        }
+      }
+    }
+    return "";
+  }
+
+  struct BufferCheck {
+    const std::string &File;
+    int Line = 0;
+  };
+  void refuse(const BufferCheck &K, int Line, const std::string &Msg) {
+    if (SaidWrites.insert({K.File, Line}).second) {
+      LogErrorAt(K.File, Line, shown(Msg) + (SaidWrites.size() > 1 ? "" : "\n  (a buffer keeps its changes when a goal fails, so no goal may "
+                                                                           "fail after a change while the buffer is still in use)"));
+    }
+  }
+  static std::string changed(const std::string &V, const Change &C) {
+    return "the change of the buffer " + shown(V) + at(C.Line) + " (" + C.By + ")";
+  }
+
+  // The goal G, described by What, may fail
+  void fails(const BufferCheck &K, const std::string &What, int Line, const std::string &Why, const BState &S,
+             const std::set<std::string> &Outer) {
+    for (auto &[V, C] : S.Changed) {
+      if (Outer.count(V)) {
+        refuse(K, Line, What + (What == "this goal" ? " fails after " : " may fail after ") + changed(V, C) + (Why.empty() ? "" : ":\n  " + Why));
+        return;
+      }
+    }
+  }
+  static void chosen(const std::string &By, int Line, BState &S) {
+    for (auto &V : S.Alive) {
+      S.Chosen.insert({V, {By, Line}});
+    }
+  }
+
+  // Outer: the buffers that exist where the program goes on if G fails
+  void checkWrites(BufferCheck &K, const GoalP &G, BState &S, const std::set<std::string> &Outer) {
+    int L = K.Line = G->Line ? G->Line : K.Line;
+    switch (G->K) {
+    case Goal::True:
+    case Goal::NewVars:
+      return;
+    case Goal::Conj:
+    case Goal::Assume:
+      if (G->K == Goal::Assume) {
+        for (auto &A : G->Assumed) {
+          see(A.Closure, S.Seen);
+        }
+      }
+      for (auto &X : G->Sub) {
+        checkWrites(K, X, S, Outer);
+      }
+      return;
+    case Goal::Pi:
+      for (auto &X : G->Sub) {
+        checkWrites(K, X, S, Outer);
+      }
+      fails(K, "pi", L, "the new constant could be the value of a variable from outside", S, Outer);
+      return;
+    case Goal::Some:
+      for (auto &X : G->Sub) {
+        checkWrites(K, X, S, Outer);
+      }
+      for (auto &V : G->Vars) { // the buffer is gone
+        S.Alive.erase(V);
+        S.Changed.erase(V);
+        S.Chosen.erase(V);
+      }
+      return;
+    case Goal::ITE: {
+      BState Then = S;
+      Then.Changed.clear(); // if the condition fails, only what it has changed matters
+      checkWrites(K, G->Sub[0], Then, S.Alive);
+      Then.Changed.insert(S.Changed.begin(), S.Changed.end());
+      Then.Chosen = S.Chosen; // it is left with its first solution
+      bool Always = noFail(G->Sub[0], S.Seen);
+      checkWrites(K, G->Sub[1], Then, Outer);
+      if (!Always) {
+        checkWrites(K, G->Sub[2], S, Outer);
+      }
+      see(G, S.Seen);
+      S.Changed.insert(Then.Changed.begin(), Then.Changed.end());
+      S.Chosen.insert(Then.Chosen.begin(), Then.Chosen.end());
+      return;
+    }
+    case Goal::Not: {
+      BState In = S;
+      In.Changed.clear();
+      checkWrites(K, G->Sub[0], In, S.Alive);
+      for (auto &[V, C] : In.Changed) {
+        if (S.Alive.count(V)) {
+          refuse(K, C.Line ? C.Line : L, changed(V, C) + " is in not, which goes on when its goal fails");
+        }
+      }
+      fails(K, G->str(), L, "", S, Outer);
+      see(G, S.Seen);
+      return;
+    }
+    case Goal::Disj: {
+      BState After = S;
+      for (size_t I = 0; I < G->Sub.size(); ++I) {
+        bool Last = I + 1 == G->Sub.size();
+        BState B = S;
+        if (!Last) {
+          B.Changed.clear();
+        }
+        checkWrites(K, G->Sub[I], B, Last ? Outer : S.Alive);
+        for (auto &[V, C] : B.Changed) {
+          if (!Last && S.Alive.count(V)) {
+            refuse(K, C.Line ? C.Line : L,
+                   changed(V, C) + " is in a branch of (;), and a later failure would try the next one: write (C -> A ; B)");
+          }
+        }
+        After.Changed.insert(B.Changed.begin(), B.Changed.end());
+        After.Chosen.insert(B.Chosen.begin(), B.Chosen.end());
+      }
+      see(G, After.Seen);
+      if (G->Sub.size() > 1) {
+        chosen("(;)", L, After);
+      }
+      S = After;
+      return;
+    }
+    case Goal::Select: {
+      BState After = S;
+      fails(K, "the choice of a message", L, "", S, Outer);
+      for (auto &B : G->Branches) {
+        BState T = S;
+        see(B.Chan, T.Seen);
+        see(B.Msg, T.Seen);
+        checkWrites(K, B.Body, T, Outer);
+        After.Changed.insert(T.Changed.begin(), T.Changed.end());
+        After.Chosen.insert(T.Chosen.begin(), T.Chosen.end());
+      }
+      see(G, After.Seen);
+      S = After;
+      return;
+    }
+    case Goal::Fail:
+      fails(K, "this goal", L, "", S, Outer);
+      return;
+    case Goal::Unify:
+    case Goal::HOCall:
+    case Goal::ParConj:
+    case Goal::Call: {
+      std::set<size_t> W = writes(G);
+      if (!noFail(G, S.Seen)) {
+        std::string Why = whyFails(G, S.Seen);
+        fails(K, G->str(), L, Why, S, Outer);
+        auto It = CallProc.find(G.get());
+        if (!W.empty() && It != CallProc.end() &&
+            !newResults(G->Args, [&](size_t I) { return (bool)It->second->In[I]; }, S.Seen)) {
+          // its own check takes the results for new variables
+          BState T = S;
+          for (size_t I : W) {
+            T.Changed.insert({G->Args[I]->Name, {G->str(), L}});
+          }
+          fails(K, G->str(), L, "a result of it could have a value already", T, Outer);
+        }
+      }
+      if (!goalAMO(G)) {
+        chosen(G->str(), L, S);
+      }
+      for (size_t I : W) {
+        const std::string &V = G->Args[I]->Name;
+        auto C = S.Chosen.find(V);
+        if (C != S.Chosen.end()) {
+          if (C->second.Line == L && C->second.By == G->str()) {
+            refuse(K, L, G->str() + " changes the buffer " + V + " and may have several solutions: a later failure would go back into it");
+          }
+          refuse(K, L, "the buffer " + shown(V) + " is changed (" + G->str() + ") after a goal that may have several solutions, " +
+                           C->second.By + at(C->second.Line) + ": a later failure would go back to it");
+        }
+        S.Changed.insert({V, {G->str(), L}});
+      }
+      see(G, S.Seen);
+      if (G->Pred && G->Pred->Foreign == "edoxa_buf_new") {
+        S.Alive.insert(G->Args[1]->Name);
+      }
+      return;
+    }
+    }
+  }
+
+  void checkBuffers(Program &Prog, const std::set<Proc *> &Roots) {
+    for (bool More = true; More;) {
+      More = false;
+      for (auto &P : All) {
+        for (size_t I = 0; I < P->Bodies.size(); ++I) {
+          std::set<std::string> Vs;
+          writesOf(P->Bodies[I], Vs);
+          auto &Head = P->P->Clauses[I]->Head;
+          for (size_t A = 0; !Vs.empty() && A < Head.size(); ++A) {
+            if (Head[A]->K == Term::Var && Vs.count(Head[A]->Name)) {
+              More |= Writes[P.get()].insert(A).second;
+            }
+          }
+        }
+      }
+    }
+    std::set<Proc *> Run;
+    for (Proc *P : Roots) {
+      reached(P, Run);
+    }
+    for (auto &P : All) {
+      for (size_t I = 0; Run.count(P.get()) && I < P->Bodies.size(); ++I) {
+        const Clause &C = *P->P->Clauses[I];
+        std::set<std::string> Vs;
+        writesOf(P->Bodies[I], Vs);
+        if (Vs.empty()) {
+          continue;
+        }
+        BufferCheck K{C.File, C.Line};
+        BState S;
+        S.Seen = headNames(P.get(), I);
+        for (auto &H : C.Head) {
+          if (H->K == Term::Var && Vs.count(H->Name)) {
+            S.Alive.insert(H->Name);
+          }
+        }
+        std::set<std::string> Outer = S.Alive;
+        for (size_t J = I + 1; !Outer.empty() && J < P->Bodies.size(); ++J) {
+          if (!pairExclusive(P.get(), I, J)) {
+            refuse(K, C.Line, P->P->Name + " changes the buffer " + shown(*Outer.begin()) + " in this clause, and the clause at line " +
+                                  std::to_string(P->P->Clauses[J]->Line) + " can match as well: a later failure would try it");
+            break;
+          }
+        }
+        checkWrites(K, P->Bodies[I], S, Outer);
+      }
+    }
   }
 
   // Why the procedure P, inferred nondet, may have several solutions
@@ -1964,11 +2323,14 @@ public:
         callSites(P.get(), B, Sites);
       }
     }
+    std::set<Proc *> Roots{get(Main, {})};
+    for (auto &D : Decls) {
+      Roots.insert(D.P);
+    }
+    if (Prog.find("buffers")) {
+      checkBuffers(Prog, Roots);
+    }
     if (!Incomparable.empty()) {
-      std::set<Proc *> Roots{get(Main, {})};
-      for (auto &D : Decls) {
-        Roots.insert(D.P);
-      }
       refuseComparisons(Prog, Roots, Sites);
     }
     for (auto &P : All) {

@@ -1,0 +1,31 @@
+-- The sieve of Eratosthenes with a buffer: a word for each number, changed in place.
+module sieve_buffer.
+accumulate buffers.
+
+type multiples  int -> int -> int -> buffer -> o.
+multiples I P N B :-
+    ( I < N ->
+        put I 1 B,
+        multiples (I + P) P N B
+    ; true ).
+
+type sift  int -> int -> buffer -> o.
+sift P N B :-
+    ( P * P < N ->
+        ( at P B = 0 -> multiples (P * P) P N B ; true ),
+        sift (P + 1) N B
+    ; true ).
+
+type count  int -> int -> buffer -> int -> int -> o.
+count I N B C R :-
+    ( I < N ->
+        ( at I B = 0 -> count (I + 1) N B (C + 1) R ; count (I + 1) N B C R )
+    ; R = C ).
+
+type primes_below  int -> int -> o.
+primes_below N C :- with_buffer N (b\ sift 2 N b, count 2 N b 0 C).
+
+type main  o.
+main :-
+    primes_below 100 A, print A, nl,
+    primes_below 10000000 B, print B, nl.

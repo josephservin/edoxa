@@ -46,6 +46,9 @@ extern runtime {
     func settled    proof -> proof = "edoxa_term_settled".
     func settled_refusal  refusal -> refusal = "edoxa_term_settled".
     private func shown      piece -> string = "edoxa_term_shown".
+    -- the compiler joins the proofs of a body with it. It cannot fail, so that a predicate
+    -- that changes a buffer can be explained
+    type append_proofs (in, in, out) det  list proof -> list proof -> list proof -> o = "edoxa_term_append".
     -- the first N solutions, in the order found
     type first_solutions (in, in, out) det  int -> (A -> o) -> list A -> o = "edoxa_first_solutions".
 }
@@ -88,10 +91,6 @@ some_of P A :- first_solutions 6 P L, pick 5 L A.
 pick N [A | L] B :- if N = 0 then B = others else (B = A ; N1 is N - 1, pick N1 L B).
 furthest L K :- further L 0 K.
 further L I K :- J is I + 1, (if (not (L J 0 _)) then K = I else further L J K).
-
-type append_proofs  list proof -> list proof -> list proof -> o.
-append_proofs [] L L.
-append_proofs [P | Ps] L [P | Qs] :- append_proofs Ps L Qs.
 
 -- parts P Ps: the proofs in the step P (the compiler uses it for map and the like)
 type parts  proof -> list proof -> o.

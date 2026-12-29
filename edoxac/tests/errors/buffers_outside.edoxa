@@ -1,0 +1,6 @@
+module buffers_outside.
+accumulate buffers.
+type fill int -> buffer -> o.
+fill I B :- put I I B, fill (I + 1) B.
+type main o.
+main :- with_buffer 10 (b\ fill 0 b).

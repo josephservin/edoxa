@@ -379,7 +379,7 @@ int main(int argc, char **argv) {
   if (O.CompileChecks) {
     checksMain(Prog);
   }
-  if (!repeatsProgram(Prog) || !tabledProgram(Prog) || !rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || (O.CompileChecks && !checksPure(Prog))) {
+  if (!buffersProgram(Prog) || !repeatsProgram(Prog) || !tabledProgram(Prog) || !rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || (O.CompileChecks && !checksPure(Prog))) {
     return 1;
   }
   if (!tableProgram(Prog)) {

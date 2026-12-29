@@ -45,6 +45,7 @@
 
 #include "llvm/Config/llvm-config.h" // LLVM_VERSION_MAJOR
 #include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/MDBuilder.h"
@@ -107,6 +108,7 @@ FunctionCallee rt(const std::string &Name) {
       {"edoxa_deref", "pp"},       {"edoxa_idiv", "lll"},         {"edoxa_imod", "lll"},
       {"edoxa_fdiv", "ddd"},       {"edoxa_poll", "v"},
       {"edoxa_int_overflow", "v"}, {"edoxa_bad_shift", "v"},
+      {"edoxa_buf_make", "pl"},     {"edoxa_buf_outside", "vll"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -1406,6 +1408,59 @@ public:
   }
 
   // An operation of runtime/builtins.cc on numbers; false if it is another goal
+  // new_buffer, at, put and buffer_size of lib/buffers.edoxa. A buffer is a handle with the
+  // number of its words at 16 and their address at 24 (runtime/buffers.cc); neither changes.
+  // The variable of a buffer is the handle itself, never a variable bound to it: new_buffer
+  // makes it so, and a buffer is only passed on as an argument (check/buffers.cc). So the
+  // tag is not looked at, and LLVM can take the loads out of a loop.
+  bool buffer(const GoalP &G, BasicBlock *Fail) {
+    const std::string &F = G->Pred->Foreign;
+    bool At = F == "edoxa_buf_at", Put = F == "edoxa_buf_put", Size = F == "edoxa_buf_size";
+    auto &B = Builder;
+    if (F == "edoxa_buf_new") {
+      setTerm(G->Args[1]->Name, B.CreateCall(rt("edoxa_buf_make"), {num(G->Args[0], 'I')}));
+      return true;
+    }
+    if (!At && !Put && !Size) {
+      return false;
+    }
+    auto Field = [&](llvm::Type *Ty, Value *X, int At) {
+      LoadInst *L = B.CreateLoad(Ty, B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), X, At));
+      L->setMetadata(LLVMContext::MD_invariant_load, MDNode::get(TheContext, {}));
+      return L;
+    };
+    Value *I = Size ? nullptr : num(G->Args[0], 'I'), *X = Put ? num(G->Args[1], 'I') : nullptr;
+    Value *Buf = build(G->Args[Put ? 2 : At ? 1 : 0]);
+    Value *N = Field(i64Ty(), Buf, 16);
+    if (Size) {
+      assign(G->Args[1], N, 'I', Fail);
+      return true;
+    }
+    BasicBlock *Inside = newBlock("inside"), *Outside = newBlock("outside");
+    B.CreateCondBr(B.CreateICmpULT(I, N), Inside, Outside, MDBuilder(TheContext).createLikelyBranchWeights());
+    B.SetInsertPoint(Outside);
+    B.CreateCall(rt("edoxa_buf_outside"), {I, N});
+    B.CreateUnreachable();
+    B.SetInsertPoint(Inside);
+    Value *Word = B.CreateInBoundsGEP(i64Ty(), Field(ptrTy(), Buf, 24), {I});
+    if (Put) {
+      B.CreateStore(X, Word);
+    } else {
+      X = B.CreateLoad(i64Ty(), Word);
+    }
+    // LLVM may keep an address in the place of the handle, even one outside of the words, in
+    // which the collector would not find them. This use of the handle keeps it, at no cost
+    auto *Use = InlineAsm::get(FunctionType::get(B.getVoidTy(), {ptrTy()}, false), "", "r", true);
+    CallInst *C = B.CreateCall(Use, {Buf});
+    C->setDoesNotThrow();
+    C->setDoesNotAccessMemory();
+    C->addFnAttr(Attribute::WillReturn);
+    if (At) {
+      assign(G->Args[2], X, 'I', Fail);
+    }
+    return true;
+  }
+
   bool arithmetic(const GoalP &G, BasicBlock *Fail) {
     static const std::map<std::string, std::pair<char, const char *>> Ops = {
         {"edoxa_int_add", {'I', "+"}},    {"edoxa_int_sub", {'I', "-"}},    {"edoxa_int_mul", {'I', "*"}},
@@ -1422,6 +1477,9 @@ public:
         {"edoxa_int_mul_high", {'I', "H"}}, {"edoxa_int_word_lt", {'I', "u"}},
         {"edoxa_float_le", {'F', "l"}},   {"edoxa_float_ge", {'F', "g"}},   {"edoxa_int_to_float", {'I', "r"}},
     };
+    if (!Dbg && buffer(G, Fail)) {
+      return true;
+    }
     auto It = Dbg ? Ops.end() : Ops.find(G->Pred->Foreign);
     if (It == Ops.end()) {
       return false;

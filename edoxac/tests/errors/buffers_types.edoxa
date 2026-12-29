@@ -1,0 +1,17 @@
+-- A buffer is an argument of a predicate or function, nothing else
+module buffers_types.
+accumulate buffers.
+kind box type.
+type box buffer -> box.
+type each list buffer -> o.
+each L.
+type run (buffer -> o) -> o.
+run G :- with_buffer 1 G.
+func same buffer -> buffer.
+same B = B.
+table seen.
+type seen buffer -> int -> o.
+seen B X :- X = at 0 B.
+type later buffer -> o.
+type main o.
+main :- G = with_buffer 1, G (b\ put 0 1 b), with_buffer 1 (b\ ((later B :- put 0 1 B) => later b)).

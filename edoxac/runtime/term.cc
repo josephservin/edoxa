@@ -339,8 +339,8 @@ static edoxaTerm *newApp(edoxaTerm *f, int32_t n, edoxaTerm **args) {
   return t;
 }
 
-edoxaTerm *edoxa_list(const edoxaVec &elems) {
-  edoxaTerm *l = atomOf(EDOXA_CTOR("nil", 0));
+edoxaTerm *edoxa_list(const edoxaVec &elems, edoxaTerm *l) {
+  l = l ? l : atomOf(EDOXA_CTOR("nil", 0));
   for (size_t i = elems.size(); i-- > 0;) {
     edoxaTerm *a[2] = {elems[i], l};
     l = structOf(EDOXA_CTOR("::", 1), 2, a);
@@ -1716,7 +1716,7 @@ std::string showTerm(edoxaTerm *t, bool quoteStrings) {
     if (t->ctor() == HD_EXTERN) {
       return "<<" + showOwned(t) + ">>";
     }
-    static const char *Kinds[] = {"process", "socket", "listener", "", "value"};
+    static const char *Kinds[] = {"process", "socket", "listener", "", "value", "buffer of"};
     return std::string("<<") + Kinds[t->ctor()] + " " + std::to_string(t->i) + ">>";
   }
   case T_STRUCT:

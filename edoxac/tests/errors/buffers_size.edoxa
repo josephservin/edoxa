@@ -1,0 +1,4 @@
+module buffers_size.
+accumulate buffers.
+type main o.
+main :- X = 3 - 4, with_buffer X (b\ put 0 1 b).

@@ -1,0 +1,79 @@
+-- Buffers: numbers that are changed in place (lib/buffers.edoxa).
+module buffers_test.
+accumulate buffers, lists, arrays.
+
+type say A -> o.
+say X :- print X, nl.
+
+type fill int -> int -> buffer -> o.
+fill I K B :- ( I < buffer_size B -> put I (I * K) B, fill (I + 1) K B ; true ).
+
+type total int -> buffer -> int -> int -> o.
+total I B S R :- ( I < buffer_size B -> total (I + 1) B (S + at I B) R ; R = S ).
+
+-- a predicate may fail before its first change
+type at_least int -> buffer -> o.
+at_least X B :- X > 3, put 0 X B.
+
+type which int -> buffer -> o.
+which 0 B :- put 0 100 B.
+which 1 B :- put 0 101 B.
+
+type two buffer -> buffer -> int -> o.
+two A B X :- put 0 7 A, put 0 8 B, X = at 0 A * 10 + at 0 B.
+
+-- the same changes in a buffer and in an array
+func next int -> int.
+next X = (X * 1103515245 + 12345) mod 2147483648.
+type in_buffer int -> int -> buffer -> o.
+in_buffer N X B :-
+    ( N = 0 -> true
+    ; put (X mod 50) (wrap_add (at (X div 50 mod 50) B) X) B, in_buffer (N - 1) (next X) B ).
+type in_array int -> int -> array int -> array int -> o.
+in_array N X A R :-
+    ( N = 0 -> R = A
+    ; get_array (X div 50 mod 50) A V, set_array (X mod 50) (wrap_add V X) A A1, in_array (N - 1) (next X) A1 R ).
+
+type garbage int -> list int -> o.
+garbage N L :- ( N = 0 -> L = [] ; garbage (N - 1) M, L = (N :: M) ).
+type mix int -> buffer -> o.
+mix N B :- ( N = 0 -> true ; garbage 5 L, length L K, put (N mod 100) (at (N mod 100) B + K) B, mix (N - 1) B ).
+
+type worker int -> channel int -> o.
+worker K C :- with_buffer 100 (b\ (mix 500 b, fill 0 K b, total 0 b 0 T)), C ! T.
+type start int -> channel int -> o.
+start N C :- ( N = 0 -> true ; spawn (worker N C), start (N - 1) C ).
+type collect int -> channel int -> int -> int -> o.
+collect N C S R :- ( N = 0 -> R = S ; C ? X, collect (N - 1) C (S + X) R ).
+
+type many int -> int -> int -> o.
+many K S R :- ( K = 0 -> R = S ; with_buffer 100000 (b\ (put 99999 K b, X = at 99999 b + at 0 b)), many (K - 1) (S + X) R ).
+
+check "a buffer is empty at first" :- with_buffer 9 (b\ total 0 b 0 0).
+
+type main o.
+main :-
+    with_buffer 5 (b\ (fill 0 3 b, buffer_to_array b A)), say A,
+    with_buffer 4 (fill 0 1),
+    with_buffer 2 (b\ (with_buffer 1 (c\ two b c X), put 1 X b, Y = at 1 b + buffer_size b)), say Y,
+    with_buffer 4 (b\ (list_to_array [4, 5] L, array_to_buffer L 2 b, buffer_to_array b M)), say M,
+    -- two goals with variables of the same name
+    with_buffer 1 (b\ (Z = 3, put 0 Z b, say (at 0 b))),
+    with_buffer 1 (b\ (Z = 4, say Z, say (at 0 b))),
+    with_buffer 0 (b\ say (buffer_size b)),
+    with_buffer 1 (b\ (( at_least 1 b -> say "wrong" ; say (at 0 b) ), ( at_least 5 b -> say (at 0 b) ; true ))),
+    with_buffer 1 (b\ (which 1 b, say (at 0 b))),
+    -- the goal itself may fail after a change: its buffer is gone then
+    ( with_buffer 1 (b\ (put 0 1 b, at 0 b = 2)) -> say "wrong" ; say "it failed" ),
+    ( not (with_buffer 1 (b\ (put 0 1 b, at 0 b = 2))) -> say "again" ; true ),
+    -- several solutions after the last change
+    with_buffer 3 (b\ (fill 0 2 b, member I [0, 1, 2], at I b = V)), V > 1, say V,
+    -- a condition is left with its first solution
+    with_buffer 3 (b\ (( member W [1, 2], W > 1 -> put W 9 b ; true ), total 0 b 0 T)), say T,
+    pi x\ with_buffer 1 (b\ (P = 6, put 0 P b, say (at 0 b))),
+    new_array 50 0 E,
+    in_array 5000 1 E F, with_buffer 50 (b\ (in_buffer 5000 1 b, buffer_to_array b G)),
+    ( F = G -> say "the same" ; say "different" ),
+    new_channel C, start 8 C, collect 8 C 0 R, say R,
+    many 1000 0 Q, say Q,
+    new_channel D, spawn (with_buffer 1 (b\ (put 0 12 b, D ! (at 0 b)))), D ? H, say H.

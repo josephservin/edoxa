@@ -48,7 +48,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test bigint_test rational_test; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test bigint_test rational_test buffers_test; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
@@ -106,7 +106,7 @@ for o in -O2 -g; do
     limit "$OUT/overflow_wrap$o" > "$OUT/overflow_wrap$o.out" 2>&1
   check "overflow_wrap$o" "$OUT/overflow_wrap$o.out" tests/expected/overflow_wrap.out
 done
-for n in patterns procs court logic faults data miller numbers overflow delayed assume substitution scope; do # compiled for the debugger
+for n in patterns procs court logic faults data miller numbers overflow delayed assume substitution scope buffers_test; do # compiled for the debugger
   f=tests/$n.edoxa; [ -e "$f" ] || f=examples/$n.edoxa
   if $EDOXAC -g "$f" -o "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1; then
     limit "$OUT/$n-g" > "$OUT/$n-g.out" 2>&1 < /dev/null

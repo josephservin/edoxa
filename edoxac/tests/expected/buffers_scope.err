@@ -1,0 +1,10 @@
+buffers_scope.edoxa:10: error: L has the type list buffer, which holds a buffer: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:11: error: b is given to print, which takes values of any type: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:12: error: D stands beside =: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:13: error: b is given to any, which takes values of any type: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:14: error: the goal that is given as an argument uses the buffer b, and could be run when the buffer has changed or is gone: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:15: error: the goal that is given as an argument uses the buffer b, and could be run when the buffer has changed or is gone: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:16: error: goals that run side by side (|) cannot use the buffer b
+buffers_scope.edoxa:17: error: C has the type channel buffer, which holds a buffer: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_scope.edoxa:18: error: B is not a buffer yet: with_buffer makes one
+buffers_scope.edoxa:19: error: a goal that takes a buffer can only be given to with_buffer

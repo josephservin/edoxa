@@ -1,0 +1,8 @@
+buffers_types.edoxa:9: error: with_buffer: write the goal that uses the buffer in the call, as in with_buffer 100 (b\ fill 0 b)
+buffers_types.edoxa:17: error: with_buffer: give it the size and the goal that uses the buffer
+buffers_types.edoxa:4: error: box would hold a buffer: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_types.edoxa:6: error: each: the type list buffer holds a buffer: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_types.edoxa:8: error: run: the type buffer -> o holds a buffer: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_types.edoxa:10: error: same: the type buffer is that of its result: a buffer can only be an argument of a predicate or function that takes a buffer
+buffers_types.edoxa:13: error: seen takes a buffer, so it cannot have a table: the buffer may have changed at the next call
+buffers_types.edoxa:15: error: later takes a buffer, so => cannot add clauses to it

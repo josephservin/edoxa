@@ -1571,6 +1571,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `lists` | `member`, `memb` (first match), `append`, `length`, `rev`, `nth`, `last`, `select`, `delete`, `map`, `filter`, `exclude`, `foldl`, `all`, `some`, `condense`, `remove_dups`, `sum`, `phrase` |
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |
+| `buffers` | numbers that are changed in place, for loops that must be fast: `with_buffer`, `at`, `put` (§14.18) |
 | `json`, `dates` | JSON texts, values of any kind as JSON, the clock and the calendar (§14.3) |
 | `net` | TCP connections, and terms sent between programs (§14.4) |
 | `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
@@ -1871,6 +1872,8 @@ tree whose nodes have 32 children; `set_array` copies one path of it.
 | `get_array I A X` | element `I`; fails if there is none |
 | `set_array I X A A2` | `A2` is `A` with `X` at `I`; fails if there is no element `I` |
 | `push_array X A A2` | `A2` is `A` with `X` after the last element |
+
+For numerical loops, a buffer (§14.18) is about 200 times faster.
 
 ### 14.3 JSON and dates
 
@@ -2736,6 +2739,63 @@ main :-
   ```
 - A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.004 s, 3,000 take 0.03 s.
   `examples/logistic.edoxa` compares it with `real`.
+
+### 14.18 Buffers: numbers that are changed in place
+
+An array (§14.2) is persistent: `set_array` makes a new version, and going back costs nothing. A loop
+that changes millions of numbers wants a store instead. A buffer (module `buffers`) is a row of `int`s
+in memory that `put` changes in place. It belongs to one goal:
+
+```prolog
+accumulate buffers.
+
+type multiples  int -> int -> int -> buffer -> o.
+multiples I P N B :- ( I < N -> put I 1 B, multiples (I + P) P N B ; true ).
+
+type sift  int -> int -> buffer -> o.
+sift P N B :-
+    ( P * P < N -> ( at P B = 0 -> multiples (P * P) P N B ; true ), sift (P + 1) N B
+    ; true ).
+
+main :- with_buffer 1000 (b\ (sift 2 1000 b, X = at 997 b)), print X, nl.   -- 0: 997 is a prime
+```
+
+| Goal or function | Meaning |
+|---|---|
+| `with_buffer N (b\ G)` | `G`, with a new buffer `b` of `N` zeros. The abstraction is written in the call |
+| `at I B` | the number at the place `I`, counted from 0 (a function) |
+| `put I X B` | the place `I` holds `X` from now on |
+| `buffer_size B` | `N` (a function) |
+| `buffer_to_array B A` | `A` is an `array int` with the numbers of `B` |
+| `array_to_buffer A I B` | the elements of `A` go to the places from `I` on |
+
+A place that does not exist is an error, not a failure. `at` and `put` are compiled to a comparison with the
+size and one load or store. `examples/sieve_buffer.edoxa` finds the primes below ten million in a tenth of a second.
+
+**A goal that fails has changed nothing.** Going back does not undo a `put`. So the compiler refuses
+a program in which this could be noticed:
+
+- After a change, no goal may fail while the buffer is still in use. *Before* its first change, a predicate may test and fail.
+- No change may follow a goal that may have several solutions, nor stand in a branch of `;`, or in one of several
+  clauses that match the same call. Write `( C -> A ; B )`.
+- No change may stand in `not`. It may stand in the condition of `->`, if nothing after it can fail there.
+
+```
+last.edoxa:7: error: >(X, 3) may fail after the change of the buffer B at line 6 (put(0, X, B))
+  (a buffer keeps its changes when a goal fails, so no goal may fail after a change while the buffer is still in use)
+```
+
+The goal of `with_buffer` may itself fail at any time, as may all that follows it: the buffer is gone then, and
+nobody sees it. So from outside `with_buffer` only computes, and can be used in checks and in `approximate`.
+What *cannot fail* is told in §13.2. Three cases that it does not see: the call of a predicate value, so
+no `map` after a change; `get_array` and `set_array`, which fail for a missing element; and a result that is given to a variable which
+may have a value already. Take a new variable, and compare it after `with_buffer`.
+
+**A buffer stays in its goal.** It can only be an argument of a predicate or function whose type says `buffer`
+there. It cannot be in a list or another term, sent through a channel, printed, compared with `=`, returned by a function, used by goals side by side (`|`), by a
+closure (a new process, `map`, `findall`) or by a clause of `=>`, and a predicate that takes one cannot be tabled. The
+other way round is fine: a process may have a `with_buffer` of its own. `explain` shows the calls of `put` as steps; `explain_not` cannot look into a loop
+that changes a buffer, and the program is refused.
 
 ## 15. Diagnostics
 
