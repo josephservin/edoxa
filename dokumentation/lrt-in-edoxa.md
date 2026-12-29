@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. The four operations and the comparisons of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -42,7 +42,7 @@ should look like [@MarcialRomeroEscardo2004; @MarcialRomero2004; @MarcialRomeroE
 Section 7 says what we believe can be proved. Section 8 compares with iRRAM and Arb. Section 9 proposes how the real numbers
 can become native to the language.
 
-What is described in sections 4 to 6 is implemented and tested, unless the text says otherwise. Section 7 is a draft with proof
+What is described in sections 4 to 6 is implemented and tested, unless the text says otherwise. Section 7 is, except for its last part, a draft with proof
 sketches, and section 9 is a proposal.
 
 # LRT
@@ -260,7 +260,7 @@ of the statement, for programs in which numbers are passed as goals, that is, by
 - **Completeness.** If $M$ is budgeted, every approximation of a value of $M$ is reached with some $N$. The proof should go through theorem 5.10 of Marcial-Romero and Escardó [-@MarcialRomeroEscardo2007].
 - **`evaluate`** follows one path only. For it to succeed at every precision, $M$ must also be strongly convergent, and there must be no largest budget.
 
-**These are proof sketches, not proofs, and none of it is checked by machine.** The weakest is the third.
+**These three are proof sketches, not proofs, and none of them is checked by machine.** The weakest is the third.
 
 The condition in the second is not an artefact. Let $\Omega$ be a term that never ends and
 $$M = \mathtt{if}\ \mathrm{rtest}_{0,1/2}(\mathrm{cons}_{[-1,-1/2]}\,\Omega)\ \mathtt{then}\ \mathsf{one}\ \mathtt{else}\ \mathsf{one}.$$
@@ -270,7 +270,24 @@ The programs of the library pass numbers *by value*, which is faster. Soundness 
 LRT paper itself leaves call by value open, since there are no canonical forms for partial real numbers; a budget may offer a partial
 answer, because with a fixed budget every evaluation that ends gives either an interval or "too little is known".
 
-For `precise` no such statement has been worked out. Its intervals are tested against independent computations with more digits, which is evidence and not a proof.
+## The operations of `precise`, checked by machine
+
+For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
+
+- *Operations.* If $x\in\lBrack a \rBrack$, $y\in\lBrack b \rBrack$, and the operation $\circ\in\{+,-,\cdot,/\}$ on $a$ and $b$ gives a ball $c$, then $x\circ y\in\lBrack c \rBrack$; for the quotient also $y\neq0$. The same holds for rounding, for $-x$ and for $|x|$.
+- *Comparisons.* If `below` says true, then $x<y$, and if it says false, $y\le x$. If `rtest` with the bounds $a$ and $b$ gives the answer left, then $x<b$, and if right, $a<x$; and one of the two is given unless the run stops.
+- *Expressions.* If an expression built from these operations is evaluated to a ball, no divisor in it was 0, and its value is in the ball. The proof is an induction over the expression.
+
+The numbers $x,y$ are those of any ordered field, so the real numbers are included without being constructed, and the proofs need nothing beyond the core library of Lean and its standard axioms.
+
+The theorems speak of a model, a program of some sixty lines that follows the C++ code step by step. Two gaps lie between the two. First, the model could differ from the code. So it is run against the runtime: 35,000 results for random balls, long and short, exact and wide, are equal to the last bit, and so are the 10,019 cases among
+them in which the operation stops. Four deliberate mistakes in a copy of the model, such as a missing product of the two errors, each broke a proof and were each found by the comparison. This is a test and not a proof, and it takes the arithmetic on long integers for granted, which is tested against GMP. Second, the model has integers without a limit, while the
+runtime keeps exponents in 64 bits.
+
+**The second gap hid an error.** The runtime added exponents without looking for an overflow. For $1/(2^{2^{63}}+\frac13)$ it answered `3.000 +- 0.008`, without a message. No test had come near such numbers. Now a ball whose exponent lies beyond $2^{62}-2^{40}$ in absolute value stops the program with a message, and it is proved that with this
+limit no sum of exponents in these operations overflows.
+
+Not proved yet are `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$, `min`, `max` and `limit`, and the loop of `approximate`. For the series, section 8.4 has a proof of the bound on paper. The rest is tested against independent computations with more digits, which is evidence and not a proof.
 
 # Measurements
 
@@ -554,7 +571,7 @@ test the fast one. The adequacy theorem would then be proved for `lrt`, and `pre
 
 **An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
 
-**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is not.
+**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is met for the four operations and the comparisons (section 7), but not for the functions.
 
 # Related work
 
@@ -568,7 +585,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 3 times on the constants we tried, up to 10,000 decimal places; for $e$, $\log 2$ and mostly $\sin 1$ it is faster. For $\sqrt2$ to 100,000 places the factor is 4.6.
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is tested, not proved. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations and comparisons; for the functions it is only tested. The transcendental functions exist for `precise` only. And its integers are still slower than those of GMP.
 
 # Appendix: how to repeat the measurements {-}
 

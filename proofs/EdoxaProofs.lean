@@ -5,3 +5,4 @@ import EdoxaProofs.Pattern
 import EdoxaProofs.Scope
 import EdoxaProofs.Cancel
 import EdoxaProofs.Assume
+import EdoxaProofs.Ball

@@ -36,6 +36,20 @@ open Edoxa
 #print axioms Cancel.no_lost_wakeup
 #print axioms Cancel.cancel_sound
 #print axioms Cancel.deadlock_c
+#print axioms Ball.round_sound
+#print axioms Ball.add_sound
+#print axioms Ball.sub_sound
+#print axioms Ball.neg_sound
+#print axioms Ball.abs_sound
+#print axioms Ball.mul_sound
+#print axioms Ball.div_sound
+#print axioms Ball.below_sound
+#print axioms Ball.rtest_sound
+#print axioms Ball.lit_sound
+#print axioms Ball.add_fits
+#print axioms Ball.mul_fits
+#print axioms Ball.div_fits
+#print axioms Ball.eval_sound
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"
@@ -44,3 +58,11 @@ if echo "$out" | tr ',[]' '\n\n\n' | grep -q -E "sorryAx|ofReduceBool|trustCompi
   echo "0 proved, 1 failed"; exit 1
 fi
 echo "$n proved, 0 failed"
+# The model of Ball.lean against the runtime, on random balls, if the compiler is built (../edoxac: make)
+if [ -x ../edoxac/build/edoxac ]; then
+  ../edoxac/build/edoxac balls.edoxa -o .lake/balls || exit 1
+  .lake/balls "${1:-5000}" "${2:-1}" > .lake/balls.txt || exit 1
+  lake env lean --run Compare.lean < .lake/balls.txt || exit 1
+else
+  echo "not compared with the runtime: ../edoxac/build/edoxac is missing"
+fi

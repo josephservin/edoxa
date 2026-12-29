@@ -23,6 +23,9 @@ root N A B X :-
 func tiny  rational.
 tiny = ratio 1 2 ^ 200.
 
+func squared  int -> precise -> precise.              -- X^(2^N)
+squared N X = (if N = 0 then X else squared (N - 1) (X * X)).
+
 type main  o.
 main :-
     near (x\ x = p 1 3 + p 2 7), near (x\ x = p 1 3 - p 2 7), near (x\ x = p (~ 1) 3 * p 2 7), near (x\ x = p 1 3 / p (~ 2) 7),
@@ -49,4 +52,8 @@ main :-
     try (x\ x = approximate (y\ y = precise 1 / precise 0) (ratio 1 10)),
     try (x\ x = approximate (y\ y = precise 1) (ratio 0 1)),
     try (x\ x = approximate (y\ sigma s\ (rtest (ratio 1 1) (ratio 0 1) (precise 1) s, y = precise 1)) (ratio 1 10)),
+    -- 2^(2^63): the sum of exponents would not be an int any more. It must not end with a wrong answer
+    try (x\ x = approximate (y\ sigma b\ (b = squared 62 2 * squared 62 2, y = 1 / (b + 1 / 3))) (ratio 1 10)),
+    try (x\ x = approximate (y\ sigma b\ (b = squared 62 2 * squared 62 2, ( below b (1 / 3) -> y = 1 ; y = 0 ))) (ratio 1 10)),
+    show (approximate (y\ sigma b\ (b = squared 60 2, ( below b (1 / 3) -> y = 1 ; y = 0 ))) (ratio 1 10)),
     try (x\ x = approximate (y\ y = precise 1) (ratio 1 10), precise 1 + precise 1 = _).

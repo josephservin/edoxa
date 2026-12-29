@@ -24,4 +24,7 @@ false
 failed "division by zero"
 failed "approximate: the width must be above 0"
 failed "rtest: the first bound must be below the second"
+failed "precise: the number is too large or too close to 0"
+failed "precise: the number is too large or too close to 0"
+0.0000000
 failed "precise: only inside of approximate, as in approximate (x\\ x = precise 2) Eps"

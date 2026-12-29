@@ -44,7 +44,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Debugger: `edoxac -g`, and LLDB with commands that follow clauses and processes | done (`edoxac/debug`; `edoxac/tests/debugger.sh`) |
 | Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cc`; `edoxac/tests/debugger/ports.edoxa`) |
 | Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cc`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
-| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (28 theorems); `=>`, `pi` scope and cancellation added 2026-12-22 |
+| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (42 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
 | `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; GitHub Actions CI in `.github/workflows/ci.yml` |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
@@ -525,6 +525,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 11. *Done 2026-12-28:* a trial run for computations that stop (`trial` in the library, `roundTrial` in `edoxac/runtime/bigint.cc`; a negative number of bits asks for it). After the run with 64 bits has stopped, the goal runs once with 64 bits while the error
    may grow without end; the width says how many bits to try, and nothing else. It gives up at `below`, `rtest`, `exp`, `log`, `sin`, `cos`, `arctan`, `limit`. The logistic map, 10,000 steps: 190 ms instead of 576, iRRAM 152; 3,000 steps 17 instead of 27 (paper, section 8.7).
    Growth factors below 2 were calculated and bring nothing on average.
+12. Soundness of `precise`, in Lean without Mathlib, for every ordered field (`proofs/EdoxaProofs/Ball.lean`; `sh proofs/check.sh` also compares the model with the runtime on random balls). *Done 2026-12-28:* rounding, `+` `-` `*` `/`, `abs`, `below`, `rtest`, expressions made of them, and that no exponent overflows.
+   The last found an error: `1 / (2^(2^63) + 1/3)` was `3.000 +- 0.008`; exponents are limited to about 2^62 now. *Open:* `min` and `max`, `sqrt`, `limit`; the series of `exp` and `sin` with binary splitting; `log`, `arctan`, π, which need calculus and so perhaps Mathlib; the loop of `approximate`.
 
 **How to check it**
 

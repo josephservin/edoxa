@@ -401,7 +401,8 @@ EDOXA_FN edoxa_big_ge(edoxaTerm **a) { return compareBig(a[0], a[1]) >= 0; }
 // ---------------------------------------------------------------------------
 // Balls (lib/precise_reals.edoxa): the structure ball M R E is the numbers in [M - R, M + R] * 2^E. The operations take the
 // number of bits that M may keep. Everything is rounded outwards. tests/ball_test.edoxa has the same operations in Edoxa, line
-// by line, and compares: the results are the same to the last bit.
+// by line, and compares: the results are the same to the last bit. That the result holds the right number is proved in
+// proofs/EdoxaProofs/Ball.lean, for a model which proofs/check.sh compares with this code: change both together.
 
 namespace {
 
@@ -441,9 +442,18 @@ edoxaTerm *ballOf(edoxaTerm *t) {
   }
   return t;
 }
+// No ball has a larger exponent. So the sum or difference of two, with some lengths of numbers and of bits added, is an int64_t
+// (proofs/EdoxaProofs/Ball.lean, "Exponents"). An overflow would give a wrong number, and nobody would notice
+const int64_t MaxExponent = ((int64_t)1 << 62) - ((int64_t)1 << 40);
+int64_t checkedExponent(int64_t e) {
+  if (e > MaxExponent || e < -MaxExponent) {
+    edoxa_fatal("precise: the number is too large or too close to 0");
+  }
+  return e;
+}
 Ball getBall(edoxaTerm *t) {
   t = ballOf(t);
-  return {get(t->args()[0]), get(t->args()[1]).m, edoxa_int_value(deref(t->args()[2]))};
+  return {get(t->args()[0]), get(t->args()[1]).m, checkedExponent(edoxa_int_value(deref(t->args()[2])))};
 }
 
 // With a negative number of bits the operations only estimate how the error grows (trial in the library): it may be larger
@@ -489,7 +499,7 @@ int32_t retRounded(edoxaTerm **a, int out, Ball b, int64_t bits) {
   edoxaTerm *x[3];
   x[0] = termOf(b.m);
   x[1] = termOf(r);
-  x[2] = edoxa_int(b.e);
+  x[2] = edoxa_int(checkedExponent(b.e));
   return edoxa_unify(a[out], structOf(ballOf(a[0])->cid, 3, x));
 }
 

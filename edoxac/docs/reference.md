@@ -2753,6 +2753,8 @@ main :-
 
 - **All numbers are made inside of `approximate`**, also the constants: `approximate (x\ p 2 x) Eps`, not
   `approximate (p 2) Eps`: the first operation outside is an error.
+- **The size of a number** is limited, to about 2^(2^62), and as close to 0. Beyond that the program stops with the error
+  "precise: the number is too large or too close to 0".
 - **Too few bits is not false.** If `below` or `rtest` cannot tell, the run stops as a whole, also in a `not` or a
   condition, and starts again. So G is run several times, and it cannot bind variables outside.
 - **G must only compute.** The compiler refuses a goal that reaches input or output, the clock or random numbers, or that uses a channel
