@@ -1,0 +1,6 @@
+det_open.edoxa:11: error: known/1 is declared det, but in mode (in) it is not proven to always succeed (try semidet/nondet):
+  because round((square _$1), K) at line 12 may fail
+det_open.edoxa:15: error: twice/1 is declared det, but in mode (in) it is not proven to always succeed (try semidet/nondet):
+  because X = (square K) at line 16 may fail
+det_open.edoxa:19: error: size/2 is declared det, but in mode (in, out) it is not proven to always succeed (try semidet/nondet):
+  because it may call itself without end, or stop with an error

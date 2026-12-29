@@ -1,0 +1,24 @@
+-- det promises that a call with new variables for its results succeeds. A variable that is not
+-- known to have a value may be known in part all the same.
+module det_open.
+
+kind shape ::= circle int | square int.
+type round  shape -> int -> o.
+mode round (out, in) det.                -- right: S is new
+round S K :- S = circle K.
+
+type known  int -> o.
+mode known (in) det.
+known K :- round (square _) K.
+
+type twice  int -> o.
+mode twice (in) det.
+twice K :- X = circle _, ( K > 0 -> X = square K ; true ).
+
+type size  list int -> int -> o.
+mode size (in, out) det.
+size [] 0.
+size [_ | L] N :- size L M, N is M + 1.
+
+type main  o.
+main :- known 1, twice 1, size [1] N, print N, nl.

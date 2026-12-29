@@ -1075,8 +1075,11 @@ mode lookup (out, out) nondet.        -- given nothing: a search
   the last argument). `in` means ground at the call.
 - The determinism is `semidet` (at most one solution) or `nondet` (any
   number). `det` (exactly one) and `multi` (at least one) also say that a call
-  succeeds. The compiler accepts them only where it can prove it: a clause for
-  every constructor, whose body cannot fail.
+  succeeds, if its arguments that are not input are different new variables.
+  (`mode round (out, in) det. round S K :- S = circle K.` is right, although
+  `round (square _) 1` fails.) The compiler accepts them only where it can
+  prove it: a clause for every case, whose body cannot fail, and no recursion,
+  which might not end.
 - `semidet` must be inferred `semidet`. `nondet` allows either, since a
   procedure with at most one solution keeps that promise too.
 - Each declared mode is compiled and checked, even if no call uses it: a
@@ -1108,7 +1111,7 @@ count.count/2(in, in) is semidet, cannot fail
 ```
 
 It holds for calls whose arguments that are not input are different new variables. Calls of predicate values, `not` and `pi` count as goals that may
-fail. Nothing depends on it yet.
+fail. `det` and `multi` need it, and so do changes of buffers (§14.18).
 
 `edoxac --dump` prints the inferred procedures. With `--check` it
 writes no executable. Under each `nondet` procedure it says why it may have

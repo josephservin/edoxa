@@ -1364,19 +1364,6 @@ public:
     return false;
   }
 
-  // Conservative: a clause is unconditional iff every input head argument is a
-  // distinct bare variable (no constructor match, no repeated variable).
-  bool clauseUnconditional(const Clause &C, const Pattern &In) {
-    std::set<std::string> Seen;
-    for (size_t I = 0; I < C.Head.size() && I < In.size(); ++I) {
-      if (!In[I]) continue;
-      if (!C.Head[I] || C.Head[I]->K != Term::Var) return false;
-      if (C.Head[I]->Name == "_") continue;
-      if (!Seen.insert(C.Head[I]->Name).second) return false;
-    }
-    return true;
-  }
-
   // Sound conservative check: true iff goal G can never succeed.
   bool goalAlwaysFails(const GoalP &G) {
     if (!G) return false;
@@ -1422,63 +1409,16 @@ public:
     return true;
   }
 
-  // True if clause C matches constructor Ct unconditionally at input ArgI,
-  // with all other input arguments and Ct's sub-arguments being distinct vars.
-  bool clauseMatchesCtor(const Clause &C, const Pattern &In, size_t ArgI, const Ctor &Ct) {
-    if (ArgI >= C.Head.size() || !C.Head[ArgI]) return false;
-    std::set<std::string> Seen;
-    for (size_t I = 0; I < C.Head.size() && I < In.size(); ++I) {
-      if (!In[I] || I == ArgI) continue;
-      if (!C.Head[I] || C.Head[I]->K != Term::Var) return false;
-      if (C.Head[I]->Name != "_" && !Seen.insert(C.Head[I]->Name).second) return false;
-    }
-    const TermP &T = C.Head[ArgI];
-    if (T->K != Term::Functor || (T->R != Term::RNone && T->R != Term::RCtor)) return false;
-    std::string TName = T->Name;
-    if (auto Dot = TName.rfind('.'); Dot != std::string::npos) TName = TName.substr(Dot + 1);
-    std::string CName = Ct.Name;
-    if (auto Dot = CName.rfind('.'); Dot != std::string::npos) CName = CName.substr(Dot + 1);
-    if (TName != CName || T->Args.size() != Ct.Args.size()) return false;
-    for (const auto &Sub : T->Args) {
-      if (!Sub || Sub->K != Term::Var) return false;
-      if (Sub->Name != "_" && !Seen.insert(Sub->Name).second) return false;
-    }
-    return true;
-  }
-
   bool procALO(Proc *P) {
     if (!P || !P->P || !P->P->Foreign.empty()) return false;
     if (P->P->Table) return clausesOf(P)->ALO;
-    PredDecl &D = *P->P;
-    for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
-      if (clauseUnconditional(*D.Clauses[I], P->In) && goalALO(P->Bodies[I])) {
-        return true;
+    std::vector<const Clause *> Good;
+    for (size_t I = 0; I < P->P->Clauses.size() && I < P->Bodies.size(); ++I) {
+      if (goalALO(P->Bodies[I])) {
+        Good.push_back(P->P->Clauses[I].get());
       }
     }
-    // Exhaustive constructor coverage on any single input argument of a DU kind.
-    for (size_t ArgI = 0; ArgI < P->In.size() && ArgI < D.ArgTypes.size(); ++ArgI) {
-      if (!P->In[ArgI]) continue;
-      TypeP Ty = expandType(D.ArgTypes[ArgI]);
-      if (!Ty || Ty->K != Type::Con) continue;
-      TypeDef *TD = typeDefByName(Ty->Name);
-      if (!TD || TD->K != TypeDef::DU || TD->Ctors.empty()) continue;
-      bool AllCovered = true;
-      for (const auto &Ct : TD->Ctors) {
-        bool Covered = false;
-        for (size_t I = 0; I < D.Clauses.size() && I < P->Bodies.size(); ++I) {
-          if (clauseMatchesCtor(*D.Clauses[I], P->In, ArgI, *Ct) && goalALO(P->Bodies[I])) {
-            Covered = true;
-            break;
-          }
-        }
-        if (!Covered) {
-          AllCovered = false;
-          break;
-        }
-      }
-      if (AllCovered) return true;
-    }
-    return false;
+    return coverAll(Good, P->In);
   }
 
   // ---- cannot fail ---------------------------------------------------------------
@@ -1543,15 +1483,20 @@ public:
     return alwaysMatches(T, S);
   }
 
+  const Goal *MayFail = nullptr; // the first goal, not one that is made of others, that was found not to be certain, for whyFails
   // Does G certainly not fail, when the variables in Seen are not new? Then those of G are seen
   bool goalNoFail(const GoalP &G, Names &Seen) {
     if (!G) {
       return false;
     }
     bool Ok = noFail(G, Seen);
+    if (!Ok && !MayFail && G->K != Goal::Conj) {
+      MayFail = G.get();
+    }
     see(G, Seen);
     return Ok;
   }
+  bool inBranch(const GoalP &G, Names Seen) { return goalNoFail(G, Seen); }
   // The arguments of a call that are not input are different new variables
   static bool newResults(const std::vector<TermP> &Args, const std::function<bool(size_t)> &In, const Names &Seen) {
     Names S = Seen;
@@ -1579,13 +1524,15 @@ public:
     case Goal::Conj:
       return std::all_of(G->Sub.begin(), G->Sub.end(), [&](auto &S) { return goalNoFail(S, Seen); });
     case Goal::Disj: // what a branch has bound is undone before the next one
-      return std::any_of(G->Sub.begin(), G->Sub.end(), [&](auto &S) { return noFail(S, Before); });
+      return std::any_of(G->Sub.begin(), G->Sub.end(), [&](auto &S) { return inBranch(S, Before); });
     case Goal::ITE: {
       if (G->Sub.size() < 3) {
         return false;
       }
+      const Goal *Known = MayFail;
       bool If = goalNoFail(G->Sub[0], Seen);
-      return noFail(G->Sub[1], Seen) && (If || noFail(G->Sub[2], Before));
+      MayFail = Known;
+      return inBranch(G->Sub[1], Seen) && (If || inBranch(G->Sub[2], Before));
     }
     case Goal::Some:
     case Goal::Assume:
@@ -1594,7 +1541,7 @@ public:
           see(A.Closure, Seen);
         }
       }
-      return !G->Sub.empty() && noFail(G->Sub[0], Seen);
+      return !G->Sub.empty() && inBranch(G->Sub[0], Seen);
     case Goal::Unify:
       return matchesAnything(G->A, G->B, Before) || matchesAnything(G->B, G->A, Before);
     case Goal::Call: {
@@ -1652,6 +1599,21 @@ public:
       }
     }
     return coverAll(Good, P->In);
+  }
+
+  // Why P is not proven to succeed: the first goal that may fail, in the first clause with one
+  std::string whyFails(Proc *P) {
+    for (size_t I = 0; I < P->Bodies.size() && I < P->P->Clauses.size(); ++I) {
+      Names Seen = headNames(P, I);
+      MayFail = nullptr;
+      if (!goalNoFail(P->Bodies[I], Seen)) {
+        const Goal *G = MayFail ? MayFail : P->Bodies[I].get();
+        std::string What = G->K == Goal::Unify ? G->A->str() + " = " + G->B->str() : G->K == Goal::Call ? G->str() : "a goal";
+        int Line = G->Line ? G->Line : P->P->Clauses[I]->Line;
+        return What + " at line " + std::to_string(Line) + " may fail";
+      }
+    }
+    return "";
   }
 
   // ---- buffers: a goal that fails has changed nothing -----------------------------
@@ -2354,9 +2316,10 @@ public:
       }
     }
     // Check declared modes against inferred AMO (at most one) and ALO (at least one):
-    //   det     requires AMO && ALO
+    //   det     requires AMO && ALO && NoFail
     //   semidet requires AMO
-    //   multi   requires ALO
+    //   multi   requires ALO && NoFail
+    // ALO alone takes a variable that is not known to be bound for unbound; NoFail alone accepts loops
     //   nondet  accepts any determinism
     for (auto &D : Decls) {
       std::string Head = D.MD->Name + "/" + std::to_string(D.MD->In.size());
@@ -2375,12 +2338,17 @@ public:
           Msg += "\n  hint: " + PM.Hint;
         }
         LogErrorAt(D.M->File, D.MD->Line, Msg);
-      } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi || D.MD->D == Det::CcMulti) && !D.P->ALO) {
+      } else if ((D.MD->D == Det::Det || D.MD->D == Det::Multi || D.MD->D == Det::CcMulti) &&
+                 !(D.P->ALO && clausesOf(D.P)->NoFail)) {
         std::string Msg = Head + " is declared " + detName(D.MD->D) + ", but in mode (" + modeStr(D.MD->In) +
                           ") it is not proven to always succeed (try semidet/nondet)";
         std::string Missing = D.P->P->Dynamic ? "" : missingCases(*D.P->P, D.MD->In);
         if (!Missing.empty()) {
           Msg += ":\n  because it has no clause for " + Missing;
+        } else if (clausesOf(D.P)->NoFail) {
+          Msg += ":\n  because it may call itself without end, or stop with an error";
+        } else if (std::string Why = D.P->P->Dynamic ? "" : whyFails(clausesOf(D.P)); !Why.empty()) {
+          Msg += ":\n  because " + Why;
         }
         LogErrorAt(D.M->File, D.MD->Line, Msg);
       } else if ((D.MD->D == Det::Failure || D.MD->D == Det::Erroneous) && !procAlwaysFails(D.P)) {
