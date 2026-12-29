@@ -446,9 +446,29 @@ Ball getBall(edoxaTerm *t) {
   return {get(t->args()[0]), get(t->args()[1]).m, edoxa_int_value(deref(t->args()[2]))};
 }
 
+// With a negative number of bits the operations only estimate how the error grows (trial in the library): it may be larger
+// than the number, products of two errors are left out, and nothing is proven. 32 bits of the error count
+void roundTrial(Ball &b, int64_t bits) {
+  if (int64_t k = lengthOf(b.m.m) - bits; k > 0) {
+    b.m = shifted(b.m, -k);
+    b.r = addMag(shiftedUp(b.r, (size_t)k), {1});
+    b.e = plus(b.e, k);
+  }
+  if (int64_t k = lengthOf(b.r) - 32; k > 0) {
+    b.r = magnitudeShifted(addMag(shiftRight(b.r, (size_t)k), {1}), k);
+  }
+  const int64_t Most = 1 << 21; // more bits are not tried anyway
+  if (b.e > Most || b.e < -Most || lengthOf(b.r) > Most) {
+    tooFew();
+  }
+}
+
 // b with at most so many bits, and 32 for the error. One that says next to nothing, wider than 1 and than half of its
 // number, stops the run: its exponent could grow beyond all bounds
 void roundTo(Ball &b, int64_t bits) {
+  if (bits < 0) {
+    return roundTrial(b, -bits);
+  }
   int64_t k = std::max(lengthOf(b.m.m) - bits, lengthOf(b.r) - 32);
   if (k > 0) {
     bool exact = b.r.empty() && !anyBelow(b.m.m, (size_t)k);
@@ -489,7 +509,7 @@ int32_t addBalls(edoxaTerm **a, bool minus) {
   // Digits far below the last one of the result are cut off
   int64_t e = x.isZero()   ? y.e
               : y.isZero() ? x.e
-                           : std::max(std::min(x.e, y.e), std::max(x.e + lengthOf(x.m.m), y.e + lengthOf(y.m.m)) - bits - 2);
+                           : std::max(std::min(x.e, y.e), std::max(x.e + lengthOf(x.m.m), y.e + lengthOf(y.m.m)) - std::abs(bits) - 2);
   moveTo(x, e);
   moveTo(y, e);
   return retRounded(a, 3, {add(x.m, y.m, false), addMag(x.r, y.r), e}, bits);
@@ -505,12 +525,14 @@ EDOXA_FN edoxa_ball_mul(edoxaTerm **a) {
   int64_t bits = edoxa_int_value(deref(a[2]));
   if (deref(a[0]) == deref(a[1])) { // a square takes less time
     z.m = mul(x.m, x.m);
-    z.r = addMag(mulMag(addMag(x.m.m, x.m.m), x.r), mulMag(x.r, x.r));
+    z.r = mulMag(addMag(x.m.m, x.m.m), x.r);
+    z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, x.r));
     z.e = plus(x.e, x.e);
   } else {
     Ball y = getBall(a[1]);
     z.m = mul(x.m, y.m);
-    z.r = addMag(addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r)), mulMag(x.r, y.r));
+    z.r = addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r));
+    z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, y.r));
     z.e = plus(x.e, y.e);
   }
   return retRounded(a, 3, std::move(z), bits);
@@ -519,19 +541,19 @@ EDOXA_FN edoxa_ball_mul(edoxaTerm **a) {
 EDOXA_FN edoxa_ball_div(edoxaTerm **a) {
   Ball x = getBall(a[0]), y = getBall(a[1]), z;
   int64_t bits = edoxa_int_value(deref(a[2]));
-  if (y.isZero()) {
+  if (y.isZero() && bits > 0) {
     edoxa_fatal("division by zero");
   }
-  if (cmpMag(y.m.m, y.r) <= 0) {
+  if (bits < 0 ? y.m.m.empty() : cmpMag(y.m.m, y.r) <= 0) {
     tooFew();
   }
-  int64_t k = std::max<int64_t>(0, bits + lengthOf(y.m.m) - lengthOf(x.m.m) + 2);
+  int64_t k = std::max<int64_t>(0, std::abs(bits) + lengthOf(y.m.m) - lengthOf(x.m.m) + 2);
   Mag rest;
   divMag(magnitudeShifted(x.m.m, k), y.m.m, z.m.m, rest);
   z.m.neg = x.m.neg != y.m.neg && !z.m.m.empty();
   Mag t = magnitudeShifted(addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r)), k);
   if (!t.empty()) { // divided, and rounded up
-    Mag d = mulMag(y.m.m, subMag(y.m.m, y.r)), over;
+    Mag d = mulMag(y.m.m, bits < 0 ? y.m.m : subMag(y.m.m, y.r)), over;
     divMag(t, d, z.r, over);
     if (!over.empty()) {
       z.r = addMag(z.r, {1});

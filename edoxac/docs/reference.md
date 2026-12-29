@@ -2722,8 +2722,8 @@ main :- evaluate_line (y\ y = f (f (line_ratio (ratio 43 64)))) (ratio 1 1000000
 
 `accumulate precise_reals` gives the type `precise`: an interval that holds the number, computed at once and rounded
 outwards. `approximate` runs a whole computation with 64 bits. If they do not suffice, it runs it again
-with more: as many as the width of the interval shows to be missing, or twice as many if the run had to stop at a comparison or
-at a number that is hardly known.
+with more: as many as the width of the interval shows to be missing, or, if the run had to stop at a comparison or
+at a number that is hardly known, as many as a trial run shows to be needed, or else twice as many.
 
 ```edoxa
 accumulate precise_reals.
@@ -2752,7 +2752,7 @@ main :-
 | `rtest L R X S` | S is `left` if X < R, and `right` if X > L, where L < R. Between them both are right, and one or both are found |
 
 - **All numbers are made inside of `approximate`**, also the constants: `approximate (x\ p 2 x) Eps`, not
-  `approximate (p 2) Eps`, which is an error.
+  `approximate (p 2) Eps`: the first operation outside is an error.
 - **Too few bits is not false.** If `below` or `rtest` cannot tell, the run stops as a whole, also in a `not` or a
   condition, and starts again. So G is run several times, and it cannot bind variables outside.
 - **G must only compute.** The compiler refuses a goal that reaches input or output, the clock or random numbers, or that uses a channel
@@ -2783,7 +2783,7 @@ main :-
 
   main :- approximate (x\ x = limit e_to) (ratio 1 10 ^ 50) = R, print R, nl.
   ```
-- A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.004 s, 3,000 take 0.03 s.
+- A number that is used twice is computed once, unlike an `exact`. 1,000 steps of the map above take 0.003 s, 3,000 take 0.02 s, 10,000 take 0.2 s.
   `examples/logistic.edoxa` compares it with `real`.
 
 ### 14.18 Buffers: numbers that are changed in place

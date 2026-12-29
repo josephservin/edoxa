@@ -467,7 +467,7 @@ The new code was compared with GMP on several hundred thousand rounds. This foun
 `approximate` doubled the number of bits until the interval was narrow enough. For 10,000 decimal places about 33,220 bits are needed, but 32,768 are just too few, so that the last run had 65,536. Now a run that ends with too wide an interval says how much is missing. If the
 ball was less than $2^w$ wide with $P$ bits, and must be less than $2^{w-k}$, the next run has $P+k$ bits and a few to spare. For most computations this suffices: 64 bits, and then one run with 33,247.
 
-Two cases need care. A run that had to stop, at a comparison or at a number that is hardly known, has no width, and the bits are doubled as before. And a bit more does not always halve the width: $\sqrt{x-x}$ gains one bit for two. So a third run goes by what the
+Two cases need care. A run that had to stop, at a comparison or at a number that is hardly known, has no width, and the bits are doubled as before (see section 8.7 for what came later). And a bit more does not always halve the width: $\sqrt{x-x}$ gains one bit for two. So a third run goes by what the
 second has gained, and doubles the bits if that was less than a quarter of a bit for each. The estimate only decides how long the computation takes. Whether an interval is narrow enough is checked as before.
 
 | Task | Places | doubled | estimated | iRRAM | estimated / iRRAM |
@@ -501,6 +501,32 @@ second has gained, and doubles the bits if that was less than a quarter of a bit
 
 The gain is 1.3 to 1.5 at 50 places, and 2.4 to 4.3 from 1,000 on. It depends on how far the old number of bits lay above what was needed. The logistic map gains nothing: its runs with too few bits stop on the way, so they give no width. There `precise` stays 2.7 to 3.9 times slower than iRRAM.
 
+## After a trial run for computations that stop
+
+Each step of the logistic map costs two bits. So 10,000 steps need 20,020 bits, and with these one run takes 151 ms, as long as iRRAM needs in all. But `approximate` took 576 ms: the runs with 64 to 16,384 bits stopped on the way, and the last one had 32,768, far more than needed.
+
+Another growth factor does not help. We calculated the total time for factors from 1.25 to 2, from the measured times of single runs. None was better than 2 on average: a smaller one wastes less in the last run, but stops more often before. It only makes the worst case milder.
+
+What helps is to find out how many bits get lost, without the bits. When the run with 64 bits has stopped, the same computation runs once more with 64 bits, in a mode where the error may grow larger than the number. A ball $m \pm r$ is then no longer a statement about a number. But the errors still grow about
+as they do in a run with enough bits, if they are added to first order only: for a product $|x|r_y+|y|r_x$, without $r_xr_y$, which would square an error once it is large. At the end the ball is about $2^w$ wide. If $2^t$ is asked for, the next run has $64+(w-t)$ bits and 3% to spare.
+
+The trial proves nothing, and its result is thrown away. It only proposes a number of bits. The run after it is an ordinary one, with all its checks, and if it stops, the bits are doubled as before. This was tested with wrong proposals, 65 and 40,000 bits: the answers stay right. A trial must not follow a
+decision that depends on the numbers, for these are meaningless. So it gives up at `below` and `rtest`, and also at `exp`, `log`, `sin`, `arctan` and `limit`, whose steps depend on the size of the argument. It covers `+`, `-`, `*`, `/`, `sqrt`, `min`, `max` and exact numbers.
+
+| Steps | before | with trial | iRRAM | with trial / iRRAM |
+|---:|---:|---:|---:|---:|
+| 60 | 0.342 | 0.262 | 0.065 | 4.0 |
+| 1,000 | 3.46 | 3.29 | 1.22 | 2.7 |
+| 3,000 | 27.2 | 16.9 | 10.2 | 1.6 |
+| 5,000 | 112 | 43.2 | 29.3 | 1.5 |
+| 8,100 | 121 | 118 | 89.1 | 1.3 |
+| 10,000 | 576 | 190 | 152 | 1.3 |
+
+: Times in milliseconds, measured in turn in one session (median of 7 runs).
+
+The gain depends on how far the doubled number of bits lay above what was needed: 8,100 steps need 16,220 bits, just below 16,384, and gain almost nothing. The time for 60 steps fell for another reason, too: a whole number such as the 4 and the 1 in the formula is no longer rounded, since it always fits. What remains on short numbers is the work around
+the arithmetic. A trial that gives up is lost time, at most that of one more run with 64 bits: $\mathrm e^x$ for the $x$ after 5,000 steps takes 120 ms instead of 113. The constants of section 8.6 did not change.
+
 ## Against earlier LRT
 
 On 60 steps, `precise` takes 0.3 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
@@ -528,7 +554,7 @@ test the fast one. The adequacy theorem would then be proved for `lrt`, and `pre
 
 **An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
 
-**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 3 to 4 the first condition is met. The second is not.
+**When to stop.** We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is not.
 
 # Related work
 

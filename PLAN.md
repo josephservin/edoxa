@@ -522,6 +522,9 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    `tests/errors/literals*.edoxa`). A literal is an `int` or a `real` wherever that reading is possible, so older programs keep their meaning. Not declared for `rational`, `exact`, `bigint` and `line`, which could have them too.
 10. *Done 2026-12-28:* printing. `print` shows `between Lo Hi` as `1.41421356 +- 5e-9`, one number as `5` or `3/8` (`showInterval` in `edoxac/runtime/bigint.cc`; reference §14.15); `precise_to_decimal G N` gives N places. `edoxac/tests/intervals_test.edoxa`
    checks that 5,520 intervals lie inside of what is shown. Recognised by the name `between` with two rationals, so another type with such a constructor is shown in the same way.
+11. *Done 2026-12-28:* a trial run for computations that stop (`trial` in the library, `roundTrial` in `edoxac/runtime/bigint.cc`; a negative number of bits asks for it). After the run with 64 bits has stopped, the goal runs once with 64 bits while the error
+   may grow without end; the width says how many bits to try, and nothing else. It gives up at `below`, `rtest`, `exp`, `log`, `sin`, `cos`, `arctan`, `limit`. The logistic map, 10,000 steps: 190 ms instead of 576, iRRAM 152; 3,000 steps 17 instead of 27 (paper, section 8.7).
+   Growth factors below 2 were calculated and bring nothing on average.
 
 **How to check it**
 

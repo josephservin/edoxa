@@ -10,10 +10,12 @@ kind precise  type.
 incomparable precise.
 private type ball  bigint -> bigint -> int -> precise.
 
--- How many binary digits M may have. approximate sets it
+-- How many binary digits M may have. approximate sets it. In a trial (see there) the number is negative
 private type precision  int -> o.
-private func bits  int.
-bits = N :- ( once (precision P) -> N = P ; error "precise: only inside of approximate, as in approximate (x\\ x = precise 2) Eps" ).
+private func bits  int.                             -- not in a trial: it stops there
+bits = N :- N = bits_or_trial, ( N < 0 -> error too_few ; true ).
+private func bits_or_trial  int.
+bits_or_trial = N :- ( once (precision P) -> N = P ; error "precise: only inside of approximate, as in approximate (x\\ x = precise 2) Eps" ).
 -- The bits do not suffice. This must not be a failure: not and else would take it for "false"
 private func too_few  string.
 too_few = "precise: more bits are needed".
@@ -33,10 +35,10 @@ extern runtime {
     private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
 }
 private func rounded  bigint -> bigint -> int -> precise.
-rounded M R E = ball_round (ball M R E) bits.
+rounded M R E = ball_round (ball M R E) bits_or_trial.
 
 func precise  int -> precise.
-precise N = rounded (big N) zero 0.
+precise N = ball (big N) zero 0.                    -- an int has fewer than 64 bits
 literals precise, decimal.                          -- 4 and 0.25, where a precise is expected
 private func decimal  string -> int -> precise.     -- decimal "25" (~ 2) is 0.25
 decimal S K = X :-
@@ -49,7 +51,7 @@ precise_ratio Q = ball (numerator Q) zero 0 / ball (denominator Q) zero 0.
 -- and for each use. The steps are limited, for enclose may never come to an end
 func from_exact  exact -> precise.
 from_exact Q = X :-
-    P = bits,
+    P = abs bits_or_trial,
     ( enclose Q (ratio 1 2 ^ P) (1000 + 100 * P) = between Lo Hi -> true ; error too_few ),
     aligned (precise_ratio Lo) (precise_ratio Hi) M R N S E, X = between_ends (M - R) (N + S) E.
 
@@ -58,13 +60,13 @@ func ~  precise -> precise.
 func -  precise -> precise.
 - X = ~ X.
 func +  precise -> precise -> precise.
-X + Y = ball_add X Y bits.
+X + Y = ball_add X Y bits_or_trial.
 func -  precise -> precise -> precise.
-X - Y = ball_sub X Y bits.
+X - Y = ball_sub X Y bits_or_trial.
 func *  precise -> precise -> precise.
-X * Y = ball_mul X Y bits.
+X * Y = ball_mul X Y bits_or_trial.
 func /  precise -> precise -> precise.
-X / Y = ball_div X Y bits.
+X / Y = ball_div X Y bits_or_trial.
 
 func abs  precise -> precise.
 abs (ball M R E) = ball (abs M) R E.
@@ -79,9 +81,10 @@ between_ends A B E = rounded (A + B) (B - A) (E - 1).
 -- be computed. For x >= m - r >= 0, sqrt x is at most r / sqrt m away from sqrt m
 func sqrt  precise -> precise.
 sqrt (ball M R E) = X :-
-    ( M + R < zero -> error "sqrt: the number is negative" ; true ),
-    K = 2 * max 0 (bits - bit_length M div 2 + 2) + E mod 2, F = (E - K) div 2,
-    ( M < R -> X = between_ends zero (isqrt (shift (M + R) K) + big 1) F
+    P = bits_or_trial,
+    ( M + R < zero -> error "sqrt: the number is negative" ; P < 0, M =< zero -> error too_few ; true ),
+    K = 2 * max 0 (abs P - bit_length M div 2 + 2) + E mod 2, F = (E - K) div 2,
+    ( P > 0, M < R -> X = between_ends zero (isqrt (shift (M + R) K) + big 1) F
     ; M = zero -> X = ball zero zero 0
     ; A = shift M K, S = isqrt A, ( S * S = A -> C = zero ; C = big 1 ),
       X = rounded S ((shift R K + S - big 1) div S + C) F ).
@@ -238,7 +241,7 @@ widened M R E N = ball M R E + ball zero (big 1) (~ N).
 private type aligned  precise -> precise -> bigint -> bigint -> bigint -> bigint -> int -> o.
 aligned (ball M R E) (ball N S F) M1 R1 N1 S1 G :-
     ( M = zero, R = zero -> G = F ; N = zero, S = zero -> G = E
-    ; G = max (min E F) (max (E + bit_length M) (F + bit_length N) - bits - 2) ),
+    ; G = max (min E F) (max (E + bit_length M) (F + bit_length N) - abs bits_or_trial - 2) ),
     moved M R (E - G) M1 R1, moved N S (F - G) N1 S1.
 private type moved  bigint -> bigint -> int -> bigint -> bigint -> o.
 moved M R K M1 R1 :-
@@ -248,13 +251,13 @@ moved M R K M1 R1 :-
 -- below X Y: true if X < Y, false if X >= Y. For equal numbers no number of bits suffices,
 -- unless both are known exactly
 type below  precise -> precise -> o.
-below X Y :- X - Y = ball M R _, ( M + R < zero -> true ; M >= R -> fail ; error too_few ).
+below X Y :- bits > 0, X - Y = ball M R _, ( M + R < zero -> true ; M >= R -> fail ; error too_few ).
 
 -- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L
 type rtest  rational -> rational -> precise -> side -> o.
 rtest L R X S :-
     ( L >= R -> error "rtest: the first bound must be below the second" ; true ),
-    X - precise_ratio R = ball M1 R1 _, X - precise_ratio L = ball M2 R2 _,
+    bits > 0, X - precise_ratio R = ball M1 R1 _, X - precise_ratio L = ball M2 R2 _,
     ( M1 + R1 >= zero, M2 - R2 =< zero -> error too_few ; true ),
     ( M1 + R1 < zero, S = left ; M2 - R2 > zero, S = right ).
 
@@ -280,8 +283,18 @@ approximate_from G Eps T P L = R :-
       ( Z = finished -> C ? found (ball M D E), narrow M D E T Lo Hi,
           ( Hi - Lo =< Eps -> R = between Lo Hi
           ; W = bit_length D + 1 + E, R = approximate_from G Eps T (more_bits P (W - T - 2) W L) (run P W) )
-      ; Z = failed Why, Why = too_few -> R = approximate_from G Eps T (2 * P) no_run
+      ; Z = failed Why, Why = too_few ->
+          ( P = 64, trial G W, K = W - T - 2, N = 64 + K + K div 32 + 16, N > 64, N =< most -> true ; N = 2 * P ),
+          R = approximate_from G Eps T N no_run
       ; Z = failed Why, error Why ) ).
+-- A run that stops does not say how many bits it takes, and with twice as many the last run may have far too many. trial G W: with
+-- 64 bits the ball would be about 2^W wide, if errors could grow without end. The computation goes on with numbers that mean
+-- nothing, but whose errors grow about as those of the right ones. So it only says which number of bits to try; and it stops
+-- (and trial fails) at everything that depends on the numbers, as below and exp. Known are + - * /, sqrt, min, max and exact numbers
+private type trial  (precise -> o) -> int -> o.
+trial G W :-
+    buffered 1 C, start (precision (~ 64) => ( G X -> C ! found X ; C ! none )) H, await H Z, Z = finished,
+    C ? found (ball _ D E), W = bit_length D + 1 + E.
 private func most  int.
 most = 1048576.
 -- run P W: with P bits the ball was less than 2^W wide, about

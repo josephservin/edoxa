@@ -49,4 +49,4 @@ main :-
     try (x\ x = approximate (y\ y = precise 1 / precise 0) (ratio 1 10)),
     try (x\ x = approximate (y\ y = precise 1) (ratio 0 1)),
     try (x\ x = approximate (y\ sigma s\ (rtest (ratio 1 1) (ratio 0 1) (precise 1) s, y = precise 1)) (ratio 1 10)),
-    try (x\ x = approximate (y\ y = precise 1) (ratio 1 10), precise 1 = _).
+    try (x\ x = approximate (y\ y = precise 1) (ratio 1 10), precise 1 + precise 1 = _).

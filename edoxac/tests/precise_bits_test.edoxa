@@ -13,6 +13,27 @@ holds S G Q D :-
     Eps = ratio (big 1) (big 10 ^ D),
     ( approximate G Eps = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< Eps -> true ; printf "wrong: %s, %d places\n" [s S, i D] ).
 
+-- Runs that stop: a trial says how many bits to try. The same with exp 0 as a factor, at which the trial gives up, so that the
+-- bits are doubled. The two intervals must have a number in common
+func map  int -> precise -> precise.
+map N X = (if N = 0 then X else map (N - 1) (4 * X * (1 - X))).
+func newton  int -> precise -> precise.
+newton N X = (if N = 0 then X else newton (N - 1) ((X + 2 / X) / 2)).
+func tent  int -> precise -> precise.
+tent N X = Y :- ( N = 0 -> Y = X ; below X 0.5 -> Y = tent (N - 1) (2 * X) ; Y = tent (N - 1) (2 - 2 * X) ).
+func inverse  int -> precise -> precise.
+inverse N X = (if N = 0 then X else inverse (N - 1) (1 / X - 1)).
+func ends  int -> precise -> precise.
+ends N X = (if N = 0 then X else ends (N - 1) (max (4 * X * (1 - X)) (min X 0.1))).
+func roots  int -> precise -> precise.
+roots N X = (if N = 0 then X else roots (N - 1) (4 * sqrt X * (1 - sqrt X))).
+type same  string -> (precise -> o) -> o.
+same S G :-
+    Eps = ratio 1 10000000,
+    ( approximate G Eps = between A B, approximate (x\ sigma y\ (G y, x = y * exp 0)) Eps = between C D,
+      A =< D, C =< B, B - A =< Eps, D - C =< Eps -> true
+    ; printf "wrong: %s\n" [s S] ).
+
 type each  list A -> (A -> o) -> o.
 each [] _.
 each [X | L] G :- G X, each L G.
@@ -30,6 +51,13 @@ main :-
         holds "cancelled" (x\ x = exp (precise 30 + third) - exp (precise 30 + third) + third) (ratio 1 3) d,
         holds "limit" (x\ x = limit (n\ third + precise_ratio (ratio (big 1) (big 2 ^ (n + 1))))) (ratio 1 3) d )),
     print "awkward numbers", nl,
+    each [1, 20, 31, 32, 33, 100, 700, 2500] (n\ (
+        same "map" (x\ x = map n third), same "map of a decimal" (x\ x = map n 0.3), same "map of 1/2" (x\ x = map n 0.5),
+        same "map of an exact" (x\ x = map n (from_exact (exact_sqrt (ratio 1 2)))),
+        same "newton" (x\ x = newton n third), same "tent" (x\ x = tent n third), same "tent of map" (x\ x = tent 5 (map n third)),
+        same "inverse" (x\ x = inverse n (sqrt 2)), same "ends" (x\ x = ends n third), same "roots" (x\ x = roots n third),
+        same "a divisor" (x\ x = map 50 (1 / (3 + map n third))) )),
+    print "runs that stop", nl,
     -- the limit of 2^20 bits is tried before the answer is unknown
     ( approximate (x\ x = root 6 (third - third)) (ratio (big 1) (big 10 ^ 9000)) = unknown -> print "unknown" ; print "known" ), nl,
     ( approximate (x\ ( below (third - third) (precise 0) -> x = precise 1 ; x = precise 2 )) (ratio 1 2) = unknown -> print "unknown" ; print "known" ), nl.
