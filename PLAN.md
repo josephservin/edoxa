@@ -355,7 +355,7 @@ all); at 100 million the program stops with "stack overflow: the recursion is to
 4. **Small things missing in the library:** `bool` (the sieve declares a kind of its own); `length` as a
    function; lower case and classes of characters (letter, digit); a range of numbers `[A, ..., B]`.
 5. **Arrays** are persistent: each `set_array` copies a path. A mutable array that one
-   process owns would make the sieve faster and smaller.
+   process owns would make the sieve faster and smaller. Designed 2026-12-28: "Buffers".
 
 ### Exact numbers
 
@@ -514,7 +514,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 6. *Done 2026-12-28:* binary splitting with bit-burst (Brent and Zimmermann, *Modern Computer Arithmetic*, §4.9) for `exp`, `sin`, `cos`, and so for `log` and `arctan`, at
    every length; the proof of the bound and the tests are in the paper, section 8.4. 10,000 places: e 9 ms instead of 57, sin 1 12 instead of 154, log 2 35 instead
    of 112, arctan 1/3 55 instead of 218. Rectangular splitting (§4.4.3) is not needed any more.
-7. Not begun: a number theoretic transform for products (tried: faster than Karatsuba from 50,000 to 80,000 bits, 4 times at 2^20). Toom-Cook 3 was tried in a simple
+7. Not begun: a number theoretic transform for products, in Edoxa if "Buffers" allows it (tried in C++: faster than Karatsuba from 50,000 to 80,000 bits, 4 times at 2^20). Toom-Cook 3 was tried in a simple
    version and is not worth a step of its own: no gain below 250,000 bits.
 
 **How to check it**
@@ -536,6 +536,125 @@ all. A wrong bound given to `limit` gives a wrong interval: only a proof can exc
 - *What is new here?* Real PCF, LRT, ERC (Park et al., arXiv 1608.05787) and Clerical (Bauer, Park and Simpson, arXiv 2409.11946) are
   functional or imperative. One search found no logic language with exact reals; that needs a proper review of
   the literature. A candidate: answers of `rtest` as solutions of a relation, with failure kept apart from too few bits.
+
+### Buffers: numbers that are changed in place
+
+*Status: designed 2026-12-28, not begun. To approve first.*
+
+**Why.** Arrays are persistent: each `set_array` copies a path of a tree. That suits programs that go back, and is too slow for
+numerical loops. Measured on 2026-12-28 (M3 Max), the same loops in Edoxa and in C:
+
+| Loop | Edoxa | C | Factor |
+|---|---:|---:|---:|
+| 20 million steps of `(X * W + N) mod p`, no array | 87 ms | 65 ms | 1.3 |
+| 409,600 updates of an `array int` | 61 ms | 0.3 ms | about 200 |
+
+The code for numbers is good; the store is missing. With one, the sieve, matrices, dynamic programming, and the fast multiplication of long integers
+could be written in Edoxa.
+
+**The programs.** A buffer lives inside of one goal, as a channel does under `nu`:
+
+```prolog
+accumulate buffers.
+
+type cross_out  int -> int -> int -> buffer -> o.
+cross_out K Step N B :- ( K > N -> true ; put K 1 B, cross_out (K + Step) Step N B ).
+
+type sieve  int -> int -> buffer -> o.
+sieve P N B :-
+    ( P * P > N -> true
+    ; ( at P B = 0 -> cross_out (P * P) P N B ; true ), sieve (P + 1) N B ).
+
+main :- with_buffer 1001 (b\ (sieve 2 1000 b, buffer_to_array b A)), get_array 997 A X, print X, nl.
+```
+
+| Name | Meaning |
+|---|---|
+| `with_buffer N (b\ G)` | G with a new buffer of N zeros; it is gone when G ends |
+| `at I B` | the element I, counted from 0 |
+| `put I X B` | the element I becomes X |
+| `buffer_size B` | N |
+| `buffer_to_array B A`, `array_to_buffer A I B` | copy all of it out; copy an array in, from the place I on |
+| `big_to_buffer Z K B`, `buffer_to_big K B` | the digits of a `bigint` >= 0 to the base 2^K, and back with carries |
+
+The elements are `int`, 64 bits each, side by side. A place that does not exist is an error, not a failure, so `at` and `put` are `det`.
+
+**The meaning: no goal may see a change that should not have happened.** If a goal fails, Edoxa goes back, but a change in place would remain. Instead of undoing
+changes, which costs time and memory for each, the compiler refuses the programs in which it could be noticed:
+
+> *After a write, nothing may fail, up to the end of the goal of `with_buffer`.*
+
+A *writer* is a predicate that reaches `put` (or another goal that writes) with a buffer that it was given. Then:
+
+1. a writer has at most one solution and *cannot fail* (see below), and the same holds for each goal that follows a write in the same body;
+2. a writer cannot stand in the condition of `->`, in `not`, `once`, `findall`, or in a choice `;` without a condition. Conditions may read;
+3. What comes after `with_buffer` may fail: the buffer is out of reach by then.
+
+*Cannot fail* is not what the compiler knows as `det` today. It proves `det` only without recursion: `count K N :- ( K > N -> true ; count (K + 1) N )`, declared
+`det`, is refused as "not proven to always succeed" (tried 2026-12-28), and every loop over a buffer has this form. A loop that never ends does not succeed, but it does not fail either, and only failure matters here. So a new
+analysis is needed: assume that no procedure can fail, take the claim back where a body may fail, and repeat until nothing changes (a greatest fixpoint, as the inference of "at most one solution" is already).
+
+Under these rules a program means the same as one that hands an array from goal to goal, with `set_array` in place of `put`. So `with_buffer` *only computes*, as seen from outside: it may stand
+in `check`, in tabled predicates and in the goals of `approximate`, as long as the buffer is made inside.
+
+**The buffer does not leave its goal.** A second process, a clause or a proof that kept one could see the changes. The compiler refuses:
+
+- `buffer` as an argument of another type (`list buffer`, `channel buffer`) or of a constructor, and as the type for a type variable; so `=` on
+  two buffers, `print`, and storing one in a map are refused as well;
+- a variable of the type `buffer` that is not an argument of the clause or bound by `with_buffer`: `with_buffer 5 (b\ X = b)`;
+- a goal for a new process, a clause added by `=>`, an argument of `explain` or of a tabled predicate that holds one;
+- in the first version, a closure that writes, other than the one given to `with_buffer`: `foreach (i\ put i 0 B) L`. Loops are written as
+  recursive predicates, as above, which are compiled to loops.
+
+One buffer under two names needs no rule: both mean the same store, and the order of the goals says which value is read.
+
+**Operations on words.** Edoxa has no operations on bits yet. New in `builtin`, each one machine instruction or two: `bit_and`, `bit_or`, `bit_xor`, `bit_not`,
+`shift_left`, `shift_right` (zeros come in), and for the 64 bits read as a number >= 0: `word_less X Y`, `word_mul_high X Y` (the upper half of the product; the lower one is `wrap_mul`).
+Useful by themselves, for hashes and sets of small numbers.
+
+**In the compiler and the runtime**
+
+- *Runtime:* a new cell with a pointer to N words outside of the collected heap; the collector only frees it, and counts its size. The words hold no pointers, so nothing in them is marked.
+- *Code:* `at` and `put` become a comparison with the size and one load or store, without a call. If the size is read anew in each step, a loop costs about one load more; to be measured before
+  anything cleverer.
+- *Check:* `src/check/infer.cc` gets the analysis "cannot fail"; `src/check/buffers.cc` uses it, with "at most one solution", for rules 1 and 2. The messages name the way to the write, as those of `repeats` do.
+
+**The first use: products of long integers.** A number theoretic transform modulo p = 2^64 − 2^32 + 1, in Edoxa. The trial in C++ (2026-12-28) takes 0.22 ms for 98,304 bits, against 0.38 ms with Karatsuba's
+method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
+
+- A `*` that chooses between the runtime and the Edoxa function must ask for the lengths first. That may not cost short numbers more than 5%.
+- Division and square root in `mag.h` multiply inside of the runtime, and would not become faster by themselves. For long numbers they
+  would have to be written in Edoxa too, by Newton's method. A transform in C++ would serve them all at once.
+
+**Steps**, each useful without the next:
+
+1. The operations on words.
+2. The analysis "cannot fail", with tests of its own. It is the part most likely to hold surprises, so it comes before the buffers.
+3. `buffers`: cell, `at`, `put`, the copies, and the check with its messages. The sieve as the example.
+4. The transform in Edoxa, in a test, compared with the runtime's products and timed against the C++ trial. **To decide then:** at most twice the time of C++, it goes into `bigints`; else
+   the transform is written in `mag.h`, and buffers stay for users.
+5. `*` of `bigint` and `precise` for long numbers; then division and square root.
+
+**How to check it**
+
+- each rule has a program that breaks it in `tests/errors/`; the most important ones: a write and then a test that fails, a write in a condition, `b` that leaves by a variable, by a list, by a polymorphic predicate;
+- random programs of `put` and `at` give the same as the same programs with `set_array` and `get_array`;
+- the runs under collector stress, preemption and parallel workers; many large buffers one after the other do not fill the memory;
+- step 3 has reached its aim if the 409,600 updates take at most 1 ms (now 61).
+
+**What was considered and not chosen**
+
+- *Undo the changes on failure* (a trail). It would allow every program. But each write would have to note the old value, and a loop of a million writes would keep a million notes.
+- *Let the changes stay, and say so in the manual.* Simple, but then the order in which clauses are tried changes the answers, silently.
+- *A new name for each state*, as with the unique modes of Mercury: `put I X B0 B1`, and the compiler proves that B0 is not used again. It is the cleanest to read as logic, but needs a new analysis through all calls. The rule above needs only the smaller analysis "cannot fail".
+- *Change an `array` in place when nobody else holds it.* No change to the language, but the collector does not count references, and a program would become 200 times slower for a reason that nobody sees.
+
+**Open, to decide**
+
+- *The names*: `buffer`, `at`, `put`, `with_buffer`. `at` and `put` are short, but the nearest declaration wins, so a program with its own `put` still works.
+- *Buffers of `real`*, for matrices: left for later here, as a second type `real_buffer`.
+- *Closures that write*, for `foreach`: only if the recursive loops prove to be a burden.
+- *Should `det` mean "does not fail"*, so that loops can be declared `det`? As in Mercury, where a `det` predicate may run for ever. Today the manual says that a call of it succeeds. Not needed for buffers.
 
 ### Private names in modules
 
