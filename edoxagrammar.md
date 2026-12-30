@@ -383,6 +383,82 @@ dclause     ::= atom | atom ':-' goal | 'pi' bound_var '\' dclause
 1. **Equations:** `f(X) = R :- G.` desugars to `f(X, Result) :- G, Result = R.`.
 2. **Definite Clause Grammars (DCG):** `H --> B.` expands to `H(S0, S) :- B'.`, threading input list differences. `{ Goal }` escapes into standard logic goals consuming no tokens.
 
+### Exact Real Numbers: the Grammar of LRT
+
+The type `creal` of exact real numbers is based on LRT, the *Language for Redundant Test* of J. R. Marcial-Romero and M. H. Escardó (2007): Real PCF without its parallel conditional. Its amended grammar, with rational numbers $q,a,b,l,r$, $-1\le a\le b\le1$ (for $\mathrm{tail}$, $a<b$) and $l<r$, is
+
+$$\begin{array}{rcll}
+t &::=& \mathtt{nat} \mid \mathtt{bool} \mid \mathtt{real} \mid t \to t & \text{types}\\[4pt]
+P &::=& x \mid \lambda x{:}t.P \mid P\,P \mid \mathrm Y P & \text{as in PCF}\\
+  &\mid& n \mid \mathtt{true} \mid \mathtt{false} \mid (+1)(P) \mid (-1)(P) \mid (=0)(P) & \text{as in PCF}\\
+  &\mid& \mathtt{if}\ P\ \mathtt{then}\ P\ \mathtt{else}\ P & \text{as in PCF}\\
+  &\mid& \mathrm{cons}_{[a,b]}(P) \mid \mathrm{tail}_{[a,b]}(P) \mid \mathrm{rtest}_{l,r}(P) & \text{as in LRT}\\[4pt]
+  &\mid& q \mid f(P,\dots,P) & \text{added: rational numbers, operations}\\
+  &\mid& \mathtt{let}\ x=P\ \mathtt{in}\ P \mid \mathrm{limit}(P) & \text{added: } x \text{ is one number; limits}\\[4pt]
+f &::=& + \mid - \mid \times \mid / \mid \min \mid \max \mid \mathrm{abs} \mid \mathrm{sqrt} \mid \exp \mid \log \mid \sin \mid \cos \mid \arctan \mid \pi
+\end{array}$$
+
+LRT itself has the interval $[-1,1]$ as its type of real numbers; here $\mathtt{real}$ is the whole line, and $\mathrm{cons}$ and $\mathrm{tail}$ cut off at $-1$ and $1$. In Edoxa these are terms and goals of the grammar above:
+
+```ebnf
+creal_term  ::= integer | real                       (* exact: 0.1 is 1/10 *)
+            |   variable | head { arg }              (* with a creal as result *)
+            |   creal_term ( '+' | '-' | '*' | '/' ) creal_term
+            |   ( '~' | '-' ) creal_term
+            |   creal_term '^' int_term              (* also negative *)
+            |   ( 'min' | 'max' ) creal_arg creal_arg
+            |   function creal_arg
+            |   'creal' int_arg | 'creal_ratio' ratio_arg | 'creal_pi'
+            |   'rcons' interval creal_arg           (* cons *)
+            |   'rtail' interval creal_arg           (* tail *)
+            |   'rlimit' function_arg                (* limit *)
+            |   '(' 'if' goal 'then' creal_term 'else' creal_term ')'
+            |   '(' creal_term ')'
+
+function    ::= 'abs' | 'sqrt' | 'exp' | 'log' | 'sin' | 'cos' | 'arctan'
+
+creal_goal  ::= 'rtest' ratio_arg ratio_arg creal_arg   (* a condition *)
+            |   variable '=' creal_term                 (* let *)
+
+interval    ::= '[' ratio_term ',' ratio_term ']'
+```
+
+`creal_arg`, `ratio_arg`, `int_arg` and `function_arg` are an `arg` of §4 with the type `creal`, `rational`, `int` and `int -> creal`; `ratio_term` and `int_term` are a term of that type.
+
+| LRT | Edoxa | Note |
+|---|---|---|
+| $\mathtt{nat}$, $\mathtt{bool}$, $\mathtt{real}$ | `int`, `o`, `creal` | the type `real` of Edoxa is floating point |
+| $\lambda x{:}t.P$, $P\,P$ | `x\ P`, `P P` | arguments are passed by value, except that of `rcons` |
+| $\mathrm Y P$ | a function that calls itself | `one = rcons [0, 1] one.` |
+| $\mathrm{cons}_{[a,b]}(P)$ | `rcons [A, B] P` | in $[a,b]$ whatever $P$ is; $P$ is computed only if more than $[a,b]$ is asked for |
+| $\mathrm{tail}_{[a,b]}(P)$ | `rtail [A, B] P` | the inverse of `rcons [A, B]` |
+| $\mathrm{rtest}_{l,r}(P)$ | `rtest L R P` | true only if $P<r$, false only if $P>l$; between them either |
+| $\mathtt{let}\ x=P\ \mathtt{in}\ Q$ | `X = P`, and then `Q` | |
+| $\mathrm{limit}(P)$ | `rlimit P`, `limit P` | the program answers for $\lvert P\,n-x\rvert\le2^{-n}$ |
+| parallel conditional | – | not in LRT: `rtest` takes its place |
+
+A number that is written out is a `creal` only where one is expected, as in `X + 0.1` with X a `creal`. Alone, `X = 0.1 + 0.2` is an equation between floating-point numbers; `X = creal_ratio 0.1 + 0.2` is one between exact ones.
+
+These names are not keywords. No `accumulate` is needed: a program that uses `creal`, `creal_ratio`, `creal_pi`, `rcons`, `rtail`, `rtest` or `rlimit`, and does not declare that name itself, gets the module `creals`. The compiler refuses intervals and bounds that are written out and wrong (`rcons [0.5, 0.25] M`, `rtest 1 0 M`), and `=` between two terms of the type `creal` that both have a value, for equality of real numbers cannot be decided.
+
+```prolog
+module lrt_example.
+
+-- the average of two numbers of [-1, 1], a program of LRT
+func average  creal -> creal -> creal.
+average X Y = rcons [(I + J - 4) / 4, (I + J) / 4] (average (rtail (third I) X) (rtail (third J) Y)) :-
+    I = third_of X, J = third_of Y.
+func third_of  creal -> rational.
+third_of X = ( if rtest (~ 1 / 2) 0 X then 0 else ( if rtest 0 (1 / 2) X then 1 else 2 ) ).
+func third  rational -> list rational.
+third I = [(I - 2) / 2, I / 2].
+
+type main  o.
+main :- print (digits (average (1 / 3) (sin 1 - 1 / 2)) 20), nl.
+```
+
+The meaning of the constructs is in the reference (§14.19), and that of the amended LRT with its proofs in `dokumentation/lrt-in-edoxa.pdf` (sections 7.1 and 9.3).
+
 ---
 
 ## 6. Complete Operator Precedence Table
