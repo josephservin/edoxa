@@ -665,7 +665,39 @@ The new transform starts at about 58,000 bits. Its time grows in steps, since it
 
 : Times in milliseconds, measured in turn in one session (median of 5 processes).
 
-For 10,000 places and for the logistic map nothing changes, since the numbers are too short. Long quotients remain a weakness: for a divisor of 1,109,474 bits Edoxa takes 9.5 ms and GMP 5.3. The code agrees with GMP on 183,000 rounds, and on products of numbers of up to 33 million bits all of which are 1. Other processors keep the transform of section 8.5.
+For 10,000 places and for the logistic map nothing changes, since the numbers are too short. Long quotients remained a weakness: for a divisor of 1,109,474 bits Edoxa took 9.5 ms and GMP 5.3 (see section 8.11). The code agrees with GMP on 183,000 rounds, and on products of numbers of up to 33 million bits all of which are 1. Other processors keep the transform of section 8.5.
+
+## After long quotients are divided by Newton's method
+
+Division by halves makes many products of all lengths, among them many that are too short for the transform. For long numbers the quotient is now found with the inverse of the divisor, and that by Newton's method [@BrentZimmermann2010]: from an approximation $x_1$ of half the length to $1/d$ follows $x = x_1 - x_1(d x_1 - 1)$ of the whole length, with an
+error of about the square of the former. Two properties of the transform make this fast. It gives products modulo $B^L-1$ by nature, with $B=2^{64}$. Since $d x_1$ is known to be close to a power of $B$, and the remainder of a division is known to be short, $L$ need only be as large as what is *not* known, which halves the
+length of these transforms. And $x_1$, the inverse and the divisor each occur in several products, but are transformed only once. The quotient is computed in blocks, whose number, mostly two or three, is chosen by an estimate of the time; then the inverse needs only the length of a block.
+
+Each block of the quotient is wrong by less than 7 at first. This follows from bounds which are written down in the program (`runtime/mag.h`) and checked by hand; the remainder shows how much is missing, so that **quotient and remainder are exact**.
+
+| Bits | quotient, before | now | GMP |
+|---:|---:|---:|---:|
+| 66,569 | 166 | 142 | 179 |
+| 133,137 | 456 | 333 | 472 |
+| 266,274 | 1,159 | 686 | 1,092 |
+| 1,109,474 | 9,547 | 4,444 | 5,350 |
+
+: Times in microseconds, the least of 300 runs or more, for a dividend of twice the length. "Before" is the state of section 8.10.
+
+The method is used from 65,000 to 80,000 bits on for a dividend of twice the length, and earlier for longer ones. At 32,767 limbs, two million bits, a quotient takes 6.3 ms, and one of GMP 10.3.
+
+| 100,000 places | before | now | iRRAM | now / iRRAM |
+|:---|---:|---:|---:|---:|
+| $\sqrt2$ | 4.23 | 3.36 | 2.08 | 1.6 |
+| $\mathrm e$ | 18.8 | 17.1 | 1,727 | 0.01 |
+| $\log2$ | 89.9 | 87.4 | 834 | 0.1 |
+| $\sin1$ | 21.0 | 19.1 | 5,448 | 0.004 |
+| $\arctan\frac13$ | 125 | 119 | 2,507 | 0.05 |
+| $\pi$ | 127 | 121 | 112 | 1.1 |
+
+: Times in milliseconds, measured in turn in one session (median of 5 processes).
+
+Nothing changes for 10,000 places. The code agrees with GMP on several hundred thousand rounds, with two compilers and on both families of processors (x86-64 under emulation), among them 3,500 with numbers of up to 20,000 limbs. The method serves both transforms.
 
 ## Against earlier LRT
 
@@ -728,7 +760,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3.3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.9).
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP in long quotients, and their speed on processors of the x86-64 family has not been measured.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And the speed of its integers on processors of the x86-64 family has not been measured.
 
 # Appendix: how to repeat the measurements {-}
 

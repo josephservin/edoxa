@@ -379,5 +379,49 @@ inline void product(Word *r, const Word *a, size_t an, const Word *b, size_t bn)
   join(r, an + bn, x.get(), n);
 }
 
+// Products modulo B^limbs - 1, with B = 2^64, for numbers whose transforms are kept
+struct Cyclic {
+  size_t limbs; // so many words has the transform
+  Plan plans[3];
+  static const size_t Room = 4; // so many limbs more than `limbs` are written
+  using Image = std::unique_ptr<double[]>;
+
+  static bool fits(size_t limbs, size_t shorter) { return shorter <= Most && transform_fp::length(limbs, 1) <= (size_t)1 << Levels; }
+  static size_t third(size_t n) { return n % 3 ? n : n / 3; }
+  Cyclic(size_t atLeast, size_t) // so many limbs; and the length of the shorter number of each product
+      : limbs(transform_fp::length(atLeast, 1)),
+        plans{{field(0), limbs, third(limbs)}, {field(1), limbs, third(limbs)}, {field(2), limbs, third(limbs)}} {}
+  Image image(const Word *a, size_t an) const { // an <= limbs
+    Image x(new double[3 * limbs]);
+    for (size_t j = 0; j < 3; ++j) {
+      plans[j].split(x.get() + j * limbs, a, an);
+      plans[j].forward(x.get() + j * limbs);
+    }
+    return x;
+  }
+  void product(Word *r, Image &a, const Image &b) const { // a is used up
+    for (size_t j = 0; j < 3; ++j) {
+      const Field &f = plans[j].f;
+      double *x = a.get() + j * limbs;
+      const double *y = b.get() + j * limbs;
+      for (size_t i = 0; i < limbs; i += 2) {
+        store(x + i, f.mul(load(x + i), f.reduce(load(y + i))));
+      }
+      plans[j].backward(x);
+    }
+    join(r, limbs + Room, a.get(), limbs);
+    Word c = 0;
+    for (size_t i = 0; i < Room; ++i) { // what is above is worth the same below
+      Wide s = (Wide)r[i] + r[limbs + i] + c;
+      r[i] = (Word)s;
+      c = (Word)(s >> 64);
+    }
+    for (size_t i = Room; c; ++i) { // a carry at the end begins again below
+      i = i == limbs ? 0 : i;
+      c = !++r[i];
+    }
+  }
+};
+
 } // namespace transform_fp
 #endif

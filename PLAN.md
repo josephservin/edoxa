@@ -529,7 +529,10 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    innermost loops for x86-64 too, with plain `mul`, so for every such processor. llvm-mca predicts 1.8 cycles for a limb of a product on Skylake and Alder Lake, 2.6 to 3.0 on
    Zen 2 to 4, and 1.0 to 1.3 for one of a sum. That is no measurement, and the thresholds are those of the M3. Found on the way: without `volatile`, g++ left out loops whose carry
    is not used, for ARM64 as well (products were wrong; not with clang, which `make` uses). *Open:* to measure on real x86 machines, and `mulx`, `adcx`, `adox` there; the transform
-   with doubles for AVX2; division by Newton's method, for at 1.1 million bits GMP divides 1.8 times as fast; lengths 5 * 2^m; Toom-4.
+   with doubles for AVX2; lengths 5 * 2^m; Toom-4.
+   *Done 2026-12-29:* division by Newton's method (`divNewton`, `inverseNewton` in `mag.h`): products modulo B^L - 1, transforms that are kept (`Cyclic` in both transforms),
+   the quotient in two or three blocks. Used from 1,000 to 1,300 limbs (65,000 to 80,000 bits) on, for any shape as an estimate says (`newtonBlock`). 1.1 million bits: 4.4 ms
+   instead of 9.5, GMP 5.3; from about 2,000 limbs on faster than GMP (paper, section 8.11). The loops in assembly are now raw strings, one instruction in a line.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
@@ -785,7 +788,7 @@ method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
    | 65,536 | 4,194,304 | 154,368 / 15,402 / 9,571 | 108,147 / 10,798 / 6,047 | 305,464 / 105,590 / 23,502 | 210,075 / 90,368 / 23,369 |
 
    Up to 520 limbs products and roots stay as they were; quotients gain at some lengths (64 limbs: 8.5 µs before, 4.4 now). `precise`: up to 7% at 10,000 places, 1.3 to 1.9 times at 100,000 (paper, section 8.5). Newton's method for division was not built: reckoned as 4.5 products of the length of the
-   divisor, it would gain only from about a million bits on.
+   divisor, it would gain only from about a million bits on. (Built after all on 2026-12-29: with products modulo B^L - 1 and kept transforms it takes 2 to 3 products and gains from 65,000 to 80,000 bits on.)
    `tests/mag_test.cc` now reaches the transform. It found a subtraction in the first version that was wrong for words from p on: hardly ever with random digits, but with long runs of 0 and 1. No simple number was found that shows it, so the ordinary tests cannot. So: run it after each change of `mag.h` or `transform.h`.
 
 **How to check it**

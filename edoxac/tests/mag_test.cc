@@ -37,6 +37,30 @@ static void check(const char *what, const Mag &a, const Z &z) {
   }
 }
 
+// Division by Newton's method, by itself: also for lengths at which divMag does not use it
+template <class C> static void newton(const char *what, const Mag &a, Mag b, size_t k) {
+  size_t n = b.size(), m = a.size() - n + 1;
+  size_t s = (size_t)__builtin_clzll(b.back());
+  b = shiftLeft(b, s);
+  Mag u = shiftLeft(a, s), q(m);
+  u.resize(n + m);
+  Z x(u), y(b), z, w;
+  std::vector<Limb> i = inverseNewton<C>(b.data() + n - k, k);
+  Mag d(b.begin() + (ptrdiff_t)(n - k), b.end()), one(2 * k + 1), p = mulMag(d, Mag(i.data(), i.data() + i.size()));
+  one.back() = 1;
+  p = cmpMag(p, one) < 0 ? subMag(one, p) : subMag(p, one);
+  if (p.size() > k + 1 || (p.size() == k + 1 && p.back() > 1)) { // 2 B^k and more
+    printf("wrong: inverse, %s\n", what);
+    exit(1);
+  }
+  divNewton<C>(q.data(), u.data(), b.data(), n, m, k);
+  trim(q);
+  trim(u);
+  mpz_tdiv_qr(z.z, w.z, x.z, y.z);
+  check(what, q, z);
+  check(what, u, w);
+}
+
 int main(int c, char **v) {
   double seconds = c > 1 ? atof(v[1]) : 10;
   rnd.seed(c > 2 ? strtoull(v[2], nullptr, 10) : 1);
@@ -94,6 +118,13 @@ int main(int c, char **v) {
       mpz_tdiv_qr(z.z, w.z, x.z, y.z);
       check("quotient", q, z);
       check("rest", r, w);
+      if (a.size() >= b.size()) {
+        size_t most = std::min(b.size(), a.size() - b.size() + 1), k = std::max<size_t>(most / (1 + below(4)), 1);
+        newton<transform::Cyclic>("division by Newton's method", a, b, k);
+#ifdef EDOXA_FP_TRANSFORM
+        newton<transform_fp::Cyclic>("division by Newton's method, with doubles", a, b, k);
+#endif
+      }
       q = a;
       check("small rest", ofLimb(divSmall(q, b[0] | 1)), (mpz_set(w.z, Z(Mag{b[0] | 1}).z), mpz_tdiv_qr(z.z, w.z, x.z, w.z), w));
       check("small quotient", q, z);

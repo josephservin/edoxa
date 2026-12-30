@@ -261,4 +261,48 @@ inline void product(Word *r, const Word *a, size_t an, const Word *b, size_t bn)
   join(r, an + bn, x.get(), plan.n, k);
 }
 
+// Products modulo B^limbs - 1, with B = 2^64, for numbers whose transforms are kept. The number of digits is divisible by 64, so
+// that they end with a limb
+struct Cyclic {
+  unsigned k;
+  Plan plan;
+  size_t limbs;
+  static const size_t Room = 2; // so many limbs more than `limbs` are written
+  using Image = std::unique_ptr<Word[]>;
+
+  static size_t length(size_t limbs, unsigned k) {
+    size_t n = 256;
+    while (n * k < limbs * 64) {
+      n *= 2;
+    }
+    return n / 4 * 3 * k >= limbs * 64 ? n / 4 * 3 : n;
+  }
+  static size_t third(size_t n) { return n % 3 ? n : n / 3; }
+  Cyclic(size_t atLeast, size_t shorter) // so many limbs; and the length of the shorter number of each product
+      : k(digitBits(shorter)), plan(length(atLeast, k), third(length(atLeast, k))), limbs(plan.n / 64 * k) {}
+  Image image(const Word *a, size_t an) const { // an <= limbs
+    Image x(new Word[plan.n]);
+    split(x.get(), plan.n, a, an, k);
+    plan.forward(x.get());
+    return x;
+  }
+  void product(Word *r, Image &a, const Image &b) const { // a is used up
+    for (size_t i = 0; i < plan.n; ++i) {
+      a[i] = mul(a[i], b[i]);
+    }
+    plan.backward(a.get());
+    join(r, limbs + Room, a.get(), plan.n, k);
+    Word c = 0;
+    for (size_t i = 0; i < Room; ++i) { // what is above is worth the same below
+      Wide s = (Wide)r[i] + r[limbs + i] + c;
+      r[i] = (Word)s;
+      c = (Word)(s >> 64);
+    }
+    for (size_t i = Room; c; ++i) { // a carry at the end begins again below
+      i = i == limbs ? 0 : i;
+      c = !++r[i];
+    }
+  }
+};
+
 } // namespace transform

@@ -133,6 +133,9 @@ const size_t TransformFrom = 400;
 const double OldTransform = 0.33;
 #endif
 
+// Division by Newton's method, and the inverse for it from this length on. The first must be larger by more than 1
+const size_t NewtonFrom = 800, InverseFrom = 400;
+
 inline void trim(Mag &a) {
   while (!a.empty() && !a.back()) {
     a.pop_back();
@@ -153,120 +156,381 @@ inline int cmpN(const Limb *a, const Limb *b, size_t n) {
 }
 #ifdef EDOXA_FAST_LIMBS
 // Four limbs at a time, for n > 0, a multiple of 4, with the carry of the processor, which C++ cannot name: about 0.8 cycles
-// for a limb of a sum and 1.2 for one of a product (Apple M3), a third of what the loops in C++ take
-// `volatile`: GCC leaves out an __asm__ whose results are not used, even if it writes to memory
+// for a limb of a sum and 1.2 for one of a product (Apple M3), a third of what the loops in C++ take.
+// `volatile`: GCC leaves out an __asm__ whose results are not used, even if it writes to memory.
+// Addition and its twin subtraction are the same but for the instructions that add or subtract: a change of one belongs into
+// the other as well
 #ifdef __aarch64__
 
-// r = a + b + c or a - b - c; the carry or borrow in c
-#define EDOXA_FOUR_LIMBS(OP, START, IF)                                                                                           \
-  __asm__ volatile(START "\n1:\n"                                                                                                 \
-          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                      \
-          "ldp %[b0], %[b1], [%[b]], #32\n ldp %[b2], %[b3], [%[b], #-16]\n"                                                      \
-          "sub %[n], %[n], #4\n" OP " %[a0], %[a0], %[b0]\n" OP " %[a1], %[a1], %[b1]\n" OP " %[a2], %[a2], %[b2]\n" OP           \
-          " %[a3], %[a3], %[b3]\n"                                                                                                \
-          "stp %[a0], %[a1], [%[r]], #32\n stp %[a2], %[a3], [%[r], #-16]\n"                                                      \
-          "cbnz %[n], 1b\n cset %[c], " IF "\n"                                                                                   \
-          : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), \
-            [a3] "=&r"(a3), [b0] "=&r"(b0), [b1] "=&r"(b1), [b2] "=&r"(b2), [b3] "=&r"(b3)                                        \
-          :                                                                                                                       \
-          : "cc", "memory")
+// r = a + b + c; the carry in c
 inline Limb addFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
   Limb a0, a1, a2, a3, b0, b1, b2, b3;
-  EDOXA_FOUR_LIMBS("adcs", "cmp %[c], #1", "cs");
+  __asm__ volatile(R"(
+    // the carry from c into the flags
+    cmp   %[c], #1
+  1:
+    // four limbs of a and four of b
+    ldp   %[a0], %[a1], [%[a]], #32
+    ldp   %[a2], %[a3], [%[a], #-16]
+    ldp   %[b0], %[b1], [%[b]], #32
+    ldp   %[b2], %[b3], [%[b], #-16]
+    sub   %[n], %[n], #4
+
+    adcs  %[a0], %[a0], %[b0]
+    adcs  %[a1], %[a1], %[b1]
+    adcs  %[a2], %[a2], %[b2]
+    adcs  %[a3], %[a3], %[b3]
+
+    stp   %[a0], %[a1], [%[r]], #32
+    stp   %[a2], %[a3], [%[r], #-16]
+    cbnz  %[n], 1b
+    // the carry from the flags into c
+    cset  %[c], cs
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3),
+      [b0] "=&r"(b0), [b1] "=&r"(b1), [b2] "=&r"(b2), [b3] "=&r"(b3)
+    :
+    : "cc", "memory");
   return c;
 }
+// r = a - b - c; the borrow in c. Here the processor's carry says that there is none
 inline Limb subFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
   Limb a0, a1, a2, a3, b0, b1, b2, b3;
-  EDOXA_FOUR_LIMBS("sbcs", "cmp xzr, %[c]", "cc");
+  __asm__ volatile(R"(
+    // the borrow from c into the flags
+    cmp   xzr, %[c]
+  1:
+    // four limbs of a and four of b
+    ldp   %[a0], %[a1], [%[a]], #32
+    ldp   %[a2], %[a3], [%[a], #-16]
+    ldp   %[b0], %[b1], [%[b]], #32
+    ldp   %[b2], %[b3], [%[b], #-16]
+    sub   %[n], %[n], #4
+
+    sbcs  %[a0], %[a0], %[b0]
+    sbcs  %[a1], %[a1], %[b1]
+    sbcs  %[a2], %[a2], %[b2]
+    sbcs  %[a3], %[a3], %[b3]
+
+    stp   %[a0], %[a1], [%[r]], #32
+    stp   %[a2], %[a3], [%[r], #-16]
+    cbnz  %[n], 1b
+    // the borrow from the flags into c
+    cset  %[c], cc
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3),
+      [b0] "=&r"(b0), [b1] "=&r"(b1), [b2] "=&r"(b2), [b3] "=&r"(b3)
+    :
+    : "cc", "memory");
   return c;
 }
-#undef EDOXA_FOUR_LIMBS
 
-// r += a * x + c or r -= a * x + c; the limb above in c. First the lower halves of the products, then the upper ones and c:
-// so only the second row of additions has to wait for the four limbs before
-#define EDOXA_FOUR_PRODUCTS(FIRST, NEXT, IF)                                                                                      \
-  __asm__ volatile("1:\n"                                                                                                         \
-          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                      \
-          "ldp %[r0], %[r1], [%[r]]\n ldp %[r2], %[r3], [%[r], #16]\n"                                                            \
-          "mul %[l0], %[a0], %[x]\n mul %[l1], %[a1], %[x]\n mul %[l2], %[a2], %[x]\n mul %[l3], %[a3], %[x]\n"                   \
-          "umulh %[a0], %[a0], %[x]\n umulh %[a1], %[a1], %[x]\n umulh %[a2], %[a2], %[x]\n umulh %[a3], %[a3], %[x]\n"           \
-          "sub %[n], %[n], #4\n" FIRST " %[r0], %[r0], %[l0]\n" NEXT " %[r1], %[r1], %[l1]\n" NEXT                                \
-          " %[r2], %[r2], %[l2]\n" NEXT " %[r3], %[r3], %[l3]\n cinc %[a3], %[a3], " IF "\n" FIRST                                \
-          " %[r0], %[r0], %[c]\n" NEXT " %[r1], %[r1], %[a0]\n" NEXT " %[r2], %[r2], %[a1]\n" NEXT                                \
-          " %[r3], %[r3], %[a2]\n cinc %[c], %[a3], " IF "\n"                                                                     \
-          "stp %[r0], %[r1], [%[r]], #32\n stp %[r2], %[r3], [%[r], #-16]\n"                                                      \
-          "cbnz %[n], 1b\n"                                                                                                       \
-          : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2),               \
-            [a3] "=&r"(a3), [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3), [r0] "=&r"(r0), [r1] "=&r"(r1),       \
-            [r2] "=&r"(r2), [r3] "=&r"(r3)                                                                                        \
-          : [x] "r"(x)                                                                                                            \
-          : "cc", "memory")
+// r += a * x + c; the limb above in c. First the lower halves of the products, then the upper ones and c: so only the second
+// row of additions has to wait for the four limbs before
 inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb a0, a1, a2, a3, l0, l1, l2, l3, r0, r1, r2, r3;
-  EDOXA_FOUR_PRODUCTS("adds", "adcs", "cs");
+  __asm__ volatile(R"(
+  1:
+    // four limbs of a and four of r
+    ldp   %[a0], %[a1], [%[a]], #32
+    ldp   %[a2], %[a3], [%[a], #-16]
+    ldp   %[r0], %[r1], [%[r]]
+    ldp   %[r2], %[r3], [%[r], #16]
+
+    // the lower halves of the products in l0 to l3
+    mul   %[l0], %[a0], %[x]
+    mul   %[l1], %[a1], %[x]
+    mul   %[l2], %[a2], %[x]
+    mul   %[l3], %[a3], %[x]
+    // the upper halves in a0 to a3
+    umulh %[a0], %[a0], %[x]
+    umulh %[a1], %[a1], %[x]
+    umulh %[a2], %[a2], %[x]
+    umulh %[a3], %[a3], %[x]
+    sub   %[n], %[n], #4
+
+    // the lower halves into r; the carry into the last upper half
+    adds  %[r0], %[r0], %[l0]
+    adcs  %[r1], %[r1], %[l1]
+    adcs  %[r2], %[r2], %[l2]
+    adcs  %[r3], %[r3], %[l3]
+    cinc  %[a3], %[a3], cs
+    // c and the upper halves into r, one limb higher; the last one is the new c
+    adds  %[r0], %[r0], %[c]
+    adcs  %[r1], %[r1], %[a0]
+    adcs  %[r2], %[r2], %[a1]
+    adcs  %[r3], %[r3], %[a2]
+    cinc  %[c], %[a3], cs
+
+    stp   %[r0], %[r1], [%[r]], #32
+    stp   %[r2], %[r3], [%[r], #-16]
+    cbnz  %[n], 1b
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3),
+      [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3),
+      [r0] "=&r"(r0), [r1] "=&r"(r1), [r2] "=&r"(r2), [r3] "=&r"(r3)
+    : [x] "r"(x)
+    : "cc", "memory");
   return c;
 }
+// r -= a * x + c, in the same way
 inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb a0, a1, a2, a3, l0, l1, l2, l3, r0, r1, r2, r3;
-  EDOXA_FOUR_PRODUCTS("subs", "sbcs", "cc");
+  __asm__ volatile(R"(
+  1:
+    // four limbs of a and four of r
+    ldp   %[a0], %[a1], [%[a]], #32
+    ldp   %[a2], %[a3], [%[a], #-16]
+    ldp   %[r0], %[r1], [%[r]]
+    ldp   %[r2], %[r3], [%[r], #16]
+
+    // the lower halves of the products in l0 to l3
+    mul   %[l0], %[a0], %[x]
+    mul   %[l1], %[a1], %[x]
+    mul   %[l2], %[a2], %[x]
+    mul   %[l3], %[a3], %[x]
+    // the upper halves in a0 to a3
+    umulh %[a0], %[a0], %[x]
+    umulh %[a1], %[a1], %[x]
+    umulh %[a2], %[a2], %[x]
+    umulh %[a3], %[a3], %[x]
+    sub   %[n], %[n], #4
+
+    // the lower halves from r; the borrow into the last upper half
+    subs  %[r0], %[r0], %[l0]
+    sbcs  %[r1], %[r1], %[l1]
+    sbcs  %[r2], %[r2], %[l2]
+    sbcs  %[r3], %[r3], %[l3]
+    cinc  %[a3], %[a3], cc
+    // c and the upper halves from r, one limb higher; the last one is the new c
+    subs  %[r0], %[r0], %[c]
+    sbcs  %[r1], %[r1], %[a0]
+    sbcs  %[r2], %[r2], %[a1]
+    sbcs  %[r3], %[r3], %[a2]
+    cinc  %[c], %[a3], cc
+
+    stp   %[r0], %[r1], [%[r]], #32
+    stp   %[r2], %[r3], [%[r], #-16]
+    cbnz  %[n], 1b
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3),
+      [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3),
+      [r0] "=&r"(r0), [r1] "=&r"(r1), [r2] "=&r"(r2), [r3] "=&r"(r3)
+    : [x] "r"(x)
+    : "cc", "memory");
   return c;
 }
-#undef EDOXA_FOUR_PRODUCTS
 
 #else // x86-64: `dec` and `lea` leave the carry alone, `mul` does not
 
-// r = a + b + c or a - b - c; the carry or borrow in c
-#define EDOXA_FOUR_LIMBS(OP)                                                                                                      \
-  __asm__ volatile("shrq $2, %[n]\n negq %[c]\n 1:\n"                                                                             \
-          "movq (%[a]), %[a0]\n movq 8(%[a]), %[a1]\n movq 16(%[a]), %[a2]\n movq 24(%[a]), %[a3]\n" OP                           \
-          " (%[b]), %[a0]\n" OP " 8(%[b]), %[a1]\n" OP " 16(%[b]), %[a2]\n" OP " 24(%[b]), %[a3]\n"                               \
-          "movq %[a0], (%[r])\n movq %[a1], 8(%[r])\n movq %[a2], 16(%[r])\n movq %[a3], 24(%[r])\n"                              \
-          "leaq 32(%[a]), %[a]\n leaq 32(%[b]), %[b]\n leaq 32(%[r]), %[r]\n"                                                     \
-          "decq %[n]\n jnz 1b\n movl $0, %k[c]\n adcq $0, %[c]\n"                                                                 \
-          : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), \
-            [a3] "=&r"(a3)                                                                                                        \
-          :                                                                                                                       \
-          : "cc", "memory")
+// r = a + b + c; the carry in c
 inline Limb addFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
   Limb a0, a1, a2, a3;
-  EDOXA_FOUR_LIMBS("adcq");
+  __asm__ volatile(R"(
+    shrq  $2, %[n]
+    # the carry from c into the flags
+    negq  %[c]
+  1:
+    # four limbs of a
+    movq  (%[a]), %[a0]
+    movq  8(%[a]), %[a1]
+    movq  16(%[a]), %[a2]
+    movq  24(%[a]), %[a3]
+    # and four of b
+    adcq  (%[b]), %[a0]
+    adcq  8(%[b]), %[a1]
+    adcq  16(%[b]), %[a2]
+    adcq  24(%[b]), %[a3]
+
+    movq  %[a0], (%[r])
+    movq  %[a1], 8(%[r])
+    movq  %[a2], 16(%[r])
+    movq  %[a3], 24(%[r])
+
+    leaq  32(%[a]), %[a]
+    leaq  32(%[b]), %[b]
+    leaq  32(%[r]), %[r]
+    decq  %[n]
+    jnz   1b
+    # the carry from the flags into c: `movl` leaves them alone, `xorl` would not
+    movl  $0, %k[c]
+    adcq  $0, %[c]
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3)
+    :
+    : "cc", "memory");
   return c;
 }
+// r = a - b - c; the borrow in c
 inline Limb subFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
   Limb a0, a1, a2, a3;
-  EDOXA_FOUR_LIMBS("sbbq");
+  __asm__ volatile(R"(
+    shrq  $2, %[n]
+    # the borrow from c into the flags
+    negq  %[c]
+  1:
+    # four limbs of a
+    movq  (%[a]), %[a0]
+    movq  8(%[a]), %[a1]
+    movq  16(%[a]), %[a2]
+    movq  24(%[a]), %[a3]
+    # and four of b
+    sbbq  (%[b]), %[a0]
+    sbbq  8(%[b]), %[a1]
+    sbbq  16(%[b]), %[a2]
+    sbbq  24(%[b]), %[a3]
+
+    movq  %[a0], (%[r])
+    movq  %[a1], 8(%[r])
+    movq  %[a2], 16(%[r])
+    movq  %[a3], 24(%[r])
+
+    leaq  32(%[a]), %[a]
+    leaq  32(%[b]), %[b]
+    leaq  32(%[r]), %[r]
+    decq  %[n]
+    jnz   1b
+    # the borrow from the flags into c: `movl` leaves them alone, `xorl` would not
+    movl  $0, %k[c]
+    adcq  $0, %[c]
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3)
+    :
+    : "cc", "memory");
   return c;
 }
-#undef EDOXA_FOUR_LIMBS
 
-// r += a * x + c or r -= a * x + c; the limb above in c. First the four products, the last one in rdx and rax; then c and
-// their upper halves are added to the lower ones, and what that makes to r or taken from it
-#define EDOXA_FOUR_PRODUCTS(FIRST, NEXT)                                                                                          \
-  __asm__ volatile("shrq $2, %[n]\n 1:\n"                                                                                         \
-          "movq (%[a]), %%rax\n mulq %[x]\n movq %%rax, %[l0]\n movq %%rdx, %[h0]\n"                                              \
-          "movq 8(%[a]), %%rax\n mulq %[x]\n movq %%rax, %[l1]\n movq %%rdx, %[h1]\n"                                             \
-          "movq 16(%[a]), %%rax\n mulq %[x]\n movq %%rax, %[l2]\n movq %%rdx, %[h2]\n"                                            \
-          "movq 24(%[a]), %%rax\n mulq %[x]\n"                                                                                    \
-          "addq %[c], %[l0]\n adcq %[h0], %[l1]\n adcq %[h1], %[l2]\n adcq %[h2], %%rax\n adcq $0, %%rdx\n"                       \
-          "movq (%[r]), %[h0]\n movq 8(%[r]), %[h1]\n movq 16(%[r]), %[h2]\n movq 24(%[r]), %[c]\n" FIRST                         \
-          " %[l0], %[h0]\n" NEXT " %[l1], %[h1]\n" NEXT " %[l2], %[h2]\n" NEXT " %%rax, %[c]\n adcq $0, %%rdx\n"                  \
-          "movq %[h0], (%[r])\n movq %[h1], 8(%[r])\n movq %[h2], 16(%[r])\n movq %[c], 24(%[r])\n movq %%rdx, %[c]\n"            \
-          "leaq 32(%[a]), %[a]\n leaq 32(%[r]), %[r]\n decq %[n]\n jnz 1b\n"                                                      \
-          : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c), [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2),               \
-            [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2)                                                                        \
-          : [x] "r"(x)                                                                                                            \
-          : "rax", "rdx", "cc", "memory")
+// r += a * x + c; the limb above in c. First the four products, the last one in rdx and rax; then c and their upper halves
+// are added to the lower ones, and that sum to r
 inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb l0, l1, l2, h0, h1, h2;
-  EDOXA_FOUR_PRODUCTS("addq", "adcq");
+  __asm__ volatile(R"(
+    shrq  $2, %[n]
+  1:
+    # the products of four limbs of a: h0:l0, h1:l1, h2:l2 and rdx:rax
+    movq  (%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l0]
+    movq  %%rdx, %[h0]
+
+    movq  8(%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l1]
+    movq  %%rdx, %[h1]
+
+    movq  16(%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l2]
+    movq  %%rdx, %[h2]
+
+    movq  24(%[a]), %%rax
+    mulq  %[x]
+
+    # c and the upper halves to the lower ones: rdx:rax:l2:l1:l0 = a * x + c
+    addq  %[c], %[l0]
+    adcq  %[h0], %[l1]
+    adcq  %[h1], %[l2]
+    adcq  %[h2], %%rax
+    adcq  $0, %%rdx
+
+    # four limbs of r, in h0, h1, h2 and c
+    movq  (%[r]), %[h0]
+    movq  8(%[r]), %[h1]
+    movq  16(%[r]), %[h2]
+    movq  24(%[r]), %[c]
+    # that sum into them; the carry into rdx
+    addq  %[l0], %[h0]
+    adcq  %[l1], %[h1]
+    adcq  %[l2], %[h2]
+    adcq  %%rax, %[c]
+    adcq  $0, %%rdx
+
+    movq  %[h0], (%[r])
+    movq  %[h1], 8(%[r])
+    movq  %[h2], 16(%[r])
+    movq  %[c], 24(%[r])
+    movq  %%rdx, %[c]
+
+    leaq  32(%[a]), %[a]
+    leaq  32(%[r]), %[r]
+    decq  %[n]
+    jnz   1b
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c),
+      [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2),
+      [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2)
+    : [x] "r"(x)
+    : "rax", "rdx", "cc", "memory");
   return c;
 }
+// r -= a * x + c, in the same way
 inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb l0, l1, l2, h0, h1, h2;
-  EDOXA_FOUR_PRODUCTS("subq", "sbbq");
+  __asm__ volatile(R"(
+    shrq  $2, %[n]
+  1:
+    # the products of four limbs of a: h0:l0, h1:l1, h2:l2 and rdx:rax
+    movq  (%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l0]
+    movq  %%rdx, %[h0]
+
+    movq  8(%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l1]
+    movq  %%rdx, %[h1]
+
+    movq  16(%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l2]
+    movq  %%rdx, %[h2]
+
+    movq  24(%[a]), %%rax
+    mulq  %[x]
+
+    # c and the upper halves to the lower ones: rdx:rax:l2:l1:l0 = a * x + c
+    addq  %[c], %[l0]
+    adcq  %[h0], %[l1]
+    adcq  %[h1], %[l2]
+    adcq  %[h2], %%rax
+    adcq  $0, %%rdx
+
+    # four limbs of r, in h0, h1, h2 and c
+    movq  (%[r]), %[h0]
+    movq  8(%[r]), %[h1]
+    movq  16(%[r]), %[h2]
+    movq  24(%[r]), %[c]
+    # that sum from them; the borrow into rdx
+    subq  %[l0], %[h0]
+    sbbq  %[l1], %[h1]
+    sbbq  %[l2], %[h2]
+    sbbq  %%rax, %[c]
+    adcq  $0, %%rdx
+
+    movq  %[h0], (%[r])
+    movq  %[h1], 8(%[r])
+    movq  %[h2], 16(%[r])
+    movq  %[c], 24(%[r])
+    movq  %%rdx, %[c]
+
+    leaq  32(%[a]), %[a]
+    leaq  32(%[r]), %[r]
+    decq  %[n]
+    jnz   1b
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c),
+      [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2),
+      [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2)
+    : [x] "r"(x)
+    : "rax", "rdx", "cc", "memory");
   return c;
 }
-#undef EDOXA_FOUR_PRODUCTS
 #endif
 const bool Fours = true;
 #else
@@ -648,6 +912,78 @@ inline void divHalves(Limb *q, Limb *u, const Limb *v, size_t n, Limb *t) {
   }
 }
 
+// --- Division by Newton's method ---
+//
+// B = 2^64. Most products here are taken modulo B^L - 1, with L little more than the length of what is not known of them: that
+// takes a transform of half the length of the whole product. C is `Cyclic` of one of the two transforms. A number of L limbs
+// stands for its rest modulo B^L - 1; if its highest bit is set for a negative one, whose amount is then its complement
+
+inline void borrowFrom(Limb *r, Limb c) { // r is large enough
+  for (; c; ++r) {
+    c = !(*r)--;
+  }
+}
+// x, of k + 1 limbs, with |d x - B^2k| <= 2 B^k, for d of k limbs, the highest bit set.
+//
+// Let x1 be this for the upper h limbs d1 of d, and e = d x1 - B^(k+h). With d = d1 B^(k-h) + d0,
+//   |e| <= 2 B^h B^(k-h) + d0 x1 < 2 B^k + B^(k-h) (2 B^h + 4) < 5 B^k,
+// so L = k + 3 limbs are enough for it. Newton's step is x = x1 B^(k-h) - x1 e / B^2h. Its own error is
+// 2 (5 B^(k-h))^2 / B^k = 50 B^(k-2h) <= 50 / B, that from leaving out the lower k - h limbs of e less than
+// B^(k-h) x1 / B^2h < 3 / B, and that from rounding down less than 1: x is B^2k / d but for 1 + 53 / B, and d < B^k
+template <class C> std::vector<Limb> inverseNewton(const Limb *d, size_t k);
+
+// u, of n + m limbs, by v, as divSchool, but by blocks of up to k <= n limbs of the quotient. With the inverse x of the upper k
+// limbs of v, and u1, what u has above n limbs, x u1 / B^k is the block of the quotient but for less than 7: 2 for the rest
+// of u, 2 for that of v, 4 for the error of x, 1 for rounding, and not all of these in the same direction. So the
+// rest is below 8 B^n, and n + 1 limbs are enough for it
+template <class C> void divNewton(Limb *q, Limb *u, const Limb *v, size_t n, size_t m, size_t k) {
+  std::vector<Limb> x = inverseNewton<C>(v + n - k, k);
+  const C high(2 * k + 1, k + 1), low(n + 1, k);
+  const size_t L = low.limbs;
+  const auto ofX = high.image(x.data(), k + 1), ofV = low.image(v, n);
+  std::vector<Limb> t(high.limbs + C::Room), p(L + C::Room), s(L);
+  for (size_t at = m; at;) {
+    size_t l = at % k ? at % k : k;
+    at -= l;
+    Limb *w = u + at, *b = q + at; // n + l limbs of u, less than v B^l
+    auto image = high.image(w + n, l);
+    high.product(t.data(), image, ofX);
+    std::copy(t.begin() + (ptrdiff_t)k, t.begin() + (ptrdiff_t)(k + l), b);
+    if (t[k + l]) { // more than l limbs
+      std::fill(b, b + l, ~(Limb)0);
+    }
+    image = low.image(b, l);
+    low.product(p.data(), image, ofV);
+    size_t part = std::min(L, n + l), over = n + l - part; // s = w - b v
+    std::fill(std::copy(w, w + part, s.begin()), s.end(), 0);
+    if (over && addN(s.data(), s.data(), w + L, over)) {
+      size_t i = over;
+      while (i < L && !++s[i]) {
+        ++i;
+      }
+      if (i == L) {
+        carryInto(s.data(), 1);
+      }
+    }
+    borrowFrom(s.data(), subN(s.data(), s.data(), p.data(), L));
+    bool negative = s[L - 1] >> 63;
+    if (negative) {
+      for (size_t i = 0; i <= n; ++i) {
+        s[i] = ~s[i];
+      }
+    }
+    while (s[n] || cmpN(s.data(), v, n) >= 0) {
+      s[n] -= subN(s.data(), s.data(), v, n);
+      negative ? borrowFrom(b, 1) : carryInto(b, 1);
+    }
+    if (negative && std::any_of(s.begin(), s.begin() + (ptrdiff_t)n, [](Limb x) { return x != 0; })) {
+      subN(s.data(), v, s.data(), n);
+      borrowFrom(b, 1);
+    }
+    std::fill(std::copy(s.begin(), s.begin() + (ptrdiff_t)n, w), w + n + l, 0);
+  }
+}
+
 // --- On numbers ---
 
 inline Mag shiftLeft(const Mag &a, size_t by) {
@@ -756,6 +1092,41 @@ inline Limb divSmall(Mag &a, Limb d) { // a /= d; the remainder
   return r >> s;
 }
 
+// The time of divNewton in blocks of k limbs, in products of the length N of a transform and log N: 5 transforms for each step of
+// the inverse, so 10 of the length k, and 4 for each block, of the lengths 2k and n
+inline double newtonTime(size_t n, size_t m, size_t k) {
+  auto time = [](size_t limbs, size_t shorter) {
+#ifdef EDOXA_FP_TRANSFORM
+    if (transform_fp::Cyclic::fits(limbs, shorter)) {
+      double l = (double)transform_fp::length(limbs, 1);
+      return l * log2(l);
+    }
+#endif
+    double l = (double)transform::Cyclic::length(limbs, transform::digitBits(shorter));
+    return l * log2(l) * OldTransform / 0.92;
+  };
+  double blocks = (double)((m + k - 1) / k);
+  return 10 * time(k + 3, k / 2 + 2) + (1 + 2 * blocks) * (time(2 * k + 1, k + 1) + time(n + 1, k));
+}
+// The best length of the blocks, or 0 if division by halves is faster, for a quotient of m limbs and a divisor of n. The time of
+// the latter is in the same measure about 6.9 m n^0.465, with the fast loops and without, and with both transforms
+inline size_t newtonBlock(size_t n, size_t m) {
+  if (std::min(n, m) < NewtonFrom) {
+    return 0;
+  }
+  size_t best = 0;
+  double least = 0;
+  for (size_t first = (m + n - 1) / n, j = first; j < first + 8; ++j) {
+    size_t k = (m + j - 1) / j;
+    double t = newtonTime(n, m, k);
+    if (!best || t < least) {
+      best = k;
+      least = t;
+    }
+  }
+  return least < 6.9 * (double)m * pow((double)n, 0.465) ? best : 0;
+}
+
 // a = q * b + r, r < b. q and r are neither a nor b
 inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
   if (cmpMag(a, b) < 0) {
@@ -793,13 +1164,22 @@ inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
     r = subMag(r, p);
     return;
   }
-  if (n < DivideFrom || m < DivideFrom) {
+  const size_t k = newtonBlock(n, m);
+  if (n < DivideFrom || m < DivideFrom || k) {
     Mag v = shiftLeft(b, s);
     r = shiftLeft(a, s);
     r.resize(a.size() + 1);
     q.clear();
     q.resize(m);
-    divSchool(q.data(), r.data(), v.data(), n, m);
+    if (!k) {
+      divSchool(q.data(), r.data(), v.data(), n, m);
+#ifdef EDOXA_FP_TRANSFORM
+    } else if (transform_fp::Cyclic::fits(n + 1, k + 1)) {
+      divNewton<transform_fp::Cyclic>(q.data(), r.data(), v.data(), n, m, k);
+#endif
+    } else {
+      divNewton<transform::Cyclic>(q.data(), r.data(), v.data(), n, m, k);
+    }
   } else { // b with zeros below, so that its length can be halved often; a in pieces of that length
     size_t unit = 1;
     while (n / unit >= DivideFrom) {
@@ -833,6 +1213,44 @@ inline void divMag(const Mag &a, const Mag &b, Mag &q, Mag &r) {
   trim(q);
   trim(r);
   r = shiftRight(r, s);
+}
+
+template <class C> std::vector<Limb> inverseNewton(const Limb *d, size_t k) {
+  if (k < InverseFrom) {
+    Mag power(2 * k + 1), q, r;
+    power.back() = 1;
+    divMag(power, Mag(d, d + k), q, r);
+    q.resize(k + 1);
+    return {q.begin(), q.end()};
+  }
+  const size_t h = k / 2 + 1, l = k - h;
+  std::vector<Limb> x1 = inverseNewton<C>(d + l, h), x(k + 1);
+  const C c(k + 3, h + 1);
+  const size_t L = c.limbs;
+  const auto ofX1 = c.image(x1.data(), h + 1);
+  std::vector<Limb> e(L + C::Room), p(L + C::Room);
+  auto image = c.image(d, k);
+  c.product(e.data(), image, ofX1);
+  size_t i = (k + h) % L; // less B^(k+h), around the end
+  while (!e[i]--) {
+    i = i + 1 == L ? 0 : i + 1;
+  }
+  bool negative = e[L - 1] >> 63;
+  if (negative) {
+    for (i = l; i <= k; ++i) {
+      e[i] = ~e[i];
+    }
+  }
+  image = c.image(e.data() + l, h + 1);
+  c.product(p.data(), image, ofX1); // all of it, of 2h + 1 limbs
+  std::copy(x1.begin(), x1.end(), x.begin() + (ptrdiff_t)l);
+  const Limb *by = p.data() + (2 * h - l);
+  if (negative) {
+    carryInto(x.data() + l + 1, addN(x.data(), x.data(), by, l + 1));
+  } else {
+    borrowFrom(x.data() + l + 1, subN(x.data(), x.data(), by, l + 1));
+  }
+  return x;
 }
 
 inline size_t zerosBelow(const Mag &a) { // for a > 0: how often 2 divides it
