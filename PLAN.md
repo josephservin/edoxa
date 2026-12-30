@@ -782,7 +782,17 @@ takes for granted that a node has one value, and this program breaks that. `appr
      a hair wider than 1/2, because its ends were rounded. Each has a test.
    - *A chain of 30,000 `rtail`* overflowed the stack: now the runtime puts the nodes in order with the number of bits of each (`node_asked`), as it does for operations. Only through the goal of an `rcons` does a request still go by recursion.
    - *By the way:* starting and ending a process takes a quarter of the time: the pages of its stack are given back only if it has used them (`freeStack` in `edoxac/runtime/context.cc`; 300,000 processes 1.4 s, before 4.5 to 6.6 s).
-3. The programs of the papers (`average`, `product`, `quotient`, `limit`), taken from `lrt` unchanged and compared with it and with exact rationals.
+3. *Done 2026-12-29:* the programs of the papers (`average`, `product`, `quotient`, `limit`) on `creal`, as in `lrt` but for the names of the constructs and the check of the divisor (`edoxac/tests/creals_papers_test.edoxa`).
+   384 random programs with them, some one inside of the other, at 6, 24 and 12 bits: all 1,152 answers hold the exact rational, as do those of `lrt` at 6 bits. Every path through the tests leads to the same number (22 paths
+   of four programs). Whole programs, in ms, `lrt` / `creal`:
+
+   | Bits | `average` | `product` | `quotient` | `limit` |
+   |---:|---:|---:|---:|---:|
+   | 10 | 4 / 3 | 12 / 12 | 8 / 6 | 10 / 5 |
+   | 20 | 5 / 4 | 47 / 25 | 19 / 12 | 15 / 11 |
+   | 40 | 7 / 4 | 170 / 81 | 62 / 35 | 67 / 45 |
+
+   So numbers given bit by bit gain only a factor of 1.5 to 2 at 40 bits, and twice the bits take about four times as long (`product` 0.46 s for 100 bits, 1.8 s for 200). They are for what has no operation; where there is one, use it.
 4. Lean: the language, ⟦M⟧σ and ⇓ₙ; soundness and coherence. Then completeness, the hardest, for which strong convergence has to be defined first.
 5. The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
    *Speed, before step 6* (measured 2026-12-29): long numbers are ready, many short ones are not. The logistic map with `creal` takes 1.3 to 1.7 times as long as with `precise`, which is between 0.7 and 3.3 times iRRAM. But a sum of
