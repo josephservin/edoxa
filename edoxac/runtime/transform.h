@@ -1,4 +1,5 @@
-// The product of two long natural numbers by a number theoretic transform, for mag.h.
+// The product of two long natural numbers by a number theoretic transform, for mag.h. For ARM64 there is a faster one in
+// transform_fp.h, except for numbers of more than 33 million bits.
 //
 // The numbers are taken as polynomials whose coefficients are their digits to the base 2^k. The product of these
 // polynomials is computed modulo x^N - 1, where N is at least its length, and modulo p = 2^64 - 2^32 + 1, which is larger

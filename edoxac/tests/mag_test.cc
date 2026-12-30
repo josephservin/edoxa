@@ -67,6 +67,16 @@ int main(int c, char **v) {
       transform::product(p.data(), a.data(), a.size(), b.data(), b.size());
       trim(p);
       check("transform", p, (mpz_mul(z.z, x.z, y.z), z));
+#ifdef EDOXA_FP_TRANSFORM
+      p.resize(a.size() + b.size());
+      transform_fp::product(p.data(), a.data(), a.size(), b.data(), b.size());
+      trim(p);
+      check("transform with doubles", p, z);
+      p.resize(2 * a.size());
+      transform_fp::product(p.data(), a.data(), a.size(), a.data(), a.size());
+      trim(p);
+      check("square by it", p, (mpz_mul(z.z, x.z, x.z), z));
+#endif
     }
     if (cmpMag(a, b) >= 0) {
       check("sub", subMag(a, b), (mpz_sub(z.z, x.z, y.z), z));

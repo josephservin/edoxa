@@ -2,6 +2,7 @@
 // Nothing here knows of terms, so that it can be tested alone (tests/mag_test.cc).
 #pragma once
 #include "transform.h"
+#include "transform_fp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -115,11 +116,9 @@ public:
 #endif
 // From so many limbs on the methods for long numbers are faster (measured on an Apple M3, with the fast loops and without)
 #ifdef EDOXA_FAST_LIMBS
-const size_t KaratsubaFrom = 28, SquareFrom = 56, ToomFrom = 90, DivideFrom = 48, TransformFrom = 1500;
-const double TransformFactor = 0.69;
+const size_t KaratsubaFrom = 28, SquareFrom = 56, ToomFrom = 90, DivideFrom = 48, TransformFrom = 300;
 #else
 const size_t KaratsubaFrom = 28, SquareFrom = 28, ToomFrom = 80, DivideFrom = 48, TransformFrom = 400;
-const double TransformFactor = 0.33;
 #endif
 
 inline void trim(Mag &a) {
@@ -284,14 +283,29 @@ inline void squareSchool(Limb *r, const Limb *a, size_t n) { // the products of 
 }
 
 // Is a transform faster than Toom-Cook 3, for an >= bn limbs? Its time grows in steps, with its length N, about as
-// N log N; the other one's as an bn^0.465. The factor is measured, for squares too. For an = bn it is so from 5000 to
-// 6000 on, without the fast loops from about 1100
+// N log N; the other one's as an bn^0.465. The factors are measured, for squares too
 inline bool transformed(size_t an, size_t bn) {
   if (bn < TransformFrom) {
     return false;
   }
-  double n = (double)transform::length(an, bn, transform::digitBits(bn));
-  return n * log2(n) * TransformFactor < (double)an * pow((double)bn, 0.465);
+  double limit = (double)an * pow((double)bn, 0.465);
+#ifdef EDOXA_FP_TRANSFORM
+  if (transform_fp::fits(an, bn)) { // for an = bn from about 900 on
+    double n = (double)transform_fp::length(an, bn);
+    return n * log2(n) * 0.92 < limit;
+  }
+#endif
+  double n = (double)transform::length(an, bn, transform::digitBits(bn)); // from about 1100 on
+  return n * log2(n) * 0.33 < limit;
+}
+inline void mulTransform(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn) {
+#ifdef EDOXA_FP_TRANSFORM
+  if (transform_fp::fits(an, bn)) {
+    transform_fp::product(r, a, an, b, bn);
+    return;
+  }
+#endif
+  transform::product(r, a, an, b, bn);
 }
 
 inline size_t roomFor(size_t n) { return 6 * n + 400; }
@@ -418,7 +432,7 @@ inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t) {
     return;
   }
   if (transformed(n, n)) {
-    transform::product(r, a, n, b, n);
+    mulTransform(r, a, n, b, n);
     return;
   }
   if (n >= ToomFrom) {
@@ -472,7 +486,7 @@ inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, 
   } else if (bn < KaratsubaFrom) {
     mulSchool(r, a, an, b, bn);
   } else if (transformed(an, bn)) {
-    transform::product(r, a, an, b, bn);
+    mulTransform(r, a, an, b, bn);
   } else if (bn >= ToomFrom && bn > 2 * toomPart(an)) {
     mulToom(r, a, an, b, bn, t);
   } else { // the longer one in pieces

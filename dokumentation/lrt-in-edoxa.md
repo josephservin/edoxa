@@ -463,7 +463,7 @@ What remained was the multiplication of long numbers.
 ## After long products go by a transform
 
 Products of long integers now go by a number theoretic transform [@Pollard1971] modulo $2^{64}-2^{32}+1$, written in C++ in the runtime. A square needs two transforms instead of three. The faster of this method and Karatsuba's is chosen by an
-estimate of both times; the transform won from about 45,000 bits on (later from 77,000 and then from more than 300,000, see sections 8.8 and 8.9). Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
+estimate of both times; the transform won from about 45,000 bits on (later from other lengths, see sections 8.8 to 8.10). Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
 
 | Bits | product, before | now | GMP | quotient, before | now | GMP |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -636,6 +636,37 @@ With faster loops the simple methods last longer: Karatsuba's method starts at 1
 On 10,000 steps of the logistic map `precise` is ahead of iRRAM for the first time, with integers that are about as fast at this length as those of GMP, which iRRAM uses. On short numbers the work around the arithmetic remains. The large differences for $\mathrm e$, $\log 2$ and $\sin 1$ are due to binary splitting, as in section 8.5.
 The code agrees with GMP on 194,000 rounds, 13,000 of them with the loops in C++, which other processors than those of the ARM64 family still use. Its speed there has not been measured.
 
+## After the transform computes with doubles
+
+The transform of section 8.5 multiplies whole numbers of 64 bits, of which this processor starts two in a cycle; its vector units start eight products of doubles, each with an addition. The library FLINT [@FLINT] shows how to use them, and we follow its idea: the transform is done modulo three primes just below $2^{50}$, and the coefficients of
+the product are found from the three remainders. A digit is then a whole limb of 64 bits. Doubles are used here as whole numbers, and **nothing is rounded in the result**: fused multiply-add gives the error of a product exactly, and a remainder is exact as long as no number reaches $2^{53}$. That none does follows from bounds for each step, which are written down in the
+program (`runtime/transform_fp.h`). They are checked by hand, not by machine.
+
+| Bits | product, before | now | GMP | square, before | now | GMP |
+|---:|---:|---:|---:|---:|---:|---:|
+| 66,569 | 72 | 73 | 63 | 56 | 57 | 49 |
+| 98,268 | 130 | 94 | – | 102 | 71 | – |
+| 133,137 | 206 | 196 | 167 | 161 | 146 | 133 |
+| 266,274 | 569 | 380 | 331 | 451 | 278 | 241 |
+| 1,109,474 | 3,408 | 1,670 | 1,654 | 2,437 | 1,195 | 1,194 |
+
+: Times in microseconds, the least of 300 runs or more. "Before" is the state of section 8.9.
+
+The new transform starts at about 58,000 bits. Its time grows in steps, since its length is $2^m$ or $3\cdot2^m$: for lengths that suit it, it is faster than GMP. A product of two numbers of 16,384 limbs, a million bits, takes 1.1 ms, and one of GMP 1.7 ms.
+
+| 100,000 places | before | now | iRRAM | now / iRRAM |
+|:---|---:|---:|---:|---:|
+| $\sqrt2$ | 5.11 | 4.25 | 2.08 | 2.0 |
+| $\mathrm e$ | 25.3 | 18.9 | 1,743 | 0.01 |
+| $\log2$ | 115 | 90.6 | 829 | 0.1 |
+| $\sin1$ | 30.3 | 21.3 | 5,472 | 0.004 |
+| $\arctan\frac13$ | 169 | 125 | 2,491 | 0.05 |
+| $\pi$ | 172 | 127 | 112 | 1.1 |
+
+: Times in milliseconds, measured in turn in one session (median of 5 processes).
+
+For 10,000 places and for the logistic map nothing changes, since the numbers are too short. Long quotients remain a weakness: for a divisor of 1,109,474 bits Edoxa takes 9.5 ms and GMP 5.3. The code agrees with GMP on 183,000 rounds, and on products of numbers of up to 33 million bits all of which are 1. Other processors keep the transform of section 8.5.
+
 ## Against earlier LRT
 
 On 60 steps, `precise` takes 0.3 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
@@ -697,7 +728,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3.3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.9).
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP when they are very long, and on processors for which the innermost loops have not been written.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP in long quotients, and on processors for which the innermost loops have not been written.
 
 # Appendix: how to repeat the measurements {-}
 
@@ -717,6 +748,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, those of section 8.6 with the commit that changes how `approximate` chooses the bits, those of section 8.8 with the commit that brings Toom-Cook 3, and those of section 8.9 with the commit that brings the loops in assembly. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, those of section 8.6 with the commit that changes how `approximate` chooses the bits, those of section 8.8 with the commit that brings Toom-Cook 3, those of section 8.9 with the commit that brings the loops in assembly, and those of section 8.10 with the commit that brings the transform with doubles. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}
