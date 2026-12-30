@@ -674,6 +674,90 @@ end. `=` between two of them is an error (`incomparable creal.`), and so is sort
 
 **Decided 2026-12-29:** `creal` is accumulated like the other number types; whether it is known without that is decided once it has proved itself. Point 8 stands: a slot keeps the ball.
 
+### LRT as the language of real numbers
+
+*Status: design of 2026-12-29, with a prototype in Edoxa (`dokumentation/prototypes/native_lrt`); the library and the runtime are not changed. The theorems below are aims, not
+results. That the amendments are new has not been checked in the literature.*
+
+**The aim** (the user's, 2026-12-29): exact real arithmetic native in Edoxa, based on LRT, that is on Real PCF with the sequential test `rtest` in place of the parallel conditional. Today LRT
+is a module of its own (`lrt`), faithful and slow, and `precise` and `creal` are fast but have only `rtest` from it. The two are to become one: **LRT is the language, `precise` the
+engine, `creal` the memory.**
+
+#### What has to change in LRT
+
+The types, λ, recursion, `cons`, `tail` and `rtest` stay. Four things are added:
+
+1. **Operations as constants.** In LRT a sum or a product is a program of `cons`, `tail` and `rtest`, which gains a bit with each step and asks several times for each part. New: a constant f for each continuous
+   function of the library, with a function F on intervals: x in J implies f(x) in F(J), and F(J) becomes as small as one likes when J does. They add speed, not meaning.
+2. **The number of bits is part of the evaluation.** LRT has small steps, each of which makes the interval a little smaller. New: M ⇓ₙ J, "M is in the interval J, no wider than 2⁻ⁿ", where every rule says how many bits
+   it asks of its parts, and may round outwards. With H = (b - a)/2:
+   - `cons [a, b] M` ⇓ₙ [a, b] if b - a ≤ 2⁻ⁿ, *without running M*; else M is asked for n + log₂ H bits, fewer than n;
+   - `tail [a, b] M` asks for n - log₂ H bits and more, and cuts off; f(M) asks for k bits, with k as large as F needs;
+   - `rtest l r M` asks for 0, 1, 2, ... bits, until J is below r or above l, and never for more.
+   LRT's rule that a `cons` of a `cons` is one `cons` stays, as the way to remember how far a number has come.
+3. **Sharing, with remembered choices.** LRT is call by name: a variable that is used twice is computed twice, and if there is an `rtest` in it, it may be two different numbers. New: `let x = M in N`, where x is *one* number.
+   Then a computation may be repeated with more bits, but **its choices may not be made again. The choices are remembered, not the precision.** Each `rtest` inside a number has a place σ for its answer. The first evaluation that
+   decides it writes it down, and all later ones read it. This is right, for the answer says something true about its argument, and that argument is one number too.
+   For fixed choices σ, a program is one number, ⟦M⟧σ; the set of values that LRT gives it is made of these.
+4. **`limit` and the whole line.** `limit F`, where F n is wrong by at most 2⁻ⁿ, asks F (n + 1) for n + 1 bits. An endless chain of `cons` is a special case of it. The type is the whole line; [-1, 1] is a part.
+
+**Theorems to aim at**
+
+- *Soundness.* If M ⇓ₙ J with the choices σ, then ⟦M⟧σ is in J, and is one of the values that LRT allows for M.
+- *Coherence.* All answers that one number ever gives, for any n, in any order and from any processes, hold one and the same real number.
+- *Completeness.* If M converges strongly in the sense of the LRT paper, then for each n there is an answer. No budget is needed, and no condition on it: the draft in section 7 of the paper needs both.
+- *Conservativity.* A program of LRT without `let` and without the new constants has the same values as before. With `let` it has some of them, and all if no `rtest` is under a variable that is used twice.
+
+What this costs: the adequacy proof of the paper is for small steps and call by name, and has to be done again for ⇓ₙ and for `let`. The powerdomain (Hoare's) stays; `let` is its usual extension of functions to sets. The
+engine half of soundness is proved in Lean already, operation by operation (`proofs/EdoxaProofs/Ball.lean` and the others).
+
+One point is open: f(M) may ask for more bits than its caller needs. For a real number this costs time only. For a program that is only partly defined it could run for ever where LRT answers; so f must look first at
+what is known without asking.
+
+#### What the prototype shows
+
+- **The difference from LRT is gone** (counterexample M of section 7 of the paper): `rtest 0 1/2 (cons [-1, -1/2] Ω)` answers `left` at once; before, there was no answer within 25 s.
+- **No budget and no starting again.** A number is asked once, for the bits that are needed.
+- **Asking for too much does harm, so the bits must be exact.** With a single bit too many in the rule of `tail`, `product` never ended; with `rtest` asking for its bits at once instead of one by one it was the same danger.
+- **480 answers** for 240 random programs of `average`, `product`, `negate`, `cons`, `tail` with nested and shared numbers hold the exact rational, and are as narrow as asked.
+
+The logistic map as z := 2z² - 1, written `tail [0, 1] (z * z)`, to 20 bits (whole programs, best of up to three runs, on the M3):
+
+| Steps | `lrt` today | prototype, `product` as a program of LRT | prototype, `*` as a constant | `creal` alone |
+|---:|---:|---:|---:|---:|
+| 1 | 83 ms | 16 ms | 4 ms | |
+| 4 | 777 ms | 122 ms | | |
+| 10 | 5.5 s | 2.0 s | 4 ms | 4 ms |
+| 15 | | 9.0 s | | |
+| 1,000 | | | 51 ms | 10 ms |
+| 3,000 | | | 165 ms | 24 ms |
+
+So remembering alone makes LRT only 3 to 6 times faster, and it stays hopeless for long computations. **The constants (amendment 1) make the difference.** A first prototype without amendment 2, in which each number asked for twice the
+bits it had, stopped with an error at 20 steps, since every layer doubled the bits again. For the average of √½ and π/4, taken twice, to 800 bits: 84 ms, `lrt` 199 ms.
+
+**A mistake in the library was found on the way.** `number G` runs G anew for each number of bits, and makes the choices of `rtest` anew. With a bound that only many bits can tell from the argument, one and the same `creal` was
+1.73205 when asked for 5 digits and 1.41421... for 40 (`dokumentation/prototypes/native_lrt/changing.edoxa`). That contradicts "every answer is true of the number" (reference §14.19). The proof in Lean is not wrong: it
+takes for granted that a node has one value, and this program breaks that. `approximate` is not concerned, for its answer comes from a single run.
+
+#### Decisions proposed
+
+1. *One type.* `cons`, `tail` and `rtest` work on `creal`; no type `unit` beside it. `cons [A, B] P X` with P a goal `creal -> o`. The module `lrt` stays as it is, as the reference to test against.
+2. *A node remembers three things:* the best interval, as now; for a goal, the number that it gave; for `number G`, the choices of its tests. The first stored result of a goal or a test stays, also when two processes come
+   at the same time. For intervals the order does not matter, but here it does.
+3. *`number G`:* the answers of `rtest` in a run are written down in order; a later run reads them in the same order. This works only if the order depends on nothing but these answers. So tests inside of library functions, whose
+   number depends on the bits, must not be counted.
+4. *`rtest` as a goal keeps its two solutions.* Only inside of a number is one chosen and kept.
+5. *The compiler refuses* effects in the goals of `cons` as it does for `number` (`repeats`), though they run once: when they run depends on who asks.
+6. *First in Edoxa, then in C++.* The nodes exist (`runtime/nodes.cc`); only the first-one-stays rule has to be added to them.
+
+#### Steps
+
+1. `number G` remembers its choices; a test like `changing.edoxa`, and a sentence in reference §14.19. This repairs the mistake, and is the heart of the theory.
+2. `cons`, `tail` and `rtest` on `creal`, with the rules of ⇓ₙ. Goal: programs with constants at most twice as slow as `creal` alone.
+3. The programs of the papers (`average`, `product`, `quotient`, `limit`), taken from `lrt` unchanged and compared with it and with exact rationals.
+4. Lean: the language, ⟦M⟧σ and ⇓ₙ; soundness and coherence. Then completeness, the hardest, for which strong convergence has to be defined first.
+5. The paper: section 7 with the new theorems in place of the draft, and a section on the amended language.
+
 ### Buffers: numbers that are changed in place
 
 *Status: designed and approved 2026-12-28; steps 1 to 4 done.*

@@ -1,0 +1,7 @@
+-- One creal with two values: the choice of rtest is made anew in each run. To be repaired by step 1 of the design
+module changing.
+accumulate creals, precise_reals, exact_reals.
+type choice precise -> o.
+choice Y :- once (rtest (ratio 0 1) (ratio 1 4 + (ratio 1 2 ^ 80)) (sqrt (precise_ratio (ratio 1 16) + precise_ratio (ratio 1 (3)) - precise_ratio (ratio 1 3))) S), ( S = left -> Y = sqrt 2 ; Y = sqrt 3 ).
+type main o.
+main :- X = number choice, Y = number choice, print (digits X 5), nl, print (digits X 40), nl, print (digits (X - Y) 5), nl, print (digits (Y - Y) 5), nl, print (compare_within X (sqrt 3) (ratio 1 1000)), nl, print (compare_within X (sqrt 3) (ratio 1 10 ^ 40)), nl.
