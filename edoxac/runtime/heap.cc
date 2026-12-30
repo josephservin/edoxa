@@ -266,8 +266,15 @@ void trace(Marker &M, char *obj, uint32_t b) {
   case T_STR:
     mark(M, t->str); // into the cell itself, or into the string of a slice
     return;
-  case T_CHAN:
   case T_HANDLE:
+    if (t->cid == HD_NODE && size >= NodeCell) {
+      for (size_t at : {NodeSlots, NodeSlots + 8, NodeArgs, NodeArgs + 8}) {
+        mark(M, *(void **)(obj + at));
+      }
+      return;
+    }
+    [[fallthrough]];
+  case T_CHAN:
     mark(M, t->cname);
     return;
   case T_APP:

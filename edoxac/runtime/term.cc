@@ -1197,7 +1197,7 @@ static int32_t unify(edoxaTerm *a, edoxaTerm *b) {
       continue;
     case T_CHAN:
     case T_HANDLE:
-      return a->name() == b->name();
+      return a == b || (a->name() == b->name() && a->ctor() != HD_NODE); // a node has something else there
     case T_CLOSURE:
       return unifyPred(a, b);
     }

@@ -915,6 +915,67 @@ the search for the number of bits, for each node, in Edoxa.
 
    What is left: product and quotient make many small numbers and goals, so their time is that of calls and terms, not of arithmetic.
 
+### Smaller and faster `creal`
+
+*Status: designed 2026-12-30, asked for by the user on that day. It serves the main aim: native exact real arithmetic has to be usable for ordinary loops too.*
+
+**Where it stands.** 1/1 + ... + 1/1,000,000, whole programs, M3 Max, measured 2026-12-30:
+
+| | time | memory |
+|---|---:|---:|
+| `creal`, only building the graph | 0.82 s | 763 MB |
+| `creal`, 10 places | 1.92 s | 1,671 MB |
+| `precise` in `approximate`, the same places | 0.74 s | 111 MB |
+| `real`, 64-bit floating point, no guarantee | 0.09 s | 2 MB |
+
+**Why.** Each term makes four nodes (`1`, `N`, `/`, `+`), and the profile shows no arithmetic worth mentioning; more than half of the time is garbage collection.
+
+- *A node is five objects* of together about 190 bytes: the term `made N`, the handle, the slot object, the formula, and the formula once more before it is copied.
+- *The collector sees each node again and again.* The slot object is of the kind that the runtime changes, so every minor collection traces all of them, also the old ones.
+- *A ball is five objects* of about 170 bytes more: its structure, two long numbers, an exponent, and the pair with the number of bits. All balls of a run stay until the request ends.
+- *A request makes a list of all nodes* that it has to compute, and a table to find them.
+
+**What does not change.** The language, the answers and the proofs: a node still has an operation, operands and slots, and a slot never holds a wrong ball (`proofs/EdoxaProofs/Graph.lean`). What a number *is* stays in memory as long as somebody may ask for more digits.
+So the memory grows with the number of operations. For loops that need only the last number, `number` stays the answer.
+
+**The steps**, each with its own measurements, each of use alone:
+
+1. **One object for a node.** The handle, the operands and the slots in one cell of 64 bytes. The formula is made again as a term when Edoxa asks for it, which it does only for what the runtime does not compute itself. The cell is traced exactly, and a store into it marks its
+   card (`edoxa_remember`), so a minor collection looks only at nodes that were changed. *Expected:* building in a third of the memory, and in half of the time.
+   *Done 2026-12-30* (`Node` in `edoxac/runtime/nodes.cc`, `trace` in `heap.cc`). The sum above: building 0.40 s and 394 MB instead of 0.64 s and 763 MB; with 10 places 1.31 s and 1,445 MB instead of 1.91 s and 1,672 MB (both measured one after the other).
+   The memory became half, not a third.
+2. **Fewer nodes.** The whole numbers from -256 to 1023 exist once. Constants with constants are computed at once, if numerator and denominator stay below 2^56: `1 / creal N` is then the fraction 1/N. A division by 0 stays a node. It prints as `1/3` either way.
+   *Expected:* two nodes for each term of the sum instead of four.
+3. **A first ball in the node itself.** What a run with 64 bits gives, computed at once when the node is made, in machine words: M (64 bits and a sign), R (32 bits), E (32 bits), 16 bytes in the cell. So most small requests, and most `rtest`, need no run at all.
+   - *Not `double`.* It was my first proposal, but its rounding would have to be proved anew, and 53 bits are too few for the sum above. M, R, E are the balls that exist already. The operations are those of `edoxac/runtime/bigint.cc` with 64 bits, so they have to give the same ball to the last bit.
+     This can be compared with random numbers, and `proofs/EdoxaProofs/Ball.lean` holds for them. What does not fit into the words gets no first ball, and is computed as today.
+   - *Making a number then computes something*, about 5 to 10 ns. Nobody can see it: it never stops, and it reports no error. For 1/0 there is no ball, and the error comes when somebody asks, as now.
+   - Nothing for numbers with an `rcons` or `rtail` in them, which must not be asked for a bit too many; and nothing yet for `exp` and the like, and what depends on them.
+4. **Runs without lists.** For more than 64 bits: the runtime goes through the graph with a stack of its own and gives up the ball of a node when the last one that needs it is done, if nobody has asked for that node itself. So a run keeps only the balls it still needs, not one for each node.
+   The order of the nodes needs 8 bytes for each, instead of a list cell of 32 and a table.
+
+**A race** (`edoxac/examples/race/race.py`): `creal` against iRRAM and `bigint` against GMP, on Ackermann's function and the logistic map; the best of 5 runs after step 1, without the start of the programs, all answers equal.
+
+| | N | Edoxa, ms | iRRAM or GMP, ms |
+|---|---:|---:|---:|
+| Ackermann 2 N, N a real number | 80 | 22.7 | 0.096 |
+| Ackermann 3 N, N a real number | 4 | 18.0 | 0.076 |
+| logistic map, 20 places | 1,000 | 3.4 | 1.3 |
+| the same | 10,000 | 117 | 158 |
+| Ackermann 3 N, naive, whole numbers | 9 | 1,124 | 225 |
+| Ackermann 4 N, numbers up to 65,536 bits | 2 | 175 | 9.7 |
+| logistic map as an exact fraction | 20 | 7.9 | 12.5 |
+
+- *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
+- *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; it belongs to the plan for `bigint`.
+
+**Goal:** the sum above in less than 0.25 s and 200 MB, that is faster than `precise`; no program slower than today by more than 5%.
+
+**Not planned:** throwing away the graph below a number that is known well enough. Somebody may always ask for more digits, and then it would be gone. (A variant that forgets on purpose, `settled X`, could come later if a program needs it.)
+
+**How each step is checked.** All `creals_*` tests and `nodes_test`, also with `--gc-stress` and 8 workers, since steps 1 and 4 change what the collector sees; random graphs against exact rationals, as before; for step 3 the balls against those of the long arithmetic, bit by bit; the table
+of measurements of the section above, before and after.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
