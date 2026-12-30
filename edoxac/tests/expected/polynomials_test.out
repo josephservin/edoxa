@@ -1,0 +1,30 @@
+2*x^2*y^3 - 5*x*y + 1
+x^2*y - x
+-x^2
+1/4*x - 5/3*y
+0
+x^3 + 3*x^2*y + 3*x*y^2 + y^3
+-x + 1
+3/2*x + 3/2
+x^2 + x*y + x + y + z
+same
+same
+different: -1
+["x", "y", "z"]
+[2, 1, 0, -1]
+3*y + 7
+-z
+y - 4
+6*x*y + 14*x - z
+5*x^4
+0
+3*y^3 + 13*y^2 - y*z + 18*y - z + 3
+1/4
+[1, 0, -1/2, 0]
+same
+same
+the exponent of a polynomial is negative
+variable: a name begins with a letter, and letters, digits and _ follow: x;y
+variable: a name begins with a letter, and letters, digits and _ follow: 
+rational division by zero
+rational_coefficients: there is another variable than x in x*y

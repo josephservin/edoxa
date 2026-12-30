@@ -974,7 +974,7 @@ operands known with 64 and used them again, until it gave up. Now it asks them f
 
 ### Polynomials and Singular
 
-*Asked for by the user on 2026-12-30. This is a design with a prototype (`dokumentation/prototypes/singular`); nothing is in the library.*
+*Asked for by the user on 2026-12-30. Prototype: `dokumentation/prototypes/singular`. Steps 2 and 3 are done (2026-12-30): `edoxac/lib/polynomials.edoxa`, `edoxac/lib/real_roots.edoxa`, reference §14.20. The connection to Singular is not in the library.*
 
 **Aim.** Polynomials are written in Edoxa as in Singular, computed with exactly, and sent to Singular for what it does best: Gröbner bases, elimination, factors. What comes back is again a value of Edoxa, and its real roots are
 numbers of the type `creal`. That last step ties it to the main aim: *algebraic numbers in exact real arithmetic*.
@@ -1011,7 +1011,10 @@ The notation is that of Singular, since `^` binds as there (2026-12-30). Always 
 always right. The root needs no approximation, no derivative and no assumption by the programmer.
 
 - `real_roots P Rs`: all real roots, each once, in order. Take away multiple factors (gcd of P and P'), then separate the roots with Sturm's sequence. Both need only polynomials in one variable, so no Singular.
-- Speed: `cut` gains 0.7 bits with each test. The quick guess of `inverse` should be used here too; it only proposes, the exact sign decides.
+- *As built:* not by `cut` but by `limit`: the interval of a root is refined by quadratic interval refinement with whole numbers, and the exact sign decides each step. 10,000 places of a root of x^6 + x^2 - 1 take 5 ms, those of the cube root of 2 take 2 ms.
+- *Checked:* 800 random polynomials with 2,981 real roots, multiple and close ones among them: the number of roots as Singular counts them (`rootsur.lib`), and a change of sign within 10^-30 of each, computed with fractions in Python. The error bound of
+  the refinement for 7 roots and all widths from 2^-2 to 2^-300. Of 13 deliberate mistakes the tests notice 11; one changes no result, and one is seen only by the check of the bound, since a `creal` asks for more digits than it needs. No Lean proof.
+- *Found on the way:* the compiler does not know that `error` never returns. After `( ... -> P = ... ; error "..." )` it takes P for perhaps unbound, and calls with P are compiled as searches, which are slower and need more stack. The library raises its errors first.
 - Systems with finitely many solutions: a lexicographic basis often has the form P(x), y - f(x), z - g(x). Then the other coordinates are polynomials in the root, as in the example. Otherwise an error at first.
 
 **4. Must Singular be believed?** Not for everything. If G comes with a matrix T such that G = I T (`liftstd`), Edoxa multiplies and sees that each element of G is in the ideal; that each element of I reduces to 0 by G it can compute as well. Together: both

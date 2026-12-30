@@ -1,0 +1,29 @@
+-- Polynomials in several variables with rational coefficients, written as in Singular.
+module polynomials_test.
+accumulate polynomials, lists, processes.
+
+func x  polynomial.
+x = variable "x".
+func y  polynomial.
+y = variable "y".
+func z  polynomial.
+z = variable "z".
+type show  polynomial -> o.
+show P :- print (polynomial_to_string P), nl.
+type same  polynomial -> polynomial -> o.
+same P Q :- ( P = Q -> print "same" ; print "different: ", print (polynomial_to_string (P - Q)) ), nl.
+type fails  (int -> o) -> o.
+fails G :- start (sigma n\ G n) H, await H Z, ( Z = failed Why -> print Why ; print "no error" ), nl.
+
+type main  o.
+main :-
+    show (2*x^2*y^3 - 5*x*y + 1), show (y*x*x - x), show (-x^2), show (0.25*x - 5/3*y), show (x - x), show ((x + y)^3), show (1 - x),
+    show ((x + 1) / (2 / 3)), show (z + y + x + x*y + x^2),
+    same ((x + y) * (x - y)) (x^2 - y^2), same ((x + y + z)^4) ((x + y + z)^2 * (z + y + x)^2), same (x*y) (y*x + 1),
+    P = 3*x^2*y - x*z + 7*x^2 + y - 4, print (variables P), nl, print [degree P "x", degree P "z", degree P "u", degree (x - x) "x"], nl,
+    forall (member C (coefficients P "x")) (show C), show (derivative P "x"), show (derivative (x^5) "x"), show (derivative P "u"),
+    show (substitute P "x" (y + 1)), show (substitute (x^2 - 2) "x" (3/2)), print (rational_coefficients (x^3 - x/2) "x"), nl,
+    same (substitute ((x + 1)^20) "x" (x - 1)) (x^20),
+    Q = (x + y + z + 1)^12, same (Q * (Q + 1)) (Q^2 + Q),
+    fails (_\ show (x^(~ 1))), fails (_\ show (variable "x;y")), fails (_\ show (variable "")), fails (_\ show (x / 0)),
+    fails (_\ print (rational_coefficients (x*y) "x")).

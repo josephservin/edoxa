@@ -1634,6 +1634,8 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
 | `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest`, `limit`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `precise_pi` (§14.17) |
 | `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `creal_pi`, `limit`, `number`, `from_exact`, `precise_of`, `rcons`, `rtail`, `rtest`, `rlimit` of LRT, and `cut`, `inverse`, `rtest_between` (§14.19) |
+| `polynomials` | polynomials in several variables with fractions as coefficients: `variable`, `constant`, `coefficients`, `degree`, `derivative`, `substitute`, `polynomial_to_string` (§14.20) |
+| `real_roots` | `real_roots P`: the real roots of a polynomial, as `creal` numbers (§14.20) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2977,6 +2979,46 @@ inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X                       
 - **The caller answers for `Side`, and for F.** If F rises and falls, or `Side` is wrong, X is some number from A to B. If Y is not between F A and F B, there is an error when digits of X are asked for; but if Y is outside by less than 1/1024 of
   F B - F A, it may not be found, and X is A or B, about.
 - **`Side` must always end**, whatever P < Q are, so use `rtest`, not `below`. Both run their goals later, and once: the goals must only compute.
+
+### 14.20 Polynomials and their real roots
+
+The module `polynomials` computes exactly with polynomials in any number of variables. They are written as in Singular:
+
+```prolog
+module curve.
+accumulate real_roots, lists.
+
+func x  polynomial.
+x = variable "x".
+func y  polynomial.
+y = variable "y".
+
+type main  o.
+main :-
+    ( (x + y)*(x - y) = x^2 - y^2 -> print "equal" ; print "different" ), nl,
+    print (polynomial_to_string (substitute (x^2 + y^2 - 1) "y" (x^3))), nl,          -- x^6 + x^2 - 1
+    forall (member R (real_roots (x^6 + x^2 - 1))) (print (digits R 20), nl).         -- -0.82603135765418695597
+```
+
+| Name | Meaning |
+|---|---|
+| `variable S`, `constant Q` | a variable with a name; a `rational` as a polynomial. `4` and `0.25` are polynomials where one is expected |
+| `+` `-` `*` `~`, `P ^ N` | N is an `int` that is not negative. Write every `*`: `2x` is an error |
+| `P / Q` | by a `rational`: `x / 3`, `5/3*x` |
+| `P = Q` | decides whether they are equal: equal polynomials are equal terms |
+| `polynomial_to_string P` | `2*x^2*y^3 - 5/3*x + 1`, which Singular reads |
+| `variables P` | the names that occur, in alphabetical order |
+| `degree P S` | the greatest exponent of the variable S; -1 for the polynomial 0 |
+| `coefficients P S` | what stands before the powers of S, the highest first: polynomials in the other variables |
+| `rational_coefficients P S` | the same as fractions; an error if there is another variable |
+| `is_constant P Q` | P is the number Q; fails if there is a variable |
+| `derivative P S`, `substitute P S Q` | the derivative for S; P with the polynomial Q for S |
+
+`real_roots P` (module `real_roots`, which has `polynomials` and `creals` in it) gives all real roots of a polynomial in one variable, each once, the least first. They are `creal` numbers and can be asked for any number of digits (§14.19).
+No root is missed and none is invented, for nothing is estimated: the roots are counted by Sturm's theorem, and the sign of a polynomial at a fraction is computed exactly. 10,000 places of a root of `x^6 + x^2 - 1` take about 5 ms.
+The polynomial 0, and one with two variables, are errors.
+
+A root that is a fraction is a `creal` too. Whether two roots of *different* polynomials are equal cannot be asked, as for all `creal` numbers.
 
 ## 15. Diagnostics
 

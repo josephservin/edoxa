@@ -1,0 +1,143 @@
+-- polynomials: polynomials in any number of variables whose coefficients are fractions, computed exactly.
+-- They are written as in Singular: 2*x^2*y^3 - 5*x*y + 1, if x and y are declared:
+--   func x  polynomial.
+--   x = variable "x".
+-- Equal polynomials are equal terms, so = decides whether two of them are equal.
+module polynomials.
+accumulate rationals.
+private accumulate lists.
+
+kind polynomial  type.
+private kind factor ::= factor string int.                      -- x^3; the exponent is positive
+private kind part   ::= part (list factor) rational.            -- the names in alphabetical order; the coefficient is not 0
+private type made  list part -> polynomial.                     -- the greatest part first (x before y, x^2 before x)
+
+literals whole, decimal.                                        -- 4 and 0.25, where a polynomial is expected
+private func whole  int -> polynomial.
+whole N = constant (ratio N 1).
+private func decimal  string -> int -> polynomial.              -- decimal "25" (~ 2) is 0.25
+decimal S K = P :-
+    string_to_big S M, ( K >= 0 -> P = constant (ratio (M * big 10 ^ K) (big 1)) ; P = constant (ratio M (big 10 ^ ~ K)) ).
+
+func constant  rational -> polynomial.
+constant Q = (if Q = ratio 0 1 then made [] else made [part [] Q]).
+func variable  string -> polynomial.
+variable X = P :-
+    ( is_name X -> true ; error ("variable: a name begins with a letter, and letters, digits and _ follow: " ^ X) ),
+    P = made [part [factor X 1] (ratio 1 1)].
+private type is_name  string -> o.
+is_name X :- size X > 0, byte_at X 0 C, is_letter C, name_from X 1.
+private type name_from  string -> int -> o.
+name_from X I :- ( I = size X -> true ; byte_at X I C, ( is_letter C -> true ; C = 95 -> true ; C >= 48, C =< 57 ), name_from X (I + 1) ).
+private type is_letter  int -> o.
+is_letter C :- ( C >= 97, C =< 122 -> true ; C >= 65, C =< 90 ).
+
+-- 1 if the first is greater, 0 if they are equal
+private func compare_factors  list factor -> list factor -> int.
+compare_factors [] [] = 0.
+compare_factors [] [_ | _] = ~ 1.
+compare_factors [_ | _] [] = 1.
+compare_factors [factor X I | Xs] [factor Y J | Ys] =
+    (if X = Y then (if I = J then compare_factors Xs Ys else (if I > J then 1 else ~ 1)) else (if X < Y then 1 else ~ 1)).
+-- sums may be long, so these are written as predicates whose last goal is the next step
+private type merge  list part -> list part -> list part -> o.
+merge [] Ys Ys.
+merge [X | Xs] [] [X | Xs].
+merge [part M A | Xs] [part N B | Ys] Zs :-
+    C = compare_factors M N,
+    ( C > 0 -> Zs = [part M A | Rs], merge Xs [part N B | Ys] Rs
+    ; C < 0 -> Zs = [part N B | Rs], merge [part M A | Xs] Ys Rs
+    ; S = A + B, ( S = ratio 0 1 -> Zs = Rs ; Zs = [part M S | Rs] ), merge Xs Ys Rs ).
+private func joined  list factor -> list factor -> list factor.
+joined [] Ys = Ys.
+joined [X | Xs] [] = [X | Xs].
+joined [factor X I | Xs] [factor Y J | Ys] =
+    (if X = Y then [factor X (I + J) | joined Xs Ys]
+     else (if X < Y then [factor X I | joined Xs [factor Y J | Ys]] else [factor Y J | joined [factor X I | Xs] Ys])).
+-- times a part that is not 0; the order stays
+private type scale  list part -> list factor -> rational -> list part -> o.
+scale [] _ _ [].
+scale [part M A | Xs] N B [part K C | Ys] :- K = joined M N, C = A * B, scale Xs N B Ys.
+-- halves of the N parts of the first, so that the sums are of about equal length
+private type product  int -> list part -> list part -> list part -> list part -> o.   -- N parts of Xs; the rest of Xs
+product N Xs Ys Zs Rest :-
+    ( N = 0 -> Zs = [], Rest = Xs
+    ; N = 1 -> Xs = [part M A | Rest], scale Ys M A Zs
+    ; H = N div 2, product H Xs Ys Us R1, product (N - H) R1 Ys Vs Rest, merge Us Vs Zs ).
+
+func +  polynomial -> polynomial -> polynomial.
+made X + made Y = made Z :- merge X Y Z.
+func *  polynomial -> polynomial -> polynomial.
+made X * made Y = made Z :-
+    length X N, length Y M, ( N =< M -> product N X Y Z _ ; product M Y X Z _ ).
+func ~  polynomial -> polynomial.
+~ made X = made Y :- scale X [] (ratio (~ 1) 1) Y.
+func -  polynomial -> polynomial.
+- X = ~ X.
+func -  polynomial -> polynomial -> polynomial.
+X - Y = X + ~ Y.
+func /  polynomial -> rational -> polynomial.
+made X / Q = made Y :- scale X [] (ratio 1 1 / Q) Y.
+func ^  polynomial -> int -> polynomial.
+X ^ N = Z :-
+    ( N < 0 -> error "the exponent of a polynomial is negative" ; true ),
+    ( N = 0 -> Z = constant (ratio 1 1)
+    ; N = 1 -> Z = X
+    ; Y = X ^ (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
+
+-- as Singular reads it: 5/3*x^2*y - x + 1
+func polynomial_to_string  polynomial -> string.
+polynomial_to_string (made []) = "0".
+polynomial_to_string (made [part M Q | Ps]) = (if Q < ratio 0 1 then "-" else "") ^ part_text M (abs Q) ^ join "" Ss :-
+    map (P\ S\ sigma N\ sigma A\ (P = part N A, S = (if A < ratio 0 1 then " - " else " + ") ^ part_text N (abs A))) Ps Ss.
+private func part_text  list factor -> rational -> string.
+part_text M Q = S :-
+    map (F\ T\ sigma X\ sigma N\ (F = factor X N, T = (if N = 1 then X else X ^ "^" ^ int_to_string N))) M Fs,
+    ( M = [] -> S = rational_to_string Q ; Q = ratio 1 1 -> S = join "*" Fs ; S = join "*" [rational_to_string Q | Fs] ).
+
+-- the names that occur, in alphabetical order
+func variables  polynomial -> list string.
+variables (made Ps) = Xs :- foldl (P\ In\ Out\ sigma M\ sigma Q\ (P = part M Q, Out = with_names M In)) Ps [] Xs.
+private func with_names  list factor -> list string -> list string.
+with_names [] Ys = Ys.
+with_names [factor X _ | Fs] [] = [X | with_names Fs []].
+with_names [factor X I | Fs] [Y | Ys] =
+    (if X = Y then [X | with_names Fs Ys]
+     else (if X < Y then [X | with_names Fs [Y | Ys]] else [Y | with_names [factor X I | Fs] Ys])).
+-- the greatest exponent of the variable; -1 for the polynomial 0
+func degree  polynomial -> string -> int.
+degree (made Ps) X = (if Ps = [] then ~ 1 else N) :-
+    foldl (P\ In\ Out\ sigma M\ sigma Q\ (P = part M Q, Out = max In (exponent X M))) Ps 0 N.
+private func exponent  string -> list factor -> int.
+exponent _ [] = 0.
+exponent X [factor Y N | Fs] = (if X = Y then N else exponent X Fs).
+private func without  string -> list factor -> list factor.
+without _ [] = [].
+without X [factor Y N | Fs] = (if X = Y then Fs else [factor Y N | without X Fs]).
+-- the polynomials in the other variables that stand before the powers of X, that of the highest power first; [] for 0
+func coefficients  polynomial -> string -> list polynomial.
+coefficients P X = Cs :- by_power P X (degree P X) Cs.
+private type by_power  polynomial -> string -> int -> list polynomial -> o.
+by_power (made Ps) X N Cs :-
+    ( N < 0 -> Cs = []
+    ; split_power Ps X N As Bs, Cs = [made As | Ds], by_power (made Bs) X (N - 1) Ds ).
+private type split_power  list part -> string -> int -> list part -> list part -> o.
+split_power [] _ _ [] [].
+split_power [part M Q | Ps] X N As Bs :-
+    ( exponent X M = N -> As = [part (without X M) Q | Cs], split_power Ps X N Cs Bs ; Bs = [part M Q | Ds], split_power Ps X N As Ds ).
+-- the same for a polynomial in no other variable than X
+func rational_coefficients  polynomial -> string -> list rational.
+rational_coefficients P X = Qs :-
+    map (C\ Q\ (is_constant C Q -> true ; error ("rational_coefficients: there is another variable than " ^ X ^ " in " ^ polynomial_to_string P)))
+        (coefficients P X) Qs.
+-- fails if there is a variable in it
+type is_constant  polynomial -> rational -> o.
+is_constant (made []) (ratio 0 1).
+is_constant (made [part [] Q]) Q.
+func derivative  polynomial -> string -> polynomial.
+derivative P X = D :- C = coefficients P X, length C N, derived C (N - 1) (variable X) (whole 0) D.
+private type derived  list polynomial -> int -> polynomial -> polynomial -> polynomial -> o.
+derived Cs N X S D :- ( N =< 0 -> D = S ; Cs = [C | Ds], derived Ds (N - 1) X (S * X + C * whole N) D ).
+-- P with Q in the place of X
+func substitute  polynomial -> string -> polynomial -> polynomial.
+substitute P X Q = R :- foldl (C\ In\ Out\ Out = In * Q + C) (coefficients P X) (whole 0) R.
