@@ -110,7 +110,7 @@ public:
 };
 
 // From so many limbs on the methods for long numbers are faster (measured)
-const size_t KaratsubaFrom = 32, DivideFrom = 48, TransformFrom = 300;
+const size_t KaratsubaFrom = 32, ToomFrom = 50, DivideFrom = 48, TransformFrom = 400;
 
 inline void trim(Mag &a) {
   while (!a.empty() && !a.back()) {
@@ -198,17 +198,137 @@ inline void squareSchool(Limb *r, const Limb *a, size_t n) { // the products of 
   }
 }
 
-// Is a transform faster than Karatsuba's method, for an >= bn limbs? Its time grows in steps, with its length N, about as
-// N log N; the other one's as an bn^0.585. The factors are measured
-inline bool transformed(size_t an, size_t bn, bool square) {
+// Is a transform faster than Toom-Cook 3, for an >= bn limbs? Its time grows in steps, with its length N, about as
+// N log N; the other one's as an bn^0.465. The factor is measured, for squares too. For an = bn it is so from about 1200 on
+inline bool transformed(size_t an, size_t bn) {
   if (bn < TransformFrom) {
     return false;
   }
   double n = (double)transform::length(an, bn, transform::digitBits(bn));
-  return n * log2(n) * (square ? 0.69 : 0.635) < (double)an * pow((double)bn, 0.585);
+  return n * log2(n) * 0.395 < (double)an * pow((double)bn, 0.465);
 }
 
-inline size_t roomFor(size_t n) { return 4 * n + 256; }
+inline size_t roomFor(size_t n) { return 6 * n + 400; }
+
+inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t);
+inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, Limb *t);
+
+// The polynomial x0 + x1 X + x2 X^2, of parts with k, k and h <= k limbs, at 1, at -1 without its sign, and at 2: k limbs
+// each at p, p + k and p + 2k, and the limbs above them in top. Is the value at -1 below 0?
+inline bool toomValues(Limb *p, Limb *top, const Limb *x, size_t k, size_t h) {
+  const Limb *x1 = x + k, *x2 = x + 2 * k;
+  Limb *m = p + k, *d = p + 2 * k;
+  Limb cs = 0, cp = 0, cm = 0, cd = 0;
+  auto at = [&](size_t i, Limb z) {
+    Limb u = x[i], y = x1[i];
+    Wide s = (Wide)u + z + cs, plus = (Wide)(Limb)s + y + cp, minus = (Wide)(Limb)s - y - cm, two = ((Wide)z << 2) + ((Wide)y << 1) + u + cd;
+    cs = (Limb)(s >> 64);
+    p[i] = (Limb)plus;
+    cp = (Limb)(plus >> 64);
+    m[i] = (Limb)minus;
+    cm = (Limb)(minus >> 64) & 1;
+    d[i] = (Limb)two;
+    cd = (Limb)(two >> 64);
+  };
+  for (size_t i = 0; i < h; ++i) {
+    at(i, x2[i]);
+  }
+  for (size_t i = h; i < k; ++i) {
+    at(i, 0);
+  }
+  top[0] = cs + cp;
+  top[1] = cs - cm;
+  top[2] = cd;
+  if (cs >= cm) {
+    return false;
+  }
+  Limb c = 1;
+  for (size_t i = 0; i < k; ++i) {
+    m[i] = ~m[i] + c;
+    c = c && !m[i];
+  }
+  top[1] = 0;
+  return true;
+}
+
+// Toom-Cook 3: the numbers are polynomials with three parts, their product one with five, c0 to c4, found from its values
+// at 0, 1, -1, 2 and infinity (M. Bodrato, Towards optimal Toom-Cook multiplication, 2007). a, of an limbs, is not shorter
+// than b, which has a third part too: bn > 2 toomPart(an). t has roomFor(an)
+inline size_t toomPart(size_t n) { return (n + 2) / 3; }
+inline void mulToom(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, Limb *t) {
+  size_t k = toomPart(an), ha = an - 2 * k, hb = bn - 2 * k, w = 2 * k + 1;
+  Limb *p = t, *q = a == b ? p : t + 3 * k, *v = t + 6 * k, *rest = v + 3 * w; // the values of a, of b, of the product
+  Limb pt[3], qt[3];
+  bool minus = toomValues(p, pt, a, k, ha);
+  if (a == b) {
+    std::copy(pt, pt + 3, qt);
+    minus = false;
+  } else {
+    minus = toomValues(q, qt, b, k, hb) != minus;
+  }
+  for (size_t i = 0; i < 3; ++i) {
+    Limb *u = v + i * w, *x = p + i * k, *y = q + i * k;
+    mulN(u, x, y, k, rest);
+    u[2 * k] = pt[i] * qt[i] + (qt[i] ? addMul(u + k, x, k, qt[i]) : 0);
+    u[2 * k] += pt[i] ? addMul(u + k, y, k, pt[i]) : 0;
+  }
+  mulN(r, a, b, k, rest);
+  mulAny(r + 4 * k, a + 2 * k, ha, b + 2 * k, hb, rest);
+  // All modulo B^w: c1 + c3 = (v1 - v-1) / 2, s = c1 + c2 + c3 + c4 = v1 - c0, c3 = ((v2 - v-1) / 3 - s - 4 c4) / 2
+  const Limb *v1 = v, *vm = v + w, *v2 = v + 2 * w, *c0 = r, *c4 = r + 4 * k;
+  Limb *c1 = v, *c3 = v + w, *c2 = r + 2 * k;
+  Limb turn = minus ? 0 : ~(Limb)0; // x - v-1 is x + (vm ^ turn) + (turn & 1)
+  Limb ca = turn & 1, ce = ca, bf = 0, bg = 0, bh = 0, b1 = 0, b2 = 0, third = 0, e0 = 0, g0 = 0, f0 = 0, z0 = 0;
+  auto at = [&](size_t i, Limb x0, Limb z) {
+    Limb m = vm[i] ^ turn;
+    Wide x = (Wide)v2[i] + m + ca;
+    ca = (Limb)(x >> 64);
+    Wide y = (Wide)(Limb)x * 0x5555555555555555; // a third: the inverse of 3 is -(B^w - 1) / 3
+    Limb low = (Limb)y, under = third < low;
+    Limb d = third - low;
+    third = d - (Limb)(y >> 64) - under;
+    Wide e = (Wide)v1[i] + m + ce;
+    ce = (Limb)(e >> 64);
+    Wide f = (Wide)v1[i] - x0 - bf;
+    bf = (Limb)(f >> 64) & 1;
+    Wide g = (Wide)d - (Limb)f - bg;
+    bg = (Limb)(g >> 64) & 1;
+    Wide g2 = (Wide)(Limb)g - (z << 2 | z0 >> 62) - bh;
+    bh = (Limb)(g2 >> 64) & 1;
+    if (i) {
+      Limb odd = e0 >> 1 | (Limb)e << 63, x3 = g0 >> 1 | (Limb)g2 << 63;
+      Wide x1 = (Wide)odd - x3 - b1;
+      b1 = (Limb)(x1 >> 64) & 1;
+      Wide x2 = (Wide)f0 - odd - z0 - b2;
+      b2 = (Limb)0 - (Limb)(x2 >> 64);
+      c1[i - 1] = (Limb)x1;
+      c2[i - 1] = (Limb)x2;
+      c3[i - 1] = x3;
+    }
+    e0 = (Limb)e;
+    f0 = (Limb)f;
+    g0 = (Limb)g2;
+    z0 = z;
+  };
+  for (size_t i = 0; i < ha + hb; ++i) {
+    at(i, c0[i], c4[i]);
+  }
+  for (size_t i = ha + hb; i < 2 * k; ++i) {
+    at(i, c0[i], 0);
+  }
+  at(2 * k, 0, 0);
+  Limb odd = e0 >> 1, x3 = g0 >> 1;
+  c1[2 * k] = odd - x3 - b1;
+  c3[2 * k] = x3;
+  Limb top = f0 - odd - z0 - b2;
+  carryInto(r + 4 * k, top); // c2 has w limbs too
+  carryInto(r + k + w, addN(r + k, r + k, c1, w));
+  size_t l = std::min(w, k + ha + hb);
+  Limb c = addN(r + 3 * k, r + 3 * k, c3, l);
+  if (3 * k + l < an + bn) {
+    carryInto(r + 3 * k + w, c);
+  }
+}
 
 // r = a * b, both of n limbs; r is neither. t has roomFor(n). Karatsuba: with a = a1 B + a0 and b = b1 B + b0,
 // the middle a1 b0 + a0 b1 is a1 b1 + a0 b0 - (a0 - a1) (b0 - b1). If a and b are the same place, all are squares
@@ -221,8 +341,12 @@ inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t) {
     }
     return;
   }
-  if (transformed(n, n, a == b)) {
+  if (transformed(n, n)) {
     transform::product(r, a, n, b, n);
+    return;
+  }
+  if (n >= ToomFrom) {
+    mulToom(r, a, n, b, n, t);
     return;
   }
   size_t l = (n + 1) / 2, h = n - l; // the lower half is as long or one longer
@@ -261,7 +385,7 @@ inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t) {
   }
 }
 
-// r = a * b, of an + bn limbs; r is neither
+// r = a * b, of an + bn limbs; r is neither. t has roomFor(the shorter one and half of it), or of the longer one if that is less
 inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, Limb *t) {
   if (an < bn) {
     std::swap(a, b);
@@ -271,8 +395,10 @@ inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, 
     mulN(r, a, b, an, t);
   } else if (bn < KaratsubaFrom) {
     mulSchool(r, a, an, b, bn);
-  } else if (transformed(an, bn, false)) {
+  } else if (transformed(an, bn)) {
     transform::product(r, a, an, b, bn);
+  } else if (bn >= ToomFrom && bn > 2 * toomPart(an)) {
+    mulToom(r, a, an, b, bn, t);
   } else { // the longer one in pieces
     std::fill(r, r + an + bn, 0);
     std::vector<Limb> p(2 * bn);
@@ -449,7 +575,7 @@ inline Mag mulMag(const Mag &a, const Mag &b) {
   }
   size_t an = a.size() - i, bn = b.size() - j, n = std::min(an, bn);
   if (n >= KaratsubaFrom) {
-    t.resize(roomFor(n));
+    t.resize(roomFor(std::min(std::max(an, bn), n + n / 2)));
   }
   mulAny(r.data() + i + j, a.data() + i, an, b.data() + j, bn, t.data());
   trim(r);

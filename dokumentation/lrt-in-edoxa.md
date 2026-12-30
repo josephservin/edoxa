@@ -463,7 +463,7 @@ What remained was the multiplication of long numbers.
 ## After long products go by a transform
 
 Products of long integers now go by a number theoretic transform [@Pollard1971] modulo $2^{64}-2^{32}+1$, written in C++ in the runtime. A square needs two transforms instead of three. The faster of this method and Karatsuba's is chosen by an
-estimate of both times; the transform wins from about 45,000 bits on. Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
+estimate of both times; the transform won from about 45,000 bits on (later from 77,000, see section 8.8). Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
 
 | Bits | product, before | now | GMP | quotient, before | now | GMP |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -564,6 +564,31 @@ decision that depends on the numbers, for these are meaningless. So it gives up 
 The gain depends on how far the doubled number of bits lay above what was needed: 8,100 steps need 16,220 bits, just below 16,384, and gain almost nothing. The time for 60 steps fell for another reason, too: a whole number such as the 4 and the 1 in the formula is no longer rounded, since it always fits. What remains on short numbers is the work around
 the arithmetic. A trial that gives up is lost time, at most that of one more run with 64 bits: $\mathrm e^x$ for the $x$ after 5,000 steps takes 120 ms instead of 113. The constants of section 8.6 did not change.
 
+## After Toom-Cook 3 between Karatsuba and the transform
+
+Between 3,200 and about 77,000 bits, integers are now multiplied by Toom and Cook's method with three parts: five products of a third of the length instead of nine. An earlier, simple version had gained nothing below 250,000 bits. This one follows the sequence of steps of Bodrato [-@Bodrato2007], divides by 3 with multiplications only,
+does the whole interpolation in one pass, keeps the few bits by which the sums exceed a third of the length out of the recursion, and takes numbers of unequal length, as long as the shorter one has a third part. Below 3,200 bits Karatsuba's method stays.
+
+| Bits | product, before | now | square, before | now | quotient, before | now |
+|---:|---:|---:|---:|---:|---:|---:|
+| 13,314 | 16 | 12 | 11 | 9 | 29 | 29 |
+| 33,285 | 75 | 56 | 49 | 36 | 133 | 125 |
+| 66,569 | 180 | 160 | 130 | 104 | 409 | 364 |
+| 133,137 | 379 | 379 | 273 | 274 | 1,195 | 1,053 |
+
+: Times in microseconds, the least of 1,200 runs. The factors differ in length by about 2%; the quotient is that of the product by one of them.
+
+| Places | $\sqrt2$ | $\mathrm e$ | $\log 2$ | $\pi$ | $\sin1$ | $\arctan\frac13$ |
+|:---|---:|---:|---:|---:|---:|---:|
+| 10,000, before | 0.378 | 2.04 | 7.43 | 11.6 | 2.61 | 11.4 |
+| now | 0.346 | 1.77 | 6.71 | 10.1 | 2.21 | 9.96 |
+| 100,000, before | 9.17 | 31.8 | 178 | 273 | 40.2 | 270 |
+| now | 8.03 | 30.2 | 166 | 252 | 38.4 | 249 |
+
+: Times in milliseconds, the least of 36 runs for 10,000 places and of 12 for 100,000, both versions in turn in one session. The times cannot be compared with those of earlier sections, which are medians of single processes.
+
+At 1,000 places nothing changes. The code agrees with GMP on 170,000 rounds, a part of them with the transform switched off. GMP remains two to three times as fast on numbers of up to some 6,000 bits, where no better method helps, only a faster innermost loop.
+
 ## Against earlier LRT
 
 On 60 steps, `precise` takes 0.3 ms here, where the tail-recursive LRT of 2014 reports 120 ms. The computers are more than twelve years apart and the method is another one, so this is no measure of progress in LRT. The ratio to
@@ -645,6 +670,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, and those of section 8.6 with the commit that changes how `approximate` chooses the bits. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, those of section 8.6 with the commit that changes how `approximate` chooses the bits, and those of section 8.8 with the commit that brings Toom-Cook 3. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}

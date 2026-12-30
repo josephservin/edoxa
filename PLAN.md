@@ -515,7 +515,10 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    every length; the proof of the bound and the tests are in the paper, section 8.4. 10,000 places: e 9 ms instead of 57, sin 1 12 instead of 154, log 2 35 instead
    of 112, arctan 1/3 55 instead of 218. Rectangular splitting (§4.4.3) is not needed any more.
 7. *Done 2026-12-28:* a number theoretic transform for products, see "Buffers", steps 4 and 5. Toom-Cook 3 was tried in a simple
-   version and is not worth a step of its own: no gain below 250,000 bits.
+   version, which gained nothing below 250,000 bits. *Done 2026-12-29:* a careful version does (`mulToom` in `edoxac/runtime/mag.h`): from 50 limbs on, for numbers
+   of similar length too, with the steps of Bodrato (2007), the division by 3 without a quotient, and all of the interpolation in one pass. Products of 13,000 to
+   67,000 bits take 11 to 25% less time, squares 14 to 27%; e, log, sin, arctan and pi with 10,000 places 10 to 15%. The transform now starts at about 1200 limbs
+   (77,000 bits) instead of 700. *Open:* the innermost loop: for up to 100 limbs GMP is two to three times as fast, with loops in assembly. Toom-4 was not tried.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
@@ -758,7 +761,7 @@ method, and 4.6 ms against 17.4 at 2^20 bits. Two things to know beforehand:
    **What speaks against `bigints` in Edoxa all the same:** it gains only from about 200,000 bits (60,000 places) on, C++ from 66,000 to 130,000; and the products inside of the runtime (balls of `precise`, division, square root) cannot
    call it.
 5. *Done 2026-12-28:* decided by the user: in C++, in the runtime (`edoxac/runtime/transform.h`, used by `mag.h`), so that balls, division and square root gain as well. Lengths 2^m and 3 * 2^m. Whether the transform or
-   Karatsuba is used is decided by an estimate of both times, since the time of the transform grows in steps. Division had a weakness of its own: a first piece of the quotient of a few bits cost as much as a
+   Karatsuba (now Toom-Cook 3) is used is decided by an estimate of both times, since the time of the transform grows in steps. Division had a weakness of its own: a first piece of the quotient of a few bits cost as much as a
    full one. µs, M3 Max, before / now / GMP; the quotient is of 2n by n limbs:
 
    | Limbs | Bits | product | square | quotient | root of 2n limbs |
