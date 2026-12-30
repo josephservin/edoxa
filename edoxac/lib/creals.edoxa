@@ -215,6 +215,65 @@ repeats rlimit.
 rlimit F = limit F.
 
 -- ---------------------------------------------------------------------------
+-- Numbers given by a cut, as in Marshall (A. Bauer, P. Taylor), but by one test that ends instead of two that may not: programs of LRT
+
+-- cut [A, B] Side X: the number X from A to B of which Side P Q S tells, for any rationals P < Q in there, that X < Q (left) or that
+-- X > P (right). The caller answers for this. If both are right either may come: rcons keeps the choice, so X is one number
+type cut  list rational -> (rational -> rational -> side -> o) -> creal -> o.
+repeats cut.
+cut Ab Side X :- ends_of Ab "cut" A B, scaled A B (cut_from A B Side) X.
+private type cut_from  rational -> rational -> (rational -> rational -> side -> o) -> creal -> o.
+repeats cut_from.
+cut_from A B Side D :- shorter A B Side A1 B1, inner A B A1 B1 (cut_from A1 B1 Side) D.
+private type ends_of  list rational -> string -> rational -> rational -> o.
+ends_of Ab Name A B :- ( Ab = [A0, B0], A0 < B0 -> A = A0, B = B0 ; error (Name ^ ": an interval is [A, B] with A < B") ).
+-- 5/8 of it
+private type shorter  rational -> rational -> (rational -> rational -> side -> o) -> rational -> rational -> o.
+repeats shorter.
+shorter A B Side A1 B1 :-
+    P = A + (B - A) * ratio 3 8, Q = A + (B - A) * ratio 5 8,
+    ( once (Side P Q S) -> ( S = left -> A1 = A, B1 = Q ; A1 = P, B1 = B ) ; error "cut: the test has no answer" ).
+-- X in [A, B], if G gives the number D that is to [-1, 1] as X is to [A, B]
+private type scaled  rational -> rational -> (creal -> o) -> creal -> o.
+repeats scaled.
+scaled A B G X :- rcons [~ one, one] G D, half_and_middle [A, B] H M, X = creal_ratio H * D + creal_ratio M.
+-- the same for [A1, B1] in [A, B], as a part of [-1, 1]
+private type inner  rational -> rational -> rational -> rational -> (creal -> o) -> creal -> o.
+repeats inner.
+inner A B A1 B1 G D :- half_and_middle [A, B] H M, rcons [(A1 - M) / H, (B1 - M) / H] G D.
+
+-- rtest_between U V X S: rtest for real bounds U < V: left is a right answer if X < V, right if X > U. If U > V, left if X > V, right if X < U
+type rtest_between  creal -> creal -> creal -> side -> o.
+rtest_between U V X S :- rtest (ratio 1 4) (ratio 3 4) ((X - U) / (V - U)) S.
+
+-- inverse [A, B] F Y X: the number X from A to B with F X = Y, if F is continuous there and always rises, or always falls. An error, when X
+-- is asked for, if Y is found to lie outside of F A and F B; it may not be found if it is close to one of them, and then X is A or B, about.
+-- After J. Abbott's quadratic interval refinement: where a straight line through the ends has the value Y, a part 2^(K - 1) times shorter is
+-- tried. Two tests say whether X is in it; then K is doubled, else 5/8 are kept, and K is halved. The guess proves nothing, the tests do
+type inverse  list rational -> (creal -> creal) -> creal -> creal -> o.
+repeats inverse.
+inverse Ab F Y X :- ends_of Ab "inverse" A B, scaled A B (d\ (value_between A B F Y, refine A B 2 F Y d)) X.
+private type value_between  rational -> rational -> (creal -> creal) -> creal -> o.
+value_between A B F Y :-
+    FA = F (creal_ratio A), T = (Y - FA) / (F (creal_ratio B) - FA),
+    ( once (rtest (ratio (~ 1) 1024) (ratio 0 1) T S1), S1 = right, once (rtest one (ratio 1025 1024) T S2), S2 = left -> true
+    ; error "inverse: the function does not take this value between the ends" ).
+private type refine  rational -> rational -> int -> (creal -> creal) -> creal -> creal -> o.
+refine A B K F Y D :-
+    FA = F (creal_ratio A), N = ratio (shift (big 1) K) (big 1), Cell = (B - A) / N,
+    ( approximation ((Y - FA) / (F (creal_ratio B) - FA)) (one / (N * ratio 4 1)) = between L U,
+      G = A + Cell * ratio (floor ((L + U) * N / ratio 2 1 + ratio 1 2)) (big 1),
+      in_cell A B G Cell F Y ->
+        A1 = max A (G - Cell), B1 = min B (G + Cell), K1 = min 4096 (2 * K)
+    ; shorter A B (p\ q\ s\ rtest_between (F (creal_ratio p)) (F (creal_ratio q)) Y s) A1 B1, K1 = max 1 (K div 2) ),
+    inner A B A1 B1 (refine A1 B1 K1 F Y) D.
+private type in_cell  rational -> rational -> rational -> rational -> (creal -> creal) -> creal -> o.
+in_cell A B G Cell F Y :-
+    Half = Cell / ratio 2 1,
+    ( G - Cell =< A -> true ; once (rtest_between (F (creal_ratio (G - Cell))) (F (creal_ratio (G - Half))) Y S1), S1 = right ),
+    ( G + Cell >= B -> true ; once (rtest_between (F (creal_ratio (G + Half))) (F (creal_ratio (G + Cell))) Y S2), S2 = left ).
+
+-- ---------------------------------------------------------------------------
 -- Requests
 
 -- The number as a precise, inside of approximate

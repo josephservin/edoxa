@@ -546,6 +546,21 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    doubles as the C++ code. *Remaining:* that the same program with whole numbers gives the coefficients of the product (roots of unity).
    *Idea for other processors (tried on the M3, not built):* the four inner loops with `unsigned _BitInt(256)`, one text for all processors: 0.39 and 0.44 ns for a limb of a
    sum and a product, in assembly 0.19 and 0.31. Needs `-Xclang -fexperimental-max-bitint-width` and LLVM's clang on ARM64, and g++ was not tried.
+   *The same directly in LLVM IR (tried 2026-12-30, not built;* [limbs.ll](dokumentation/prototypes/limbs_ir/limbs.ll)*):* numbers of 256 and 320 bits, so the carries need not be named, and neither a flag of clang nor g++ matters. One text of 60 lines gives code for ARM64, x86-64, RISC-V,
+   POWER, s390x, LoongArch and WebAssembly. On the M3, ns for a limb: product 0.38 (assembly 0.31, C++ 0.73), sum 0.27 (0.18, 0.73); 4,000,000 random cases right. llvm-mca for x86-64: 2.0 cycles for a limb of a product on Skylake, 4.0 on Zen 4
+   (our assembly 1.8, and 2.6 to 3.0). On the other processors nothing was run. So: assembly stays for ARM64 and x86-64, and this would be the loops for all others, in place of C++. Whoever builds the runtime needs `llc` of LLVM, which `edoxac` needs anyway.
+   *Against GMP 6.3.0 on the M3, 2026-12-30* (time / time of GMP; random numbers of n limbs of 64 bits, quotient of 2n by n, root of 2n):
+
+   | Limbs | product | square | quotient | gcd | root |
+   |---:|---:|---:|---:|---:|---:|
+   | 1 | 1.1 | 1.1 | 1.0 | 2.4 | 7.0 |
+   | 10 | 1.5 | 1.7 | 1.7 | 1.3 | 4.9 |
+   | 100 | 1.1 | 1.1 | 1.1 | 2.1 | 2.4 |
+   | 1,000 | 0.9 | 0.9 | 1.0 | 3.3 | 1.1 |
+   | 3,000 | 0.8 | 0.8 | 0.8 | 5.0 | 1.1 |
+   | 30,000 | 0.7 | 0.8 | 0.7 | | 0.8 |
+
+   *Open, by weight:* the gcd of long numbers, for `rational` (a half-gcd, Möller 2008: quasi-linear); roots of short numbers; products of 4 to 30 limbs.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
@@ -826,7 +841,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
 ### Numbers given by a cut
 
-*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); nothing in the library yet. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
+*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); step 1 done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
 
 **Why.** Today a number comes from operations, from `limit`, or digit by digit from `rcons`. A root of an equation or the inverse of a function needs an algorithm of its own each time. In Marshall (A. Bauer, P. Taylor) a number is given
 by what lies below and above it: √a is the x with x² < a on one side and x² > a on the other. That suits a logic language, which says what is wanted.
@@ -868,14 +883,15 @@ operands known with 64 and used them again, until it gave up. Now it asks them f
 
 **Decisions proposed**
 
-1. *Two names:* `cut [A, B] Side X` for any number that can be tested, and `inverse [A, B] F Y X` for increasing functions, always fast. For a decreasing F, give `x\ ~ (F x)` and `~ Y`.
+1. *Two names:* `cut [A, B] Side X` for any number that can be tested, and `inverse [A, B] F Y X` for increasing functions, always fast. A decreasing F needs nothing special: (Y - F A) / (F B - F A) is the same for ~ F and ~ Y.
 2. *In `creals`*, with any rational A < B, not only within [-1, 1].
 3. *`inverse` checks its ends* once, to a small width: an error if Y lies outside by more than that. The manual says what is not found.
 4. *No `cut` with two predicates.* It would need a run in turns. If it is wanted some day, it is a construct on processes, as Clerical's `case`, and not part of LRT.
 
 **Steps**
 
-1. `cut` and `inverse` in `creals`, tests (random polynomials against exact arithmetic, flat, steep and end-point cases), reference §14.19.
+1. *Done 2026-12-30:* `cut`, `inverse` and `rtest_between` in `edoxac/lib/creals.edoxa`; `edoxac/tests/creals_cut_test.edoxa` (40 cubic polynomials with rational roots; falling, flat, steep, with a corner, at the ends, an inverse of an inverse, five errors; eight deliberate mistakes,
+   of which one, a guess that never helps, costs only time); reference §14.19. The ends are checked when X is asked for, by `rtest (-1/1024) 0`, whose `left` proves that Y lies outside, so a Y at an end is never called an error.
 2. Lean: `cut` converges if `Side` always ends, and X lies on the side that each answer says. From `Lrt.lean` and `LrtComplete.lean`, without new rules.
 3. Paper: the example, and Marshall in the related work.
 

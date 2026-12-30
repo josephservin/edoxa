@@ -1626,7 +1626,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
 | `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest`, `limit`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `precise_pi` (§14.17) |
-| `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `creal_pi`, `limit`, `number`, `from_exact`, `precise_of`, and `rcons`, `rtail`, `rtest`, `rlimit` of LRT (§14.19) |
+| `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `creal_pi`, `limit`, `number`, `from_exact`, `precise_of`, `rcons`, `rtail`, `rtest`, `rlimit` of LRT, and `cut`, `inverse`, `rtest_between` (§14.19) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2941,6 +2941,24 @@ third I = [ratio (I - 2) 2, ratio I 2].
   `2 * X * X - 1`; with a product written in digits, 10 steps to 20 bits take 3.4 s instead of a few milliseconds.
 - **A program that gives nothing never ends**, as `loop`; and one bit more than a program can give may be such a case.
 - **An `rtest` outside of `number` and `rcons`** is an ordinary goal: it may answer otherwise when it is run again, if more is known of X by then.
+
+**Numbers given by a cut**, after Marshall (A. Bauer, P. Taylor): a number is known if it can be tested.
+
+```edoxa
+cut [ratio 0 1, ratio 2 1] (p\ q\ s\ rtest (p * p) (q * q) (creal 2) s) X       -- the square root of 2
+inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X                       -- x = cos x
+```
+
+| | |
+|---|---|
+| `cut [A, B] Side X` | the number X from A to B of which `Side P Q S` tells, for all rationals P < Q in there: `left` if X < Q, `right` if X > P, either if both hold. A < B are any `rational` |
+| `inverse [A, B] F Y X` | the number X from A to B with F X = Y, for a continuous F that always rises there, or always falls. It needs no derivative |
+| `rtest_between U V X S` | `rtest` for bounds that are `creal`, U < V |
+
+- **`inverse` is fast**: it guesses, and tests its guess. 2^(1/3) to 3,000 places takes about as long as `exp (log 2 / 3)`. `cut` gains 0.7 bits with each test: 160 places take 0.6 s.
+- **The caller answers for `Side`, and for F.** If F rises and falls, or `Side` is wrong, X is some number from A to B. If Y is not between F A and F B, there is an error when digits of X are asked for; but if Y is outside by less than 1/1024 of
+  F B - F A, it may not be found, and X is A or B, about.
+- **`Side` must always end**, whatever P < Q are, so use `rtest`, not `below`. Both run their goals later, and once: the goals must only compute.
 
 ## 15. Diagnostics
 

@@ -1,0 +1,39 @@
+-- cut, inverse and rtest_between (PLAN.md, "Numbers given by a cut")
+module creals_cut_test.
+accumulate creals, exact_reals, processes.
+
+type same  string -> creal -> creal -> o.
+same Name X Y :- ( compare_within X Y (ratio 1 10 ^ 60) = near -> printf "%s: the same\n" [s Name] ; printf "%s: NOT the same: %s %s\n" [s Name, s (digits X 30), s (digits Y 30)] ).
+func c  rational -> creal.
+c Q = creal_ratio Q.
+type wrong  o -> o.
+wrong G :- start G H, await H Z, ( Z = failed Why -> print Why, nl ; print "no error", nl ).
+
+-- (X - Q) (X^2 + 1) + X takes the value Q at Q, for N rational Q
+type roots  int -> o.
+roots 0.
+roots N :- N > 0,
+    Q = c (ratio (N * 37 mod 101 - 50) (N + 60)),
+    inverse [ratio (~ 2) 1, ratio 3 1] (x\ (x - Q) * (x * x + creal 1) + x) Q X, ( compare_within X Q (ratio 1 10 ^ 50) = near -> true ; printf "root %d is wrong: %s\n" [i N, s (digits X 20)] ),
+    roots (N - 1).
+
+type main  o.
+main :-
+    Two = creal 2,
+    cut [ratio 0 1, ratio 2 1] (p\ q\ s\ rtest (p * p) (q * q) Two s) W, print (digits W 40), nl, same "square root" W (sqrt Two),
+    cut [ratio 0 1, ratio 1 1] (p\ q\ s\ rtest p q (c (ratio 3 8)) s) T, same "a bound of the first test" T (c (ratio 3 8)),
+    inverse [ratio 0 1, ratio 2 1] (x\ x * x * x) Two C, print (digits C 40), nl, same "cube root" C (exp (log Two / creal 3)),
+    inverse [ratio 0 1, ratio 2 1] cos (creal 0) H, same "falling" (Two * H) creal_pi,
+    inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) S, same "x = cos x" (cos S) S,
+    inverse [ratio (~ 1) 3, ratio 1 1] (x\ x * x * x) (creal 0) Z, same "flat" Z (creal 0),
+    inverse [ratio 0 1, ratio 1 1] (x\ exp (creal 200 * (x - creal 1))) (c (ratio 1 3)) E, same "steep" E (creal 1 - log (creal 3) / creal 200),
+    inverse [ratio 0 1, ratio 1 1] (x\ x * x) (creal 0) A, same "at the first end" A (creal 0),
+    inverse [ratio 0 1, ratio 7 5] (x\ x * x * x) (c (ratio 343 125)) B, same "at the last end" B (c (ratio 7 5)),
+    inverse [ratio 0 1, ratio 2 1] (x\ Two * x + abs (x - creal 1)) Two K, same "at a corner" K (creal 1),
+    inverse [ratio 1 1, ratio 2 1] (x\ x * x) C D, same "of an inverse" (D * D * D * D * D * D) Two,
+    rtest_between C W (c (ratio 1 1)) S1, rtest_between C W Two S2, rtest_between W C Two S3, print S1, print " ", print S2, print " ", print S3, nl,
+    roots 40, print (digits C 300), nl,
+    wrong (sigma x\ (inverse [ratio 0 1, ratio 1 1] (y\ y * y) (creal (~ 1)) x, print (digits x 5))),
+    wrong (sigma x\ (inverse [ratio 0 1, ratio 1 1] (y\ y * y) Two x, print (digits x 5))),
+    wrong (sigma x\ (inverse [ratio 1 1, ratio 0 1] (y\ y * y) Two x)), wrong (sigma x\ (cut [ratio 1 1] (p\ q\ s\ s = left) x)),
+    wrong (sigma x\ (cut [ratio 0 1, ratio 1 1] (p\ q\ s\ fail) x, print (digits x 5))).
