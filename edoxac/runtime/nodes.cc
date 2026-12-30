@@ -12,7 +12,7 @@
 // to decide a test settles it for all processes. As a run depends on nothing but these answers, all of them compute one number.
 // proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
 //
-// The arithmetic nodes are computed here (node_advance), all others in Edoxa. So a formula with one of the names in simpleOperation
+// The arithmetic nodes, H * X + M among them, are computed here (node_advance), all others in Edoxa. So a formula with one of the names in simpleOperation
 // has to mean what it says, whichever module it is from.
 #include "rt.h"
 
@@ -103,10 +103,11 @@ int64_t bitsArg(edoxaTerm *t) {
   return bits;
 }
 
-// The operations of ballOperation, by the names that lib/creals.edoxa has for them
+// The operations of ballOperation, by the names that lib/creals.edoxa has for them; and h * x + m, 'm', and the same cut off, 't'
 char simpleOperation(edoxaTerm *formula) {
   static constexpr struct { const char *name; int32_t arity; char op; } Simple[] = {
-      {"plus", 2, '+'}, {"minus", 2, '-'}, {"times", 2, '*'}, {"over", 2, '/'}, {"negated", 1, '~'}, {"absolute", 1, '|'}, {"fraction", 1, 'q'}, {"whole", 1, 'i'}};
+      {"plus", 2, '+'}, {"minus", 2, '-'}, {"times", 2, '*'}, {"over", 2, '/'}, {"negated", 1, '~'}, {"absolute", 1, '|'}, {"fraction", 1, 'q'}, {"whole", 1, 'i'},
+      {"mapped", 4, 'm'}, {"tailed", 5, 't'}};
   edoxaTerm *t = deref(formula);
   if (t->tag == T_STRUCT) {
     for (auto &S : Simple) {
@@ -302,6 +303,14 @@ EDOXA_FN edoxa_node_keep(edoxaTerm **a) {
   return 1;
 }
 
+// As worth in lib/precise_reals.edoxa: the number of bits that a ball is good for, if P were asked for and the run has so many
+static int64_t worth(edoxaTerm *ball, int64_t P, int64_t bits) {
+  if (P < 0 || P >= bits) {
+    return P;
+  }
+  int64_t e = ballErrorBits(ball);
+  return e == INT64_MIN ? bits : std::max(P, std::min(bits, -e));
+}
 // node_advance Ns Ps P B L Rest X: computes the first ones of Ns, which come from node_pending or node_asked, as compute_one of
 // lib/precise_reals.edoxa does it, up to the first one that is not simple or whose operands somebody has emptied. Rest: that one and all
 // after it, with their numbers of bits, and X is L; or X is the ball of the last one. Each is asked for with its number in Ps, or all with P if
@@ -318,7 +327,19 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
     }
     int64_t bits = P > all && P + 16 > run ? P + 16 : run; // graph_bits
     edoxaTerm *t = deref(N->formula), *x = deref(t->args()[0]), *y = nullptr, *ball;
-    if (N->simple == 'i') {
+    if (N->simple == 'm' || N->simple == 't') {
+      if (P < 0 || (N->simple == 't' && tailWaits(N))) {
+        break;
+      }
+      const bool m = N->simple == 'm'; // mapped K H M X, tailed K Ab X H M
+      int64_t Q = P + edoxa_int_value(x);
+      Known *K = nodeArg(t->args()[m ? 3 : 2])->known(Q);
+      ball = K ? ballImage(t->args()[m ? 1 : 3], t->args()[m ? 2 : 4], K->ball, std::max(bits, Q + 16), !m) : nullptr;
+      if (!ball) {
+        break;
+      }
+      keep(N, worth(ball, P, bits), ball);
+    } else if (N->simple == 'i') {
       ball = ballOperation('i', x, nullptr, bits, last);
       keep(N, Exact, ball);
     } else {
@@ -331,12 +352,7 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
         y = L->ball;
       }
       ball = ballOperation(N->simple, x, y, bits, last);
-      int64_t good = P; // worth
-      if (P > 0 && P < bits) {
-        int64_t e = ballErrorBits(ball);
-        good = e == INT64_MIN ? bits : std::max(P, std::min(bits, -e));
-      }
-      keep(N, good, ball);
+      keep(N, worth(ball, P, bits), ball);
     }
     last = ball;
     nodes = deref(nodes->args()[1]);
@@ -384,7 +400,7 @@ EDOXA_FN edoxa_node_pending(edoxaTerm **a) {
 }
 
 // node_asked N P E Ns Ps: the same for a careful node, with the number of bits that each one is asked for: mapped K _ _ X and
-// tailed K _ X ask X for K more than they are asked for, operations for as many, and the largest number counts (but see tailWaits). What an rcons
+// tailed K _ X _ _ ask X for K more than they are asked for, operations for as many, and the largest number counts (but see tailWaits). What an rcons
 // asks for is known only when its goal has run, so it asks itself. One that is left out here is computed when somebody asks for it.
 // If N itself is not the last of Ns, they have to be computed, and then node_asked is to be called again
 EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
@@ -582,7 +598,8 @@ struct FormulaText {
       bool paren = !root && (at == ARGUMENT || shown[0] == '-');
       out += paren ? "(" : "";
       out += shown;
-      for (int32_t i = f == "tailed" ? 1 : 0; i < t->arity; ++i) {
+      int32_t n = f == "tailed" || f == "consed" ? t->arity - 2 : t->arity; // the last two of these follow from the interval
+      for (int32_t i = f == "tailed" ? 1 : 0; i < n; ++i) {
         edoxaTerm *x = deref(a[i]);
         if (x->tag == T_HANDLE && x->ctor() == HD_NODE && deref(nodeArg(x)->formula)->tag != T_STRUCT) {
           continue; // the store of an rcons

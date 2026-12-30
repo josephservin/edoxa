@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 #define EDOXA_FN extern "C" int32_t
@@ -515,8 +516,7 @@ void moveTo(Ball &b, int64_t e) { // the same with the exponent e, or a little w
   b.e = e;
 }
 
-edoxaTerm *addBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits, bool minus) {
-  Ball x = getBall(a), y = getBall(b);
+Ball addBalls(Ball x, Ball y, int64_t bits, bool minus) {
   y.m.neg = y.m.neg != minus && !y.m.m.empty();
   // Digits far below the last one of the result are cut off
   int64_t e = x.isZero()   ? y.e
@@ -524,26 +524,33 @@ edoxaTerm *addBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits, bool minus) {
                            : std::max(std::min(x.e, y.e), std::max(x.e + lengthOf(x.m.m), y.e + lengthOf(y.m.m)) - std::abs(bits) - 2);
   moveTo(x, e);
   moveTo(y, e);
-  return roundedTerm({add(x.m, y.m, false), addMag(x.r, y.r), e}, bits, a);
+  Ball z{add(x.m, y.m, false), addMag(x.r, y.r), e};
+  roundTo(z, bits);
+  return z;
+}
+edoxaTerm *addBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits, bool minus) { return termOf(addBalls(getBall(a), getBall(b), bits, minus), a); }
+Ball mulBalls(const Ball &x, const Ball &y, int64_t bits) {
+  Ball z;
+  z.m = mul(x.m, y.m);
+  z.r = addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r));
+  z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, y.r));
+  z.e = plus(x.e, y.e);
+  roundTo(z, bits);
+  return z;
 }
 edoxaTerm *mulBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits) {
-  Ball x = getBall(a), z;
-  if (deref(a) == deref(b)) { // a square takes less time
-    z.m = mul(x.m, x.m);
-    z.r = mulMag(addMag(x.m.m, x.m.m), x.r);
-    z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, x.r));
-    z.e = plus(x.e, x.e);
-  } else {
-    Ball y = getBall(b);
-    z.m = mul(x.m, y.m);
-    z.r = addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r));
-    z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, y.r));
-    z.e = plus(x.e, y.e);
+  if (deref(a) != deref(b)) {
+    return termOf(mulBalls(getBall(a), getBall(b), bits), a);
   }
+  Ball x = getBall(a), z; // a square takes less time
+  z.m = mul(x.m, x.m);
+  z.r = mulMag(addMag(x.m.m, x.m.m), x.r);
+  z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, x.r));
+  z.e = plus(x.e, x.e);
   return roundedTerm(std::move(z), bits, a);
 }
 // The distance of (M +- R) / (N +- S) to M / N is at most (|M| S + |N| R) / (|N| (|N| - S))
-edoxaTerm *divBalls(const Ball &x, const Ball &y, int64_t bits, edoxaTerm *like) {
+Ball divBalls(const Ball &x, const Ball &y, int64_t bits) {
   Ball z;
   if (y.isZero() && bits > 0) {
     edoxa_fatal("division by zero");
@@ -567,8 +574,10 @@ edoxaTerm *divBalls(const Ball &x, const Ball &y, int64_t bits, edoxaTerm *like)
     z.r = addMag(z.r, {1});
   }
   z.e = plus(plus(x.e, -y.e), -k);
-  return roundedTerm(std::move(z), bits, like);
+  roundTo(z, bits);
+  return z;
 }
+edoxaTerm *divBalls(const Ball &x, const Ball &y, int64_t bits, edoxaTerm *like) { return termOf(divBalls(x, y, bits), like); }
 
 } // namespace
 
@@ -597,6 +606,24 @@ edoxaTerm *ballOperation(char op, edoxaTerm *x, edoxaTerm *y, int64_t bits, edox
   }
   }
   edoxa_fatal("no operation of balls");
+}
+// The rational t as a ball: a point if the denominator is a power of 2, but for what does not go into the bits
+static Ball ballOfRat(edoxaTerm *t, int64_t bits) {
+  t = deref(t);
+  Ball n{get(t->args()[0]), {}, 0}, d{get(t->args()[1]), {}, 0};
+  if (int64_t k = lengthOf(d.m.m) - 1; !anyBelow(d.m.m, (size_t)k)) {
+    n.e = -k;
+    roundTo(n, bits);
+    return n;
+  }
+  return divBalls(n, d, bits);
+}
+edoxaTerm *ballImage(edoxaTerm *h, edoxaTerm *m, edoxaTerm *x, int64_t bits, bool cut) {
+  Ball z = addBalls(mulBalls(ballOfRat(h, bits), getBall(x), bits), ballOfRat(m, bits), bits, false);
+  if (cut && lengthOf(addMag(z.m.m, z.r)) + z.e > 0) {
+    return nullptr;
+  }
+  return termOf(std::move(z), x);
 }
 int64_t ballErrorBits(edoxaTerm *t) { // the error is below 2^this; INT64_MIN for a point
   Ball b = getBall(t);
@@ -637,7 +664,17 @@ int32_t ret(edoxaTerm *out, Rat r) {
   if (r.d.m.empty()) {
     edoxa_fatal("rational division by zero");
   }
-  if (!isOne(r.d)) {
+  if (size_t k = bitsOf(r.d.m) - 1; !anyBelow(r.d.m, k)) { // d = 2^k
+    size_t z = 0; // zeros at the end of n, but no more than k
+    while (z < k && z / 64 < r.n.m.size() && !(r.n.m[z / 64] >> (z % 64) & 1)) {
+      z = r.n.m[z / 64] >> (z % 64) ? z + (size_t)__builtin_ctzll(r.n.m[z / 64] >> (z % 64)) : (z / 64 + 1) * 64;
+    }
+    z = r.n.m.empty() ? k : std::min(z, k);
+    if (z) {
+      r.n.m = shiftRight(r.n.m, z);
+      r.d.m = shiftRight(r.d.m, z);
+    }
+  } else {
     Mag g = gcdMag(r.n.m, r.d.m), rest;
     if (g.size() > 1 || g[0] != 1) {
       Mag q;
@@ -650,6 +687,78 @@ int32_t ret(edoxaTerm *out, Rat r) {
   r.n.neg = r.n.neg != r.d.neg && !r.n.m.empty();
   r.d.neg = false;
   return retLowest(out, r);
+}
+
+// ---- Most fractions are short, and most of those that LRT uses have a power of 2 below: those need no gcd and no Mag ----
+struct Short {
+  int64_t n, d; // each of less than 57 bits, so a product of two and the sum of two products fit 128
+};
+bool shortBig(edoxaTerm *t, int64_t &v) {
+  std::string_view s = strView(bytesOf(t));
+  size_t n = s.size() - 5;
+  if (n > 7) {
+    return false;
+  }
+  char flip = s[0] == 1 ? -1 : 0;
+  int64_t x = 0;
+  for (size_t i = 0; i < n; ++i) {
+    x = x << 8 | (uint8_t)(s[5 + i] ^ flip);
+  }
+  v = flip ? -x : x;
+  return true;
+}
+bool shortRat(edoxaTerm *t, Short &r) {
+  t = ratOf(t);
+  return shortBig(t->args()[0], r.n) && shortBig(t->args()[1], r.d);
+}
+Big bigOfWide(bool neg, Wide x) {
+  Big b;
+  b.neg = neg && x;
+  if (x) {
+    b.m.push_back((Limb)x);
+    if (x >> 64) {
+      b.m.push_back((Limb)(x >> 64));
+    }
+  }
+  return b;
+}
+edoxaTerm *termOfWide(bool neg, Wide x) { // as termOf
+  char s[21], flip = neg ? -1 : 0;
+  size_t n = 0;
+  for (; x; x >>= 8) {
+    s[20 - n++] = (char)x ^ flip;
+  }
+  char *p = s + 16 - n;
+  p[0] = neg ? 1 : 2;
+  p[1] = p[2] = p[3] = flip;
+  p[4] = (char)n ^ flip;
+  edoxaTerm *a[1] = {edoxa_string_n(p, n + 5)};
+  return structOf(EDOXA_CTOR("$big", 0), 1, a);
+}
+int zerosBelow(Wide x) { return (uint64_t)x ? __builtin_ctzll((uint64_t)x) : 64 + __builtin_ctzll((uint64_t)(x >> 64)); } // x > 0
+// n / d, for d != 0
+int32_t retWide(edoxaTerm *out, __int128 n, __int128 d) {
+  bool neg = (n < 0) != (d < 0);
+  Wide a = n < 0 ? -(Wide)n : (Wide)n, b = d < 0 ? -(Wide)d : (Wide)d;
+  if (!a) {
+    b = 1;
+  } else {
+    int k = std::min(zerosBelow(a), zerosBelow(b));
+    a >>= k;
+    b >>= k;
+    if (b & (b - 1)) { // no power of 2
+      if (a >> 64 || b >> 64) {
+        return ret(out, Rat{bigOfWide(neg, a), bigOfWide(false, b)});
+      }
+      uint64_t g = std::gcd((uint64_t)a, (uint64_t)b);
+      a = (uint64_t)a / g;
+      b = (uint64_t)b / g;
+    }
+  }
+  edoxaTerm *x[2];
+  x[0] = termOfWide(neg && a, a);
+  x[1] = termOfWide(false, b);
+  return edoxa_unify(out, structOf(EDOXA_CTOR("$rat", 0), 2, x));
 }
 int cmpBig(const Big &a, const Big &b) {
   return a.neg != b.neg ? (a.neg ? -1 : 1) : a.neg ? cmpMag(b.m, a.m) : cmpMag(a.m, b.m);
@@ -678,6 +787,10 @@ bool isRat(const edoxaTerm *t) {
   return t->tag == T_STRUCT && t->arity == 2 && t->cid == EDOXA_CTOR("$rat", 0);
 }
 int compareRat(edoxaTerm *a, edoxaTerm *b) {
+  if (Short s, t; shortRat(a, s) && shortRat(b, t)) {
+    __int128 l = (__int128)s.n * t.d, r = (__int128)t.n * s.d;
+    return l < r ? -1 : l > r;
+  }
   Rat x = getRat(a), y = getRat(b);
   return x.n.neg != y.n.neg ? (x.n.neg ? -1 : 1) : cmpBig(mul(x.n, y.d), mul(y.n, x.d));
 }
@@ -739,23 +852,33 @@ std::string showInterval(edoxaTerm *t) {
 
 EDOXA_FN edoxa_rat_of_ints(edoxaTerm **a) {
   int64_t n = edoxa_int_value(deref(a[0])), d = edoxa_int_value(deref(a[1]));
-  return ret(a[2], Rat{ofInt(n), ofInt(d)});
+  return d ? retWide(a[2], n, d) : ret(a[2], Rat{ofInt(n), ofInt(d)});
 }
 EDOXA_FN edoxa_rat_of_bigs(edoxaTerm **a) { return ret(a[2], Rat{get(a[0]), get(a[1])}); }
 EDOXA_FN edoxa_rat_numerator(edoxaTerm **a) { return edoxa_unify(a[1], ratOf(a[0])->args()[0]); }
 EDOXA_FN edoxa_rat_denominator(edoxaTerm **a) { return edoxa_unify(a[1], ratOf(a[0])->args()[1]); }
 
 static int32_t addRat(edoxaTerm **a, bool minus) {
+  if (Short s, t; shortRat(a[0], s) && shortRat(a[1], t)) {
+    __int128 l = (__int128)s.n * t.d, r = (__int128)t.n * s.d;
+    return retWide(a[2], minus ? l - r : l + r, (__int128)s.d * t.d);
+  }
   Rat x = getRat(a[0]), y = getRat(a[1]);
   return ret(a[2], Rat{add(mul(x.n, y.d), mul(y.n, x.d), minus), mul(x.d, y.d)});
 }
 EDOXA_FN edoxa_rat_add(edoxaTerm **a) { return addRat(a, false); }
 EDOXA_FN edoxa_rat_sub(edoxaTerm **a) { return addRat(a, true); }
 EDOXA_FN edoxa_rat_mul(edoxaTerm **a) {
+  if (Short s, t; shortRat(a[0], s) && shortRat(a[1], t)) {
+    return retWide(a[2], (__int128)s.n * t.n, (__int128)s.d * t.d);
+  }
   Rat x = getRat(a[0]), y = getRat(a[1]);
   return ret(a[2], Rat{mul(x.n, y.n), mul(x.d, y.d)});
 }
 EDOXA_FN edoxa_rat_div(edoxaTerm **a) {
+  if (Short s, t; shortRat(a[0], s) && shortRat(a[1], t) && t.n) {
+    return retWide(a[2], (__int128)s.n * t.d, (__int128)s.d * t.n);
+  }
   Rat x = getRat(a[0]), y = getRat(a[1]);
   return ret(a[2], Rat{mul(x.n, y.d), mul(x.d, y.n)});
 }

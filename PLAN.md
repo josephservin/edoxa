@@ -856,7 +856,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
 ### The speed of `creal` with many short numbers
 
-*Status: measured 2026-12-30; steps 1 and 2 done. It comes before step 6 of the section above, LRT in the language itself.*
+*Status: done 2026-12-30. It came before step 6 of the section above, LRT in the language itself.*
 
 A `creal` keeps a node for each operation, so it can never be as fast as `precise`. But it took 5 to 9 times as long, and the arithmetic itself was only 10 to 20% of that. The rest: 37% garbage collection, and calls, lists, copies and
 the search for the number of bits, for each node, in Edoxa.
@@ -877,8 +877,25 @@ the search for the number of bits, for each node, in Edoxa.
 | the same with `rtail`, 10,000 steps | 103 | 96 | |
 | `limit` of the papers, 40 bits | 118 | 121 | |
 
-3. *Next:* the programs of LRT gained nothing. `limit` spends nearly half of its time on fractions, the ends of the intervals of `rcons` and `rtail`, and a fifth on working out middle and half width of the same interval again. So: work them out once, when the node is made; and compute `rtail` and `mapped` in the runtime too, with
-   numbers M * 2^E in place of fractions, where they are of that form, as they mostly are.
+3. *Done 2026-12-30:* the programs of LRT had gained nothing. Four changes:
+   - `rcons` and `rtail` keep middle and half width of their interval in the node (`edoxac/lib/creals.edoxa`), instead of working them out for each bit;
+   - *`rtail J (rtail I X)` is `rtail K X`*, where K is that part of I that J is of [-1, 1]: what the inner one cuts off, the outer one cuts off too. `limit` makes chains of them, and each bit went through the whole chain. Now a chain is one node. Proved in `proofs/EdoxaProofs/LrtTails.lean`:
+     the number is the same (`tail_tail`), and nothing more is asked for (`tail_tail_ask`);
+   - fractions with numerator and denominator below 2^56 are computed without long numbers, and those with a power of 2 below without a gcd (`edoxac/runtime/bigint.cc`), in every program. So the type of the intervals stayed `rational`: M * 2^E as a type of its own was not needed;
+   - the runtime computes H * X + M, and an `rtail` that need not wait (`node_advance`).
+
+   Tests: `edoxac/tests/creals_tails_test.edoxa`, `edoxac/tests/rational_short_test.edoxa`; of fourteen deliberate mistakes ten are noticed, and the other four do no harm to an answer.
+
+| ms, whole programs, best of 7, M3 Max | before | now |
+|---|---:|---:|
+| `limit` of the papers, 40 bits | 120 | 22 |
+| the same, 100 bits | 1498 | 127 |
+| product of the papers, 40 bits | 71 | 47 |
+| quotient of the papers, 40 bits | 34 | 23 |
+| logistic map with `rtail`, 10,000 steps | 164 | 86 |
+| the same map without `rtail` | 72 | 72 |
+
+   What is left: product and quotient make many small numbers and goals, so their time is that of calls and terms, not of arithmetic.
 
 ### Numbers given by a cut
 

@@ -1,0 +1,33 @@
+-- Short fractions and those with a power of 2 below are computed in another way than the others (runtime/bigint.cc). Here each
+-- operation is done with them, and with others that are equal and long, where that way is not taken: the terms must be the same.
+module rational_short_test.
+accumulate rationals, lists.
+-- numbers around the limits of the short way: 2^56 and 2^64
+func around  bigint -> list bigint.
+around B = [B - big 1, B, B + big 1].
+func tops  list bigint.
+tops = [big 0, big 1, big (~ 1), big 6, big (~ 40), big 2 ^ 20, big (~ 3) * (big 2 ^ 30) | concat [around (big 2 ^ 56), around (~ (big 2 ^ 56)), around (big 2 ^ 63), around (big 2 ^ 64), [big 3 ^ 90, big 2 ^ 130, (big 2 ^ 70) * big (~ 5)]]].
+func bottoms  list bigint.
+bottoms = [big 1, big 2, big 3, big 48, big 2 ^ 40, big 3 * (big 2 ^ 50) | concat [around (big 2 ^ 56), around (big 2 ^ 64), [big 3 ^ 41, big 2 ^ 129]]].
+func concat  list (list A) -> list A.
+concat [] = [].
+concat [L | Ls] = K :- append L (concat Ls) K.
+func long  rational.
+long = ratio (big 3 ^ 150) (big 5 ^ 101).
+type same  string -> rational -> rational -> rational -> rational -> o.
+same Op X Y Z W :- ( Z = W, denominator Z > big 0 -> true ; print "WRONG: ", print X, print Op, print Y, print " is not ", print Z, nl ).
+type order  rational -> rational -> int -> o.
+order X Y N :- N = ( if X < Y then 1 else if X > Y then 2 else 0 ).
+type pair  rational -> rational -> o.
+pair X Y :-
+    U = X * long, V = Y * long,
+    same " + " X Y (X + Y) ((U + V) / long), same " - " X Y (X - Y) ((U - V) / long), same " * " X Y (X * Y) (U * V / (long * long)),
+    ( Y = ratio 0 1 -> true ; same " / " X Y (X / Y) (U / V) ),
+    order X Y N, order U V M, ( N = M -> true ; print "WRONG order: ", print X, print " ", print Y, nl ).
+type main  o.
+main :-
+    -- a product with N and D, so that all are in lowest terms by the long way
+    forall (member N tops) (forall (member D bottoms) ( Q = ratio N D, same " / " (ratio N (big 1)) (ratio D (big 1)) Q ((ratio N (big 1) * long) / (ratio D (big 1) * long)) )),
+    forall (member N tops) (forall (member D [big 1, big 48, big 2 ^ 56, big 2 ^ 64, big 3 ^ 41]) (
+      forall (member M tops) (forall (member E [big 1, big 3, big 2 ^ 40, (big 2 ^ 56) - big 1, big 2 ^ 129]) (pair (ratio N D) (ratio M E))))),
+    print [ratio 6 (~ 4), ratio (~ 6) (~ 4), ratio 0 (~ 7)], nl, print "done", nl.
