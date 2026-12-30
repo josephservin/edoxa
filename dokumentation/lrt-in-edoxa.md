@@ -1,7 +1,7 @@
 ---
 title: "LRT in Edoxa: exact real numbers in a logic programming language"
 author: "Joseph Servin"
-date: "28 December 2026"
+date: "30 December 2026"
 geometry: margin=2.5cm
 fontsize: 11pt
 colorlinks: true
@@ -865,12 +865,68 @@ number, and each of the 22 paths that the tests of four examples allow led to th
 may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. Completeness above says that an answer exists,
 not that this way of asking finds it. It goes by whole bits: an interval a hair wider than $2^{-n}$, below which nothing more comes, may be overlooked.
 
+## Numbers given by a test
+
+So far a number comes from operations, from a limit, or digit by digit. The root of an equation needs an algorithm of its own each time. In Marshall a number is given by a Dedekind cut, two predicates that say what lies below and what above it [@Marshall; @BauerTaylor2009]:
+
+```text
+-- Marshall: the square root of a
+cut x  left (x < 0 \/ x * x < a)  right (x > 0 /\ x * x > a)
+```
+
+Each predicate holds or runs on, and none says "no". So an evaluation has to attend to both, and that is the parallelism which LRT was made to avoid. But LRT has a test that always ends. So we ask for *one* test in place of two predicates: for given $P<Q$ it says that $x<Q$ or that $x>P$, and where both are right, either.
+
+```prolog
+-- the square root of 2, and x = cos x
+cut [ratio 0 1, ratio 2 1] (p\ q\ s\ rtest (p * p) (q * q) (creal 2) s) X
+inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X
+```
+
+This is `rtest` for a number that is not there yet: a number is known if it can be tested.
+
+**It needs no new construct.** For a number in $[-1,1]$ and a test $s$, with $m=\frac38$:
+$$\begin{array}{rl}
+\mathrm{cut}(s)\;=&\mathtt{if}\ s\,(-\tfrac14)\,(\tfrac14)\\
+&\mathtt{then}\ \mathrm{cons}_{[-1,1/4]}\bigl(\mathrm{cut}(\lambda P.\lambda Q.\,s\,(\tfrac58P-m)\,(\tfrac58Q-m))\bigr)\\
+&\mathtt{else}\ \mathrm{cons}_{[-1/4,1]}\bigl(\mathrm{cut}(\lambda P.\lambda Q.\,s\,(\tfrac58P+m)\,(\tfrac58Q+m))\bigr)
+\end{array}$$
+Each step keeps $\frac58$ of the interval. The choices of the tests are remembered as all others are, so $\mathrm{cut}(s)$ is one number.
+
+A test between two *real* bounds $u\ne v$ is a program too: $\mathrm{rtest}_{1/4,3/4}\bigl((x-u)/(v-u)\bigr)$. With it, the inverse of a function $f$ that always rises, or always falls, is the cut whose test for $P<Q$ is this one, applied to $y$ with the bounds $f(P)$ and $f(Q)$. No derivative is needed.
+
+**Proved in Lean** (`LrtCut.lean`), from the rules of the section before, for programs without `limit` and for every honest $\sigma$:
+
+- If $s$ always ends and is right about $x\in[-1,1]$, $\mathrm{cut}(s)$ is $x$: there is an answer for every $\varepsilon>0$, and all answers hold $x$.
+- The test with real bounds $u\ne v$ ends, and is right.
+- If a program computes $f$, rising or falling on $[-1,1]$, and another one $f(x)$ for an $x$ in there, the inverse program gives $x$. As an example, the cube root of $\frac18$ is found by tests alone.
+
+Two things are assumed here of the ordered field: that $(\frac58)^n$ becomes as small as one likes, as in $\mathbb Q$ and $\mathbb R$, and that the $x$ exists.
+
+**Speed.** One test gains only $\log_2\frac85\approx0.7$ bits. `inverse` in the library therefore guesses, by quadratic interval refinement [@Abbott2014]: the straight line through the ends proposes an interval $2^k$ times narrower, and two tests decide whether $x$ is in it. If so, $k$ is doubled, else halved. The guess proves nothing, the tests do. So a bad guess costs time and never a wrong digit.
+
+| Places | $\sqrt[3]2$, plain cut | $\sqrt[3]2$, `inverse` | $\exp(\frac13\log2)$ | $x=\cos x$, plain cut | $x=\cos x$, `inverse` |
+|---:|---:|---:|---:|---:|---:|
+| 40 | 34 | 4 | 5 | 55 | 7 |
+| 160 | 622 | 5 | 5 | 836 | 12 |
+| 1,000 | – | 6 | 6 | – | 23 |
+| 3,000 | – | 8 | 8 | – | 64 |
+
+: Times of whole programs in ms (Apple M3 Max; best of 5, for $\exp(\frac13\log2)$ best of 3). A dash means "not measured".
+
+**What is not caught.** The caller answers for the test, and for $f$. If $f$ rises and falls, the result is some number of the interval. If $y$ is not between the values of $f$ at the ends, there is an error, unless it lies outside by less than $\frac1{1024}$ of their distance: whether it is *exactly* at an end cannot be decided. The proof is about the plain program above, not about the guesses of the library.
+
 # Related work
 
 Exact real arithmetic has been programmed in several styles. Numbers as functions from a precision to an approximation go back to Boehm, Cartwright, Riggle and O'Donnell [-@Boehm1986]; Lester's
 program is a short descendant whose algorithms were validated in PVS [@Lester2012], and Boehm's later interface adds a partial decision of equality for the numbers of a calculator [@Boehm2020]. Di Gianantonio treats the reals as an abstract data type in an extension of
 PCF [@DiGianantonio1999]. Bauer and Kavkler derive an implementation from a specification with RZ [@BauerKavkler2008]. iRRAM made the restarting of a whole computation practical in C++ [@Mueller2001], and has multi-valued tests as well. Arb shows how fast balls can be, but leaves the choice of precision to
-its caller [@Johansson2017]. What we have not found elsewhere, without having searched systematically, is the combination of the redundant test as a relation in a logic programming language with a compiler that refuses equality and effects.
+its caller [@Johansson2017]. 
+
+Three younger languages have the real numbers built in. *Marshall* describes a number by two predicates, as section 9.4 shows, and has quantifiers over intervals besides, which we have not [@Marshall]. It says what a number is and leaves the way to it to the system; we took the idea of the cut and gave up the second predicate, so the
+programmer has to supply a test that ends. *ERC* is imperative, with multi-valued tests, a semantics by powerdomains and a Hoare logic [@Park2024]. *Clerical* is imperative too, with limits and a guarded case [@BauerParkSimpson2024]: of several guards, each of which may run for ever, one that holds is chosen. That is more general than `rtest`, but the guards have to run
+side by side. ERC and Clerical come with a logic for proving programs right. LRT in Edoxa has none: our proofs in Lean are about the language, and about single programs such as the cut.
+
+What we have not found elsewhere, without having searched systematically, is the combination of the redundant test as a relation in a logic programming language with a compiler that refuses equality and effects.
 
 # Conclusion
 
@@ -898,5 +954,7 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 ```
 
 For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, those of section 8.6 with the commit that changes how `approximate` chooses the bits, those of section 8.8 with the commit that brings Toom-Cook 3, those of section 8.9 with the commit that brings the loops in assembly, and those of section 8.10 with the commit that brings the transform with doubles. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+
+The programs of section 9.4 are in `edoxac/tests/creals_cut_test.edoxa`, and the prototype of the cut in `dokumentation/prototypes/cut`.
 
 # References {-}

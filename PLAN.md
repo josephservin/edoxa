@@ -843,7 +843,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
 ### Numbers given by a cut
 
-*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); steps 1 and 2 done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
+*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
 
 **Why.** Today a number comes from operations, from `limit`, or digit by digit from `rcons`. A root of an equation or the inverse of a function needs an algorithm of its own each time. In Marshall (A. Bauer, P. Taylor) a number is given
 by what lies below and above it: √a is the x with x² < a on one side and x² > a on the other. That suits a logic language, which says what is wanted.
@@ -896,7 +896,7 @@ operands known with 64 and used them again, until it gave up. Now it asks them f
    of which one, a guess that never helps, costs only time); reference §14.19. The ends are checked when X is asked for, by `rtest (-1/1024) 0`, whose `left` proves that Y lies outside, so a Y at an end is never called an error.
 2. *Done 2026-12-30:* Lean, `proofs/EdoxaProofs/LrtCut.lean`, from `Lrt.lean` and `LrtComplete.lean` without new rules. `cutP s` is x if the test s always ends and is right about x (`cut_right`); `rtest` with real bounds ends and is right (`between_right`);
    `inverseP F y` is the x with f x = y, for a program F of a rising or falling f (`inverse_right`); the cube root of 1/8 as an example. Eleven deliberate mistakes each broke a proof. Not shown: that such an x exists, the error for a Y outside, and the fast version of the library, which chooses other bounds for the same tests.
-3. Paper: the example, and Marshall in the related work.
+3. *Done 2026-12-30:* paper, section 9.4 and related work (Marshall, ERC, Clerical).
 
 ### Buffers: numbers that are changed in place
 
