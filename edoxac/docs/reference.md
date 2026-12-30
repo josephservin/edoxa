@@ -784,13 +784,18 @@ general operators are:
 | 700 | xfx | `=` `\=` `==` `<` `=<` `>=` `is` `!` `?` |
 | 700 | xfy | `>` |
 | 600 | xfy | `::` |
-| 500 | yfx | `+` `-` `^` |
+| 500 | yfx | `+` `-` |
 | 400 | yfx | `*` `/` `div` `mod` |
 | 200 | fy | `~` `-` (prefix) |
+| 150 | yfx | `^` |
 
 `\` (abstraction) extends as far right as possible. `+` between goals is
 choice, and between numbers it is addition. `^` joins strings, and between numbers it is the power.
-It binds no tighter than `+`, so `2 * X ^ 3` is `(2 * X) ^ 3`: use parentheses.
+It binds tighter than all others: `1 + 2 * X ^ 3` is `1 + (2 * (X ^ 3))`,
+`~ X ^ 2` is `~ (X ^ 2)`, so `x^2*y^3` is
+`(x^2) * (y^3)`. Polynomials written for Singular read the same here. A chain goes to the left, as in Singular:
+`2 ^ 3 ^ 2` is `(2 ^ 3) ^ 2`, that is 64. The `*` must be written: `2X^2` is an error here, and in Singular it is `(2X)^2`. (Until 2026-12-30 `^` bound as `+` does.)
+Application binds tighter still: `ratio 1 10 ^ 7` is `(ratio 1 10) ^ 7`, and `sin X ^ 2` is `(sin X) ^ 2`.
 
 Blocks add their own operators: `receives`, `uses`, `pre`, `post`, `when`,
 `promotes`, `demotes`, `by`, `steps`, `obliges`, `does`, `upon`, `under`, `sees`,
@@ -2558,7 +2563,7 @@ main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 | `big_to_int B N` | fails if B does not fit an `int` |
 | `big_to_string B`, `big_to_real B` | the digits; the nearest `real`, an error if B is too large for one |
 | `+` `-` `*` `div` `mod` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | as for `int`: `div` cuts off the fraction, `mod` has the sign of the divisor |
-| `B ^ N` | a power; N is an `int`, not negative. `^` binds as `+` does: write `A + (B ^ 2)` |
+| `B ^ N` | a power; N is an `int`, not negative. |
 | `gcd A B` | the greatest common divisor |
 | `shift B K` | B * 2^K, for an `int` K; rounded down if K < 0, also below 0: `shift (~ (big 5)) (~ 1)` is -3 |
 | `bit_length B` | the number of binary digits of `abs B`; 0 for 0 |
@@ -2588,7 +2593,7 @@ main :- X = ratio 1 3 + 1 / 6, print X, nl.          -- 1/2
 | `ratio N D` | N / D, of two `int` or two `bigint`; an error if D is 0 |
 | `numerator R`, `denominator R` | of the lowest terms, as `bigint`; the denominator is positive |
 | `+` `-` `*` `/` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | exact |
-| `R ^ N` | a power; the `int` N may be negative. `^` binds as `+` does |
+| `R ^ N` | a power; the `int` N may be negative |
 | `floor` `ceiling` `truncate` `round` | whole numbers, as `bigint`; `round` takes halves away from zero |
 | `string_to_rational S R` | reads `3/4`, `-1.25` and `5`; fails for another text |
 | `rational_to_string R` | `3/4`, or `5` for a whole number, as `print` shows it |
@@ -2881,7 +2886,7 @@ main :-
 |---|---|
 | `4`, `0.1`, `creal N`, `creal_ratio Q` | exactly the number that is written (§13.11), an `int`, a `rational` |
 | `+` `-` `*` `/` `~` `abs` `min` `max` `sqrt` `exp` `log` `sin` `cos` `arctan`, `creal_pi` | as in §14.17; they compute nothing |
-| `X ^ N` | a power; the `int` N may be negative, and `X ^ 0` is 1 whatever X is. `^` binds as `+` does: write `A + (X ^ 2)`. For another exponent, and X > 0: `exp (Y * log X)` |
+| `X ^ N` | a power; the `int` N may be negative, and `X ^ 0` is 1 whatever X is. For another exponent, and X > 0: `exp (Y * log X)` |
 | `limit F` | the number x with abs (F n - x) =< 2^-n for all n >= 0; F is a function from `int` to `creal`. You answer for the bound |
 | `number G` | the number for which G holds, a predicate of one `precise`, as in `approximate`: a whole loop as one number |
 | `from_exact X` | an `exact` (§14.15) as a `creal` |

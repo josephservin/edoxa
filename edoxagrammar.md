@@ -408,9 +408,10 @@ Priorities follow ISO Prolog convention: **lower priority numbers bind more tigh
 | 700 | `xfy` | `>` | | Greater-than, preference ordering `v1 > v2` |
 | 650 | `xfx` | `by` * | | Intention plan, promotion weight |
 | 600 | `xfy` | `::` | | List constructor `X :: Xs` |
-| 500 | `yfx` | `+`, `-`, `^` | | Addition / guarded choice, subtraction, string concatenation, power |
+| 500 | `yfx` | `+`, `-` | | Addition / guarded choice, subtraction |
 | 400 | `yfx` | `*`, `/`, `div`, `mod` | | Multiplication, division, integer quotient, remainder |
 | 200 | `fy` | | `~`, `-` | Bitwise / arithmetic negation |
+| 150 | `yfx` | `^` | | Power, string concatenation |
 
 *\* Operators marked with an asterisk are active as infix operators only within agent and template blocks and their headers.*
 

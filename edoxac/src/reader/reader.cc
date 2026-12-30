@@ -231,8 +231,9 @@ TermP Reader::parseLeft(int MaxPrec, int &Prec) {
   }
   const Token T = cur();
   if (T.Kind == tok_name) {
-    // negative numeric literals
-    if (T.Text == "-" && !ahead().LayoutBefore && (ahead().Kind == tok_int || ahead().Kind == tok_float)) {
+    // negative numeric literals; but -3 ^ 2 is -(3 ^ 2), as with a variable
+    if (T.Text == "-" && !ahead().LayoutBefore && (ahead().Kind == tok_int || ahead().Kind == tok_float) &&
+        !(ahead(2).Kind == tok_name && ahead(2).Text == "^")) {
       advance();
       Token N = cur();
       advance();

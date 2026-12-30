@@ -1,0 +1,21 @@
+-- ^ binds tighter than * and the signs, and to the left, as in Singular; application binds tighter still.
+module power_binds_test.
+accumulate bigints, rationals.
+
+func double  int -> int.
+double X = 2 * X.
+
+type show  int -> o.
+show N :- print N, print " ".
+
+type main  o.
+main :-
+    X = 3,
+    show (1 + X ^ 2), show (2 * X ^ 2), show (X ^ 2 * 2), show (X ^ 2 + 1), show (100 - X ^ 2), show (100 div X ^ 2), nl,
+    show (~ X ^ 2), show (- X ^ 2), show (~ 3 ^ 2), show (-3 ^ 2), show ((~ X) ^ 2), show ((-3) ^ 2), show (-3 + 4), show (1 - ~ X ^ 2), nl,
+    show (2 ^ 3 ^ 2), show (2 ^ (3 ^ 2)), show (double X ^ 2), show (double (X ^ 2)), nl,
+    Y = 2, show (X^2*Y^3), show (2*X^2*Y^3 - 5*X*Y + 1), nl,       -- as in Singular
+    ( X ^ 2 + 4 ^ 2 = 5 ^ 2 -> print "right" ; print "wrong" ), nl,
+    print (big 1 + big 2 ^ 70), nl, print (3 * ratio 1 2 ^ ~ 2), nl, print (1 / 10 ^ 3 + ratio 1 2), nl,
+    print (digits (1 + 2 * creal 3 ^ 2 - 0.5 ^ 2) 5), nl,
+    print ("a" ^ "b" ^ int_to_string (X + 1) ^ "c"), nl.

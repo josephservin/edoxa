@@ -26,8 +26,9 @@ static const std::map<std::string, OpDef> Infix = {
     {"?", {700, xfx}},  // receive: C ? X
     // terms
     {"::", {600, xfy}},  // list construction
-    {"+", {500, yfx}},   {"-", {500, yfx}},   {"^", {500, yfx}},
+    {"+", {500, yfx}},   {"-", {500, yfx}},
     {"*", {400, yfx}},   {"/", {400, yfx}},   {"div", {400, yfx}}, {"mod", {400, yfx}},
+    {"^", {150, yfx}},    // power, and joining strings; tighter than the signs: ~ X ^ 2 is ~ (X ^ 2)
     {"::=", {1195, xfx}}, // kind tree A ::= leaf | node (tree A) A (tree A)
     {":", {1175, xfx}},   // foreign f : type, agent a : type, kind t : type ::= ...
 };
