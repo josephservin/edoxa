@@ -1,0 +1,45 @@
+-- The runners creal and bigint of race.py: race CASE N prints the milliseconds and the answer. The same programs are in
+-- race_irram.cc and race_gmp.c, line by line.
+module race.
+accumulate bigints, dates, lists.
+
+-- Ackermann's function. M is an int. N is a real number: that it is 0 is found by a test between 1/4 and 3/4
+func ack_creal  int -> creal -> creal.
+ack_creal M N =
+    ( if M = 0 then N + 1
+      else ( if rtest (1 / 4) (3 / 4) N then ack_creal (M - 1) (creal 1) else ack_creal (M - 1) (ack_creal M (N - 1)) ) ).
+-- the same with a whole number of any length
+func ack_big  int -> bigint -> bigint.
+ack_big M N =
+    ( if M = 0 then N + big 1
+      else ( if N = big 0 then ack_big (M - 1) (big 1) else ack_big (M - 1) (ack_big M (N - big 1)) ) ).
+-- ack 4 N, with ack 2 K = 2 K + 3 known: so ack 3 K doubles K + 1 times. ack 4 2 has 19,729 digits
+func ack_4  int -> bigint.
+ack_4 N = ( if N = 0 then big 13 else ack_3 (ack_4 (N - 1)) (big 5) ).
+func ack_3  bigint -> bigint -> bigint.
+ack_3 K R = ( if K = big 0 then R else ack_3 (K - big 1) (big 2 * R + big 3) ).
+
+-- The logistic map x := 4 x (1 - x) from 43/64
+func orbit  int -> creal -> creal.
+orbit N X = ( if N = 0 then X else orbit (N - 1) (4 * X * (1 - X)) ).
+-- the same exactly: x = P / 2^K, and each step doubles the length of P
+func orbit_big  int -> bigint -> int -> bigint.
+orbit_big N P K = ( if N = 0 then P else orbit_big (N - 1) (shift (P * (shift (big 1) K - P)) 2) (2 * K) ).
+
+func fingerprint  bigint -> string.                 -- of a number that may be very long
+fingerprint A = int_to_string (bit_length A) ^ " bits, " ^ big_to_string (A mod big 1000000007) ^ " mod 1000000007".
+
+type run  string -> int -> string -> o.
+run "ackermann2_real" N (digits (ack_creal 2 (creal N)) 5).
+run "ackermann3_real" N (digits (ack_creal 3 (creal N)) 5).
+run "logistic_real" N (digits (orbit N (43 / 64)) 20).
+type run_big  string -> int -> bigint -> o.
+run_big "ackermann3_whole" N (ack_big 3 (big N)).
+run_big "ackermann4_whole" N (ack_4 N).
+run_big "logistic_whole" N (orbit_big N (big 43) 6).
+
+type main  o.
+main :-
+    program_args [Case, S], string_to_int S N, stopwatch T0,
+    ( run Case N A -> stopwatch T1 ; run_big Case N B, stopwatch T1, A = fingerprint B ),
+    printf "%.3f %s\n" [r (int_to_real (T1 - T0) / 1000.0), s A].
