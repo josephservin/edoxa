@@ -93,6 +93,17 @@ open Edoxa
 #print axioms Ball.log_fits
 #print axioms Ball.arctan_fits
 #print axioms Ball.pi_fits
+#print axioms Newton.seen_eq
+#print axioms Newton.step_near
+#print axioms Newton.error_seen
+#print axioms Newton.inverse_near
+#print axioms Newton.product_whole
+#print axioms Newton.quotient_whole
+#print axioms Newton.block_near
+#print axioms Newton.block_right
+#print axioms Newton.divide_right
+#print axioms Newton.division_right
+#print axioms Newton.limbs
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

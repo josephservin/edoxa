@@ -673,7 +673,8 @@ Division by halves makes many products of all lengths, among them many that are 
 error of about the square of the former. Two properties of the transform make this fast. It gives products modulo $B^L-1$ by nature, with $B=2^{64}$. Since $d x_1$ is known to be close to a power of $B$, and the remainder of a division is known to be short, $L$ need only be as large as what is *not* known, which halves the
 length of these transforms. And $x_1$, the inverse and the divisor each occur in several products, but are transformed only once. The quotient is computed in blocks, whose number, mostly two or three, is chosen by an estimate of the time; then the inverse needs only the length of a block.
 
-Each block of the quotient is wrong by less than 7 at first. This follows from bounds which are written down in the program (`runtime/mag.h`) and checked by hand; the remainder shows how much is missing, so that **quotient and remainder are exact**.
+Each block of the quotient is wrong by less than 7 at first. The remainder shows how much is missing, so that **quotient and remainder are exact**. This is proved in Lean (`proofs/EdoxaProofs/Newton.lean`), for a model with all that the program cuts off and with products of which only the rest modulo $B^L-1$ is known: the inverse $x$ of a number $d$ of $k$ limbs satisfies $|dx-B^{2k}|\le2B^k$, the lengths $L$ are large enough to
+see each error with its sign, and after the correction of the last block the result is that of the division. The model and the C++ code gave the same limbs for 120 random inverses and blocks of up to 4,000 limbs. The transforms and the arithmetic on limbs are not proved but tested.
 
 | Bits | quotient, before | now | GMP |
 |---:|---:|---:|---:|

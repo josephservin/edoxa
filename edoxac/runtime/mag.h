@@ -914,6 +914,8 @@ inline void divHalves(Limb *q, Limb *u, const Limb *v, size_t n, Limb *t) {
 
 // --- Division by Newton's method ---
 //
+// What is said here of errors and lengths is proved for a model in proofs/EdoxaProofs/Newton.lean: change both together
+//
 // B = 2^64. Most products here are taken modulo B^L - 1, with L little more than the length of what is not known of them: that
 // takes a transform of half the length of the whole product. C is `Cyclic` of one of the two transforms. A number of L limbs
 // stands for its rest modulo B^L - 1; if its highest bit is set for a negative one, whose amount is then its complement

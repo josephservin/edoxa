@@ -44,7 +44,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Debugger: `edoxac -g`, and LLDB with commands that follow clauses and processes | done (`edoxac/debug`; `edoxac/tests/debugger.sh`) |
 | Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cc`; `edoxac/tests/debugger/ports.edoxa`) |
 | Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cc`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
-| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (85 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
+| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (96 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
 | `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; GitHub Actions CI in `.github/workflows/ci.yml` |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
@@ -533,6 +533,9 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    *Done 2026-12-29:* division by Newton's method (`divNewton`, `inverseNewton` in `mag.h`): products modulo B^L - 1, transforms that are kept (`Cyclic` in both transforms),
    the quotient in two or three blocks. Used from 1,000 to 1,300 limbs (65,000 to 80,000 bits) on, for any shape as an estimate says (`newtonBlock`). 1.1 million bits: 4.4 ms
    instead of 9.5, GMP 5.3; from about 2,000 limbs on faster than GMP (paper, section 8.11). The loops in assembly are now raw strings, one instruction in a line.
+   *Done 2026-12-29:* its proof in Lean (`proofs/EdoxaProofs/Newton.lean`), from Newton's step to the quotient in blocks, with all that is cut off and with the products modulo B^L - 1; the transforms
+   are not part of it. *Idea for other processors (tried on the M3, not built):* the four inner loops with `unsigned _BitInt(256)`, one text for all processors: 0.39 and 0.44 ns for a limb of a
+   sum and a product, in assembly 0.19 and 0.31. Needs `-Xclang -fexperimental-max-bitint-width` and LLVM's clang on ARM64, and g++ was not tried.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
