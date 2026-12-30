@@ -1,4 +1,4 @@
 literals_wrong.edoxa:16: error: literals whole2: whole is declared for these numbers already
-literals_wrong.edoxa:17: error: literals two: its type must be int -> t, or string -> int -> t for decimal numbers, where t is a kind of this module without parameters
-literals_wrong.edoxa:18: error: literals other: its type must be int -> t, or string -> int -> t for decimal numbers, where t is a kind of this module without parameters
+literals_wrong.edoxa:17: error: literals two: its type must be int -> t, or string -> int -> t for decimal numbers, or string -> t for long ones, where t is a kind of this module without parameters
+literals_wrong.edoxa:18: error: literals other: its type must be int -> t, or string -> int -> t for decimal numbers, or string -> t for long ones, where t is a kind of this module without parameters
 literals_wrong.edoxa:19: error: literals missing: no function of this name is declared in this module

@@ -536,7 +536,9 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
-   `tests/errors/literals*.edoxa`). A literal is an `int` or a `real` wherever that reading is possible, so older programs keep their meaning. Not declared for `rational`, `exact`, `bigint` and `line`, which could have them too.
+   `tests/errors/literals*.edoxa`). A literal is an `int` or a `real` wherever that reading is possible, so older programs keep their meaning. *Done 2026-12-29:* for `bigint`, `rational` and `exact` too,
+   and whole numbers of any length: the lexer keeps the digits of a number beyond 64 bits (`Term::isInt`), and a function `string -> t` in `literals` makes a number of them, or else the one for
+   decimal numbers (`edoxac/tests/number_literals_test.edoxa`, `tests/errors/number_literals.edoxa`). Not declared for `line`.
 10. *Done 2026-12-28:* printing. `print` shows `between Lo Hi` as `1.41421356 +- 5e-9`, one number as `5` or `3/8` (`showInterval` in `edoxac/runtime/bigint.cc`; reference §14.15); `precise_to_decimal G N` gives N places. `edoxac/tests/intervals_test.edoxa`
    checks that 5,520 intervals lie inside of what is shown. Recognised by the name `between` with two rationals, so another type with such a constructor is shown in the same way.
 11. *Done 2026-12-28:* a trial run for computations that stop (`trial` in the library, `roundTrial` in `edoxac/runtime/bigint.cc`; a negative number of bits asks for it). After the run with 64 bits has stopped, the goal runs once with 64 bits while the error

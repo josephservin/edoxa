@@ -2,4 +2,4 @@
 module rational_mix.
 accumulate rationals.
 type main o.
-main :- print (ratio 1 2 + 1).
+main :- N = 1, print (ratio 1 2 + N).

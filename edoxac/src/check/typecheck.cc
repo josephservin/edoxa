@@ -383,9 +383,20 @@ public:
 
   bool HaveLiterals = false; // in some type of the program
 
-  static std::vector<TermP> literalArgs(const Term &T) {
+  static PredDecl *maker(const Term &T, const TypeDef &Of) { // of a number of this type, from the literal T
     if (T.K == Term::Int) {
+      return T.isInt() ? Of.OfInt : Of.OfDigits ? Of.OfDigits : Of.OfDecimal;
+    }
+    return T.K == Term::Float && !T.Name.empty() ? Of.OfDecimal : nullptr;
+  }
+  static std::vector<TermP> literalArgs(const Term &T, const PredDecl &P) {
+    if (T.isInt()) {
       return {Term::integer(T.I, T.Line)};
+    }
+    if (T.K == Term::Int) {
+      std::vector<TermP> As = {Term::string(T.Name, T.Line), Term::integer(0, T.Line)};
+      As.resize(P.arity() - 1);
+      return As;
     }
     std::string Digits;
     long long Exp = 0;
@@ -406,10 +417,10 @@ public:
 
   bool literal(const TermP &T, const TypeP &L, const TypeP &Expected, Env &E) {
     Decision D;
-    if (!unify(L, Expected, E)) {
+    if ((T->K == Term::Int && !T->isInt()) || !unify(L, Expected, E)) {
       TypeP X = deref(Expected, E);
       TypeDef *Of = X->K == Type::Con ? typeDefByName(X->Name) : nullptr;
-      D.P = !Of || (T->K == Term::Float && T->Name.empty()) ? nullptr : T->K == Term::Int ? Of->OfInt : T->K == Term::Float ? Of->OfDecimal : nullptr;
+      D.P = Of ? maker(*T, *Of) : nullptr;
       if (!D.P) {
         return false;
       }
@@ -428,14 +439,20 @@ public:
     Out.erase(std::remove_if(Out.begin() + (ptrdiff_t)From, Out.end(), [&](const Env &E) { return E.Made > Made; }), Out.end());
   }
 
-  // A number, or an overloaded function of such terms: nothing in it says of which type it is
+  static bool severalResults(const std::vector<PredDecl *> &Fs) { // ratio has two versions, but both make a rational
+    return std::any_of(Fs.begin(), Fs.end(), [&](PredDecl *F) {
+      const TypeP &A = Fs[0]->ArgTypes.back(), &B = F->ArgTypes.back();
+      return A->K != Type::Con || B->K != Type::Con || A->Name != B->Name;
+    });
+  }
+  // A number, or a function of such terms with versions for several types: nothing in it says of which type it is
   bool onlyLiterals(const TermP &T) {
     if (T->K != Term::Functor) {
       return T->K == Term::Int || T->K == Term::Float;
     }
     size_t N = T->Args.size();
     return N && T->R == Term::RNone && std::all_of(T->Args.begin(), T->Args.end(), [&](auto &A) { return onlyLiterals(A); }) &&
-           ctors(*T, N).empty() && funcs(*T, N).size() > 1;
+           ctors(*T, N).empty() && funcs(*T, N).size() > 1 && severalResults(funcs(*T, N));
   }
 
   // ---- terms ---------------------------------------------------------------
@@ -513,6 +530,11 @@ public:
         if (literal(T, L, Expected, E)) {
           Out.push_back(std::move(E));
         } else {
+          TypeP X = deref(Expected, E);
+          if (T->K == Term::Int && !T->isInt() && (X->K == Type::Var || X->Name == L->Name)) {
+            fail(T->Line, "the number " + T->str() + " does not fit an int, which has 64 bits");
+            continue;
+          }
           fail(T->Line, T->str() + " has type " + L->str() + " but is expected to have type " +
                             show(Expected, E));
         }
@@ -1048,7 +1070,7 @@ public:
         if (!D.second.P) {
           continue;
         }
-        T->Args = literalArgs(*T);
+        T->Args = literalArgs(*T, *D.second.P);
         T->K = Term::Functor;
         T->Name = D.second.P->Name;
       }

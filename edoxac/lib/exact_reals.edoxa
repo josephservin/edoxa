@@ -34,6 +34,10 @@ func exact  int -> exact.
 exact N = terms_then_end [big N].
 func exact_ratio  rational -> exact.
 exact_ratio R = terms_then_end (continued_fraction R).
+literals exact, exact_decimal.                      -- 4 and 0.25, where an exact is expected
+private func exact_decimal  string -> int -> exact.  -- exact_decimal "25" (~ 2) is 0.25
+exact_decimal S K = X :-
+    string_to_big S M, ( K >= 0 -> X = exact_ratio (ratio (M * (10 ^ K)) 1) ; X = exact_ratio (ratio M (10 ^ (~ K))) ).
 
 private func terms_then_end  list bigint -> exact.
 terms_then_end [] = number (s\ s = last).

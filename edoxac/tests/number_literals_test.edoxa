@@ -1,0 +1,36 @@
+-- 3, 0.25 and numbers of any length, where a bigint, a rational or an exact is expected
+module number_literals_test.
+accumulate exact_reals, lists.
+
+func fact  bigint -> bigint.
+fact 0 = 1.
+fact N = N * fact (N - 1).
+func half  rational -> rational.
+half X = X / 2.
+func price  string -> rational.
+price "tea" = 1.20.
+price _ = 100000000000000000000.                -- does not fit an int
+type sign  bigint -> string -> o.
+sign 0 "zero".
+sign X "minus" :- X < 0.
+sign X "plus" :- X > 0.
+type line  A -> o.
+line X :- print X, nl.
+macro twice X = (X + X).
+type near  exact -> rational -> o.
+near X Q :- ( enclose X (1 / 10 ^ 30) 1000 = between Lo Hi, Lo =< Q, Q =< Hi -> true ; print "wrong", nl ).
+
+type main  o.
+main :-
+    line (fact 25), X = fact 5, line (X * 123456789012345678901234567890), line (X - 1), line [1, X, -2], line (twice X * 3), line (max X 10000000000000000000000),
+    line (gcd X 100), line (X ^ 10), line (shift X 3), line (bit_length X),
+    ( X = 120 -> line "same" ; line "other" ), ( 121 = X -> line "same" ; line "other" ), ( X > 99999999999999999999 -> line "more" ; line "less" ),
+    sign 0 A, sign (-5) B, sign 99999999999999999999 C, line [A, B, C],
+    line (half 1), line (half (1 / 3 + 0.1)), line (price "tea" * 3), line (price "gold" / 7), line (half (-2.5e-3)), line (half 1e25), line (half 2.5e3), line (half 12345678901234567890), line (half 0.10000000000000000000000001),
+    line (1 / 10 ^ 3 + half 0), line (continued_fraction 2.54), line (max (half 3) 1.25), line (rational_to_decimal (1 / 7) 20),
+    ( member R [half 1, 2, 0.5], R < 1, line R, fail ; true ),
+    near (exact 1 / 3) (1 / 3), near (exact_sqrt 2.25 + 0.5) 2, near (exact_e - exact_e + 100000000000000000000000) 1e23, near (-1.5 * exact 2) (-3), near (exact_pi * 0 + 2.5e3) 2500,
+    -- ints and reals stay what they are, and the least int can be written
+    line [1 + 2, 3 * 4], line (0.1 + 0.2), line (ratio 1 2), line (big 7), Y = 1, line (Y + 9223372036854775806), line (-9223372036854775808), line (twice 4),
+    Z = ratio 1 3 + 1 / 6, line Z,
+    ( 1 / 3 < 1 / 2 -> line "rationals: nothing else fits" ; true ).

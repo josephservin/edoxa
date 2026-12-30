@@ -71,7 +71,8 @@ struct TypeDef {
   bool CtorsExported = false; // false for abstract exports
   bool Private = false; // known in its module only. After resolution Name is module.name
   bool Incomparable = false; // incomparable t: = and the standard order say nothing of its terms
-  struct PredDecl *OfInt = nullptr, *OfDecimal = nullptr; // literals f, g: the functions that make a number of the type
+  // literals f, g, h: the functions that make a number of the type from an int, from digits and an exponent, from many digits
+  struct PredDecl *OfInt = nullptr, *OfDecimal = nullptr, *OfDigits = nullptr;
   std::string CType; // kind k = "T *" in an extern block: the C type of its values
   std::string CFree; // ... free "f": the C code that frees them
   std::string File;

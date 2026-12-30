@@ -1,0 +1,15 @@
+-- numbers that are none of the type that is expected
+module number_literals.
+accumulate rationals.
+
+type p, q, r, s, t, u, v  bigint -> o.
+p X :- X < 0.5.                               -- no whole number
+q X :- Y = 100000000000000000000, X < Y.      -- nothing says so when it is read
+r X :- shift X 100000000000000000000 = X.     -- an int is expected
+s X :- X = 1 / 2.                             -- a rational
+t _ :- print (1 / 2).                         -- numbers alone
+u X :- Y = 1, X < Y.                          -- Y is an int
+v X :- X > 99999999999999999999, X < 1e30.    -- a decimal number, though a whole one
+
+type main  o.
+main :- true.

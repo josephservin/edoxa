@@ -1,6 +1,6 @@
 -- bigints: integers of any size, computed exactly.
--- The operators are those of int. There are no literals: big 5, and string_to_big for
--- numbers that do not fit an int. print shows the digits.
+-- The operators are those of int. Where a bigint is expected, 5 is one, and so are numbers of any
+-- length; elsewhere write big 5. print shows the digits.
 module bigints.
 
 kind bigint  type.
@@ -40,3 +40,7 @@ extern runtime {
     type =<  bigint -> bigint -> o = "edoxa_big_le".
     type >=  bigint -> bigint -> o = "edoxa_big_ge".
 }
+
+literals big, big_digits.
+private func big_digits  string -> bigint.          -- of a number that does not fit an int
+big_digits S = B :- string_to_big S B.

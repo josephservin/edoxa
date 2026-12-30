@@ -156,11 +156,7 @@ Token Lexer::gettok() {
     if (IsFloat) {
       T.Float = strtod(Num.c_str(), nullptr);
     } else {
-      errno = 0;
-      T.Int = strtoll(Num.c_str(), nullptr, 10);
-      if (errno == ERANGE) {
-        LogErrorAt(File, T.Line, "the number " + Num + " does not fit an int, which has 64 bits");
-      }
+      T.Int = strtoll(Num.c_str(), nullptr, 10); // the greatest int if it does not fit: see Term::integer
     }
     return T;
   }

@@ -13,7 +13,7 @@ using TermP = std::shared_ptr<Term>;
 
 struct Term {
   enum Kind { Var, Functor, Int, Float, String } K = Functor;
-  std::string Name; // functor name, or variable name; for a Float its text
+  std::string Name; // functor name, or variable name; for a Float its text, for an Int too large for 64 bits its digits, else none
   std::vector<TermP> Args;
   long long I = 0;
   double F = 0;
@@ -43,10 +43,12 @@ struct Term {
   // ... with the name of T, which is written where T is
   static TermP renew(const TermP &T, std::vector<TermP> Args);
   static TermP integer(long long V, int Line);
+  static TermP integer(const std::string &Digits, int Line); // perhaps after a -
   static TermP floating(double V, int Line, const std::string &Text = "");
   static TermP string(const std::string &S, int Line);
 
   bool isVar() const { return K == Var; }
+  bool isInt() const { return K == Int && Name.empty(); } // one that fits
   bool isAtom(const char *N = nullptr) const {
     return K == Functor && Args.empty() && (!N || Name == N);
   }

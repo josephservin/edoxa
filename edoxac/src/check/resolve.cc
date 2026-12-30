@@ -358,12 +358,14 @@ public:
     }
   }
 
-  // literals f, g.   f: int -> t is for 4, and g: string -> int -> t for 0.25, as g "25" (~ 2)
+  // literals f, g, h.   f: int -> t is for 4, g: string -> int -> t for 0.25, as g "25" (~ 2), and h: string -> t for whole
+  // numbers that do not fit an int; without an h, g "..." 0 is for these too
   void literals(Module &M) {
     for (auto &[Name, Line] : M.Literals) {
       PredDecl *F = nullptr;
       TypeDef *Of = nullptr;
-      bool Decimal = false, Found = false;
+      PredDecl *TypeDef::*For = nullptr;
+      bool Found = false;
       for (auto &Pd : M.Preds) {
         if (Pd->Name != Name || !Pd->IsFunc) {
           continue;
@@ -375,18 +377,22 @@ public:
         auto T = R->K == Type::Con && R->Args.empty() ? TypeTable.find(R->Name) : TypeTable.end();
         bool Own = T != TypeTable.end() && !T->second->EquivTo &&
                    std::any_of(M.Types.begin(), M.Types.end(), [&](auto &X) { return X.get() == T->second; });
-        if (Own && ((N == 1 && Is(0, intType())) || (N == 2 && Is(0, stringType()) && Is(1, intType())))) {
+        PredDecl *TypeDef::*Use = N == 1 && Is(0, intType())                           ? &TypeDef::OfInt
+                    : N == 1 && Is(0, stringType())                        ? &TypeDef::OfDigits
+                    : N == 2 && Is(0, stringType()) && Is(1, intType()) ? &TypeDef::OfDecimal
+                                                                           : nullptr;
+        if (Own && Use) {
           F = Pd.get();
           Of = T->second;
-          Decimal = N == 2;
+          For = Use;
         }
       }
       if (!Found) {
         LogErrorAt(M.File, Line, "literals " + Name + ": no function of this name is declared in this module");
       } else if (!F) {
-        LogErrorAt(M.File, Line, "literals " + Name + ": its type must be int -> t, or string -> int -> t for decimal numbers, "
+        LogErrorAt(M.File, Line, "literals " + Name + ": its type must be int -> t, or string -> int -> t for decimal numbers, or string -> t for long ones, "
                                  "where t is a kind of this module without parameters");
-      } else if (PredDecl *&L = Decimal ? Of->OfDecimal : Of->OfInt; L && L != F) {
+      } else if (PredDecl *&L = Of->*For; L && L != F) {
         LogErrorAt(M.File, Line, "literals " + Name + ": " + L->Name + " is declared for these numbers already");
       } else {
         L = F;

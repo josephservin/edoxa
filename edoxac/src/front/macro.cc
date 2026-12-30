@@ -394,7 +394,7 @@ static Token given(const TermP &T, int Line, const std::map<std::string, OpDef> 
   } else if (T->K == Term::Int && T->I >= 0) {
     K.Kind = tok_int;
     K.Int = T->I;
-    K.Text = std::to_string(T->I);
+    K.Text = T->str();
   } else {
     K.Text = text(T);
   }
@@ -419,7 +419,7 @@ bool Expander::fill(const Macro &M, const Bindings &B, int Line, std::vector<Tok
       return true;
     }
     if (P && P->K == Term::Int) {
-      S += std::to_string(P->I);
+      S += P->str();
       return true;
     }
     LogErrorAt(File, Line, "macro " + M.Name + ": ## joins names, texts and numbers, not " + (P ? text(P) : Ts[I].Text));

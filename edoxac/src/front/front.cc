@@ -1919,7 +1919,7 @@ public:
     if (T->K == Term::Float) {
       return T->F;
     }
-    if (T->K == Term::Int) {
+    if (T->isInt()) {
       return (double)T->I;
     }
     error(T->Line, "expected a number, found " + T->str());
@@ -2115,7 +2115,7 @@ public:
     N.Upon = Upon;
     N.Line = L;
     if (Costing) {
-      if (Costing->K == Term::Int && Costing->I >= 0) {
+      if (Costing->isInt() && Costing->I >= 0) {
         N.Cost = Costing->I;
       } else {
         error(L, "costing takes a number, 0 or more: what breaking the norm costs, not " + Costing->str());
@@ -2194,7 +2194,7 @@ public:
       if (Timed) {
         long long Dl = 0;
         if (Within) {
-          if (Within->K == Term::Int && Within->I > 0) {
+          if (Within->isInt() && Within->I > 0) {
             Dl = Within->I;
           } else {
             error(L, "within takes a number of actions greater than 0: " + Within->str());
@@ -2368,7 +2368,7 @@ public:
         TermP Status = Term::atom(T->Name == "desire" ? "active" : "derived", L);
         long long V = 0;
         if (Worth) {
-          if (Worth->K == Term::Int && Worth->I > 0) {
+          if (Worth->isInt() && Worth->I > 0) {
             V = Worth->I;
           } else {
             error(L, "worth takes a number greater than 0: what reaching the desire is worth, not " + Worth->str());

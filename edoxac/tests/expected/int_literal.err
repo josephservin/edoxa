@@ -1,1 +1,1 @@
-int_literal.edoxa:4: error: the number 9223372036854775808 does not fit an int, which has 64 bits
+int_literal.edoxa:4: error: type error: the number 9223372036854775808 does not fit an int, which has 64 bits

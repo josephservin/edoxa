@@ -1,0 +1,7 @@
+number_literals.edoxa:6: error: type error: 0.5 has type real but is expected to have type bigint
+number_literals.edoxa:7: error: type error: the number 100000000000000000000 does not fit an int, which has 64 bits
+number_literals.edoxa:8: error: type error: the number 100000000000000000000 does not fit an int, which has 64 bits
+number_literals.edoxa:9: error: type error: no version of / fits (1 / 2) (its versions: real -> real -> real, rational -> rational -> rational)
+number_literals.edoxa:10: error: type error: no version of / fits (1 / 2) (its versions: real -> real -> real, rational -> rational -> rational)
+number_literals.edoxa:11: error: type error: variable Y has type int but is expected to have type bigint
+number_literals.edoxa:12: error: type error: 1e+30 has type real but is expected to have type bigint

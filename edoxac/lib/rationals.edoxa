@@ -51,3 +51,11 @@ extern runtime {
     -- fails if there are no terms, or one after the first is not positive
     type from_continued_fraction (in, out)  list bigint -> rational -> o = "edoxa_rat_of_terms".
 }
+
+-- 3 and 0.25, where a rational is expected
+literals whole, decimal.
+private func whole  int -> rational.
+whole N = ratio N 1.
+private func decimal  string -> int -> rational.    -- decimal "25" (~ 2) is 0.25
+decimal S K = R :-
+    string_to_big S M, ( K >= 0 -> R = ratio (M * (10 ^ K)) 1 ; R = ratio M (10 ^ (~ K)) ).

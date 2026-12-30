@@ -40,6 +40,15 @@ TermP Term::integer(long long V, int Line) {
   return T;
 }
 
+TermP Term::integer(const std::string &Digits, int Line) {
+  errno = 0;
+  TermP T = integer(strtoll(Digits.c_str(), nullptr, 10), Line);
+  if (errno == ERANGE) {
+    T->Name = Digits;
+  }
+  return T;
+}
+
 TermP Term::floating(double V, int Line, const std::string &Text) {
   auto T = std::make_shared<Term>();
   T->K = Float;
@@ -86,6 +95,9 @@ std::string Term::str() const {
   case Var:
     return Name;
   case Int:
+    if (!isInt()) {
+      return Name;
+    }
     OS << I;
     return OS.str();
   case Float:

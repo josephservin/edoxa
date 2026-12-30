@@ -1201,7 +1201,7 @@ loops many times faster. This changes no result: an unbound variable in an
 expression is an instantiation error, and a result of `int` that does not fit 64 bits
 is the error "integer overflow" (integers of any size: §14.13). Where wrapping around is meant, as for a hash, use
 `wrap_add`, `wrap_sub` and `wrap_mul`; `edoxac --wrap-ints` lets all arithmetic of a
-program wrap around. A literal that does not fit is an error of the compiler, and
+program wrap around. A literal that does not fit is an error of the compiler where an `int` is meant (for longer ones see §13.11), and
 `string_to_int` fails for such a text.
 
 The 64 bits of an `int` can be used one by one, each operation as one or two machine instructions:
@@ -1582,7 +1582,8 @@ price _ = 4.25.
 ```
 
 `literals f, g.` names functions of the module: one of type `int -> t` for whole numbers, one of type `string -> int -> t` for
-those with a point or an exponent, or only one of them. `t` is a kind of the module without parameters. The second function gets
+those with a point or an exponent, one of type `string -> t` for whole numbers that do not fit an `int`, or only some of them.
+Without the last one, such long numbers go to the second, with the exponent 0. `t` is a kind of the module without parameters. The second function gets
 the digits, with a `-` in front of a negative number, and a power of ten, so that no digit is lost. The functions may be private.
 
 - **A literal is an `int` or a `real` wherever that is possible.** It becomes a number of the type `t` only where `t` is
@@ -1595,7 +1596,8 @@ the digits, with a `-` in front of a negative number, and a power of ten, so tha
   (§13.10), that is an error.
 - The function is called each time that the literal is used, as if it were written there.
 
-In the library, `precise` (§14.17) and `creal` (§14.19) have literals. A module with a predicate of the name `literals` can state facts about it as before.
+In the library, `bigint` (§14.13), `rational` (§14.14), `exact` (§14.15), `precise` (§14.17) and `creal` (§14.19) have literals. A `bigint` is a
+whole number: `0.5` and `1e30` are none. A literal of the others is exactly the number that is written. A module with a predicate of the name `literals` can state facts about it as before.
 
 ## 14. Standard library
 
@@ -2542,14 +2544,15 @@ need. `int` stays the type for counting and is much faster.
 accumulate bigints.
 
 func fact  int -> bigint.
-fact N = (if N =< 1 then big 1 else big N * fact (N - 1)).
+fact N = (if N =< 1 then 1 else big N * fact (N - 1)).
 
 main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 ```
 
 | Name | Meaning |
 |---|---|
-| `big N` | the `int` N as a `bigint`; there are no literals |
+| `5`, `-123456789012345678901234567890` | where a `bigint` is expected, a number of any length (§13.11) |
+| `big N` | the `int` N as a `bigint`; needed where nothing says that a `bigint` is meant, as in `X = big 5` |
 | `string_to_big S B` | fails if S is not a number |
 | `big_to_int B N` | fails if B does not fit an `int` |
 | `big_to_string B`, `big_to_real B` | the digits; the nearest `real`, an error if B is too large for one |
@@ -2575,11 +2578,12 @@ it accumulates too), computed exactly and always in lowest terms.
 ```edoxa
 accumulate rationals.
 
-main :- X = ratio 1 3 + ratio 1 6, print X, nl.      -- 1/2
+main :- X = ratio 1 3 + 1 / 6, print X, nl.          -- 1/2
 ```
 
 | Name | Meaning |
 |---|---|
+| `3`, `0.25`, `-2.5e-3` | where a `rational` is expected, exactly the number that is written: `0.1` is 1/10 (§13.11) |
 | `ratio N D` | N / D, of two `int` or two `bigint`; an error if D is 0 |
 | `numerator R`, `denominator R` | of the lowest terms, as `bigint`; the denominator is positive |
 | `+` `-` `*` `/` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | exact |
@@ -2595,7 +2599,8 @@ main :- X = ratio 1 3 + ratio 1 6, print X, nl.      -- 1/2
 
 - Equal numbers are equal terms, so `=`, maps and channels work; the standard order, and so
   `solutions` and the keys of a map, is that of the numbers.
-- An `int` is not turned into a `rational` by itself: write `X + ratio 1 1`, not `X + 1`.
+- In `X + 1` the 1 is a `rational` because X is one, and `approximate G (1 / (10 ^ 40))` gets a `rational`. Where nothing says so, write `ratio 1 3`: in
+  `X = 1 / 3` it is an error. An `int` in a variable is not turned into a `rational` by itself: write `X + ratio N 1`, not `X + N`.
 - The numbers above and below the line can grow with every operation: for exact results, not for
   long numerical work.
 
@@ -2609,13 +2614,14 @@ So an expression has no precision of its own: the request for its value says how
 accumulate exact_reals.
 
 main :-
-    X = exact_sqrt (ratio 2 1) + exact_sqrt (ratio 6 1),
+    X = exact_sqrt 2 + exact_sqrt 6,
     print (exact_to_decimal X 30), nl,          -- 3.863703305156273146998972798916
     print (exact_terms X 6 100), nl.            -- [3, 1, 6, 2, 1, 30]
 ```
 
 | Name | Meaning |
 |---|---|
+| `4`, `0.1` | where an `exact` is expected, exactly the number that is written (§13.11) |
 | `exact N`, `exact_ratio R` | an `int`; a `rational` (§14.14) |
 | `exact_sqrt R` | the square root of a `rational`; an error if R is negative |
 | `exact_pi`, `exact_e` | the constants |
@@ -2639,8 +2645,7 @@ main :-
   `near`. To compare the terms instead (at the first difference the smaller term is the smaller
   number, or the larger one if an odd number of terms come before it) is not enough:
   sqrt 2 * sqrt 2 never gives a first term, but its interval soon lies below 3.
-  With `P = exact_sqrt (ratio 2 1) * exact_sqrt (ratio 2 1)` and `Eps = ratio 1 1000`,
-  `compare_within P (exact 3) Eps` is `less` and `compare_within P (exact 2) Eps` is `near`.
+  With `P = exact_sqrt 2 * exact_sqrt 2`, `compare_within P 3 0.001` is `less` and `compare_within P 2 0.001` is `near`.
 - Some terms can never be told: no part of sqrt 2 tells whether sqrt 2 * sqrt 2 begins with 1 or
   2. `exact_terms` gives `[]` for it, but `enclose` and `exact_to_decimal` work, also for what is computed from it.
 - A division by a number that is zero, or seems to be, gives `unknown`, and an error in
@@ -2916,7 +2921,7 @@ main :-
 | a macro | no pattern fits; a macro without end; other errors in a line that uses a macro name it (§14.11) |
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | an incomparable type | `=` between two terms of it (§13.10) |
-| `literals f` | f is no function of the module from `int`, or from `string` and `int`, to a kind of the module (§13.11) |
+| `literals f` | f is no function of the module from `int`, from `string`, or from `string` and `int`, to a kind of the module (§13.11) |
 | a goal that is run several times | in `approximate` and `evaluate`, it does more than compute (§14.17) |
 | a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |
 | a constraint | `constrain` with something else than comparisons of `int` (§14.12) |
