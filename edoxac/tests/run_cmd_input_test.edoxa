@@ -1,0 +1,22 @@
+-- run_cmd_input: a program that reads what Edoxa gives it.
+module run_cmd_input_test.
+accumulate lists, processes.
+
+func long  int -> string.
+long N = S :- ( N = 0 -> S = "0123456789abcdef" ; T = long (N - 1), S = T ^ T ).
+type one  int -> o.
+one I :- S = join " " [int_to_string I, long 12], run_cmd_input S "cat" [] 0 S.
+type start_all  int -> list process -> o.
+start_all N Hs :- ( N = 0 -> Hs = [] ; Hs = [H | Rest], start (one N) H, start_all (N - 1) Rest ).
+
+type main  o.
+main :-
+    run_cmd_input "b\na\n" "sort" [] C Out, print C, print " ", print Out,
+    run_cmd_input "" "cat" [] C0 E, print C0, print (size E), nl,
+    -- longer than a pipe holds, in both directions; then programs that read nothing, or only the beginning
+    L = long 18, run_cmd_input L "cat" [] C1 L1, print C1, print (size L1), ( L = L1 -> print " same" ; print " different" ), nl,
+    run_cmd_input L "true" [] C2 _, print C2, nl, run_cmd_input L "head" ["-c", "5"] _ H5, print H5, nl,
+    run_cmd_input L "wc" ["-c"] _ W, print (trim W), nl,
+    run_cmd_input "x" "no_such_program_" [] C3 _, print C3, nl,
+    -- many at the same time
+    start_all 40 Hs, forall (member H Hs) (await H Z, ( Z = finished -> true ; print "wrong", nl )), print "all", nl.

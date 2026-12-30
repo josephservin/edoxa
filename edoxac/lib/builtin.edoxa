@@ -163,6 +163,8 @@ extern runtime {
     type remove_all (in)                string -> o                              = "edoxa_io_remove_all".
     type run_cmd (in, in, out, out)     string -> list string -> int -> string -> o = "edoxa_io_run_cmd".
     type run_cmd_in (in, in, in, out, out)  string -> string -> list string -> int -> string -> o = "edoxa_io_run_cmd_in".
+    -- run_cmd_input Input Program Args Code Output: Input is what the program reads from its standard input
+    type run_cmd_input (in, in, in, out, out)  string -> string -> list string -> int -> string -> o = "edoxa_io_run_cmd_input".
     type exec_replace (in, in)          string -> list string -> o               = "edoxa_io_exec_replace".
     func sha256                         string -> string                         = "edoxa_sha256".
     type io_error (out) det             string -> o                              = "edoxa_io_error".

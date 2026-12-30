@@ -85,6 +85,24 @@ X ^ N = Z :-
     ; N = 1 -> Z = X
     ; Y = X ^ (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
 
+-- The parts as numbers, for programs that do not know the names: a coefficient, and the exponents of the variables Xs in the
+-- order of that list. terms P Xs is an error if P has another variable; from_terms Xs Ts takes them in any order
+func terms  polynomial -> list string -> list (pair rational (list int)).
+terms P Xs = Ts :-
+    ( member Y (variables P), not (memb Y Xs) -> error ("terms: the variable " ^ Y ^ " is not in the list") ; true ),
+    P = made Ps, map (T\ U\ sigma M\ sigma Q\ sigma Es\ (T = part M Q, map (X\ E\ E = exponent X M) Xs Es, U = pr Q Es)) Ps Ts.
+func from_terms  list string -> list (pair rational (list int)) -> polynomial.
+from_terms Xs Ts = P :- length Ts N, add_terms N Xs Ts P _.
+private type add_terms  int -> list string -> list (pair rational (list int)) -> polynomial -> list (pair rational (list int)) -> o.
+add_terms N Xs Ts P Rest :-
+    ( N = 0 -> P = whole 0, Rest = Ts
+    ; N = 1 -> Ts = [pr Q Es | Rest], power_product Xs Es (constant Q) P
+    ; H = N div 2, add_terms H Xs Ts A R1, add_terms (N - H) Xs R1 B Rest, P = A + B ).
+private type power_product  list string -> list int -> polynomial -> polynomial -> o.
+power_product Xs Es S P :-
+    ( Es = [] -> P = S
+    ; Es = [E | Es1], Xs = [X | Xs1], ( E = 0 -> T = S ; T = S * variable X ^ E ), power_product Xs1 Es1 T P ).
+
 -- as Singular reads it: 5/3*x^2*y - x + 1
 func polynomial_to_string  polynomial -> string.
 polynomial_to_string (made []) = "0".

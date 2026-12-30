@@ -1,0 +1,135 @@
+-- singular: Groebner bases, computed by the program Singular (https://www.singular.uni-kl.de), which has to be installed.
+-- Edoxa asks a question and reads the terms of the answer as numbers. Each question starts Singular anew.
+module singular.
+accumulate polynomials.
+private accumulate lists.
+
+-- The coefficients: fractions; whole numbers modulo a prime; fractions in which the letters named stand for numbers
+kind ring   ::= rationals | modulo int | with_parameters (list string).
+-- The order of the terms. lexicographic, for solving: a power of the first variable is greater than any product of the later ones.
+-- by_degree (Singular's dp), mostly much faster
+kind order  ::= lexicographic | by_degree.
+
+-- groebner R O Xs Ps: the reduced Groebner basis of the ideal of Ps, for the order of the variables Xs. The first coefficient
+-- of each element is 1; with parameters each is without denominators. Two lists have the same ideal if and only if their
+-- bases for the same R, O and Xs are equal, for coefficients without parameters
+func groebner  ring -> order -> list string -> list polynomial -> list polynomial.
+groebner R O Xs Ps = Gs :- ask R (order_text O) Xs [Ps] basis_text [Gs].
+private func basis_text  string.
+basis_text = "ideal a1=std(q1);\na1=simplify(a1,1+2);\nif(size(a1)>0){a1=a1[sortvec(a1)];}\n".
+
+-- eliminate R Us Xs Ps: what follows from Ps for the variables Xs alone, without the variables Us: a basis, by_degree
+func eliminate  ring -> list string -> list string -> list polynomial -> list polynomial.
+eliminate R Us Xs Ps = Gs :-
+    length Us N, length Xs M,
+    ( ( N = 0 ; M = 0 ) -> O = "dp" ; O = "dp(" ^ int_to_string N ^ "),dp(" ^ int_to_string M ^ ")" ),
+    append Us Xs Ys, ask R O Ys [Ps] basis_text [Hs],
+    filter (H\ forall (member U Us) (degree H U =< 0)) Hs Gs.
+
+-- normal_form R O Xs Ps Q: what remains of Q after division by the Groebner basis of Ps; 0 if and only if Q is in the ideal
+func normal_form  ring -> order -> list string -> list polynomial -> polynomial -> polynomial.
+normal_form R O Xs Ps Q = P :-
+    ask R (order_text O) Xs [Ps, [Q]] "ideal a1=std(q1);\na1=reduce(q2,a1);\n" [Fs], ( Fs = [] -> P = whole 0 ; Fs = [P] ).
+
+-- same_ideal R Xs Ps Qs: both generate the same ideal. Singular gives the factors, and Edoxa itself multiplies them: if this
+-- succeeds, it is proved whatever Singular did. It fails if Singular finds none. Not for coefficients with parameters
+type same_ideal  ring -> list string -> list polynomial -> list polynomial -> o.
+same_ideal R Xs Ps Qs :- contains R Xs Ps Qs, contains R Xs Qs Ps.
+-- each of Qs is a sum of multiples of Ps
+type contains  ring -> list string -> list polynomial -> list polynomial -> o.
+contains R Xs Ps0 Qs0 :-
+    ( R = with_parameters _ -> error "contains, same_ideal: not for coefficients with parameters" ; true ),
+    map (P\ Q\ Q = in_ring R P) Ps0 Ps, map (P\ Q\ Q = in_ring R P) Qs0 Qs,
+    length Ps N, length Qs M,
+    ask R "dp" Xs [Ps, Qs] ("ideal a1;\nif(size(reduce(q2,std(q1)))==0){matrix t=lift(q1,q2);a1[" ^ int_to_string (N * M + 1) ^
+        "]=1;int i;int j;for(j=1;j<=" ^ int_to_string M ^ ";j++){for(i=1;i<=" ^ int_to_string N ^ ";i++){a1[(j-1)*" ^ int_to_string N ^
+        "+i]=t[i,j];}}}\n") [Ts],
+    products_right R Ps Qs Ts.
+private type products_right  ring -> list polynomial -> list polynomial -> list polynomial -> o.
+products_right R Ps Qs Ts :-
+    ( Qs = [] -> Ts = [_]
+    ; Qs = [Q | Qs1], sum_products Ps Ts (whole 0) S Rest, in_ring R (S - Q) = whole 0, products_right R Ps Qs1 Rest ).
+private type sum_products  list polynomial -> list polynomial -> polynomial -> polynomial -> list polynomial -> o.
+sum_products Ps Ts S0 S Rest :- ( Ps = [] -> S = S0, Rest = Ts ; Ps = [P | Ps1], Ts = [T | Ts1], sum_products Ps1 Ts1 (S0 + P * T) S Rest ).
+
+-- in_ring R P: P with its coefficients in R; modulo a prime these are 0, 1, ..., p - 1
+func in_ring  ring -> polynomial -> polynomial.
+in_ring R P = Q :-
+    ( R = modulo N -> Xs = variables P, map (T\ U\ sigma C\ sigma Es\ (T = pr C Es, U = pr (ratio (residue C (big N)) (big 1)) Es)) (terms P Xs) Ts, Q = from_terms Xs Ts
+    ; Q = P ).
+private func residue  rational -> bigint -> bigint.
+residue Q P = R :-
+    D = denominator Q mod P, ( D = big 0 -> error ("modulo " ^ big_to_string P ^ ": it divides the denominator of " ^ rational_to_string Q) ; true ),
+    R = positive (numerator Q * inverse_of D P (big 1) (big 0) P) P.
+private func positive  bigint -> bigint -> bigint.
+positive A P = (if R < big 0 then R + P else R) :- R = A mod P.
+private func inverse_of  bigint -> bigint -> bigint -> bigint -> bigint -> bigint.         -- S * A = 1 modulo P, by Euclid's algorithm
+inverse_of A B S T P = (if A = big 1 then S else inverse_of (B mod A) A (positive (T - (B div A) * S) P) S P).
+
+-- ------------------------------------------------------------------ the question and the answer
+private func order_text  order -> string.
+order_text lexicographic = "lp".
+order_text by_degree = "dp".
+-- In the question the variables are v1, v2, ..., the lists of polynomials q1, q2, ..., the answer a1: so no name of a program has a
+-- meaning for Singular. After an error Singular skips the rest of the line and goes on; the message is then in the answer, which
+-- must be nothing but terms. What stands before "start" are notes on its installation. ask R O Xs Qss Commands Ass: here with one answer
+private type ask  ring -> string -> list string -> list (list polynomial) -> string -> list (list polynomial) -> o.
+ask R O Xs Qss Commands [As] :-
+    check_ring R, check_names Xs [],
+    ( R = with_parameters Ys -> append Xs Ys Zs ; Ys = [], Zs = Xs ), check_names Zs [],
+    ( Xs = [] -> error "singular: there are no variables" ; true ),
+    length Xs N, length Zs M, names 1 N Vs, names 1 M Ws, names (N + 1) M Ps,
+    ( R = modulo C -> F = int_to_string C ; F = "0" ),
+    lists_text R Zs Qss 1 Lists,
+    Vars = join "," Vs, All = join "," Ws,
+    Text = join "" ["option(redSB);\nring s=", F, ",(", All, "),dp;\nring r=", ( if Ps = [] then F else "(0," ^ join "," Ps ^ ")" ), ",(", Vars, "),(", O, ");\nprint(\"start\");\n", Lists, Commands,
+        ( if Ps = [] then "" else "int c;for(c=1;c<=size(a1);c++){a1[c]=cleardenom(a1[c]);}\n" ),
+        "setring s;\nideal b=imap(r,a1);\nint k;poly p;for(k=1;k<=ncols(b);k++){p=b[k];print(\"p\");while(p!=0){",
+        "print(string(leadcoef(p))+\",\"+string(leadexp(p)));p=p-lead(p);}}\nprint(\"done\");\nquit;\n"],
+    run_cmd_input Text "Singular" ["-q"] Code Answer,
+    ( Code = 127 -> error "singular: the program Singular was not found" ; true ),
+    Lines = split "\n" (trim Answer),
+    ( once (after_start Lines Ls, read_answer Ls Zs As0) -> true ; error ("singular: no answer, but: " ^ message Lines) ),
+    ( As0 = [Z], Z = whole 0 -> As = [] ; map (P\ Q\ Q = in_ring R P) As0 As ).
+private func whole  int -> polynomial.
+whole N = constant (ratio N 1).
+private type names  int -> int -> list string -> o.
+names I N Vs :- ( I > N -> Vs = [] ; Vs = ["v" ^ int_to_string I | Ws], names (I + 1) N Ws ).
+private type check_names  list string -> list string -> o.
+check_names Xs Seen :-
+    ( Xs = [] -> true
+    ; Xs = [X | Ys], ( memb X Seen -> error ("singular: the variable " ^ X ^ " is named twice") ; true ), check_names Ys [X | Seen] ).
+-- Singular takes another number without saying so if it is not a prime below 2^31
+private type check_ring  ring -> o.
+check_ring R :-
+    ( R = modulo P -> ( P >= 2, P =< 2147483647, no_divisor P 2 -> true ; error ("modulo " ^ int_to_string P ^ ": not a prime below 2^31") ) ; true ).
+private type no_divisor  int -> int -> o.
+no_divisor P D :- ( D * D > P -> true ; not (P mod D = 0), no_divisor P (D + 1) ).
+private type lists_text  ring -> list string -> list (list polynomial) -> int -> string -> o.
+lists_text R Zs Qss I T :-
+    ( Qss = [] -> T = ""
+    ; Qss = [Qs | Rest], length Qs N, map (Q\ S\ S = polynomial_text (in_ring R Q) Zs) Qs Ss,
+      lists_text R Zs Rest (I + 1) U, V = "q" ^ int_to_string I,
+      elements_text V Ss 1 Es, T = join "" ["ideal ", V, ";\n", V, "[", int_to_string (max N 1), "]=0;\n", join "" Es, U] ).
+private type elements_text  string -> list string -> int -> list string -> o.
+elements_text V Ss I Ts :- ( Ss = [] -> Ts = [] ; Ss = [S | Rest], Ts = [join "" [V, "[", int_to_string I, "]=", S, ";\n"] | Us], elements_text V Rest (I + 1) Us ).
+private func polynomial_text  polynomial -> list string -> string.
+polynomial_text P Zs = S :- map (T\ U\ sigma Q\ sigma Es\ (T = pr Q Es, U = join "" ["(", rational_to_string Q, ")", powers_text Es 1])) (terms P Zs) Ss, S = (if Ss = [] then "0" else join "\n+" Ss).
+private func powers_text  list int -> int -> string.
+powers_text [] _ = "".
+powers_text [E | Es] I = (if E = 0 then "" else join "" ["*v", int_to_string I, "^", int_to_string E]) ^ powers_text Es (I + 1).
+
+private type after_start  list string -> list string -> o.
+after_start [L | Ls] Rest :- ( L = "start" -> Rest = Ls ; after_start Ls Rest ).
+private type read_answer  list string -> list string -> list polynomial -> o.
+read_answer ["done"] _ [].
+read_answer ["p" | Ls] Xs [P | Ps] :- read_terms Ls Ts Rest, P = from_terms Xs Ts, read_answer Rest Xs Ps.
+private type read_terms  list string -> list (pair rational (list int)) -> list string -> o.
+read_terms [L | Ls] Ts Rest :-
+    ( ( L = "p" ; L = "done" ) -> Ts = [], Rest = [L | Ls]
+    ; split "," L = [C | Es], string_to_rational C Q, map (E\ N\ string_to_int (trim E) N) Es Ns, Ts = [pr Q Ns | Us], read_terms Ls Us Rest ).
+-- the first line that looks like a message
+private func message  list string -> string.
+message Ls = (if once (member L Ls, substring_of "?" L) then trim L else join " " Ls).
+private type substring_of  string -> string -> o.
+substring_of A B :- not (split A B = [_]).

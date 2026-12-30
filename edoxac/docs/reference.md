@@ -1636,6 +1636,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `creal_pi`, `limit`, `number`, `from_exact`, `precise_of`, `rcons`, `rtail`, `rtest`, `rlimit` of LRT, and `cut`, `inverse`, `rtest_between` (§14.19) |
 | `polynomials` | polynomials in several variables with fractions as coefficients: `variable`, `constant`, `coefficients`, `degree`, `derivative`, `substitute`, `polynomial_to_string` (§14.20) |
 | `real_roots` | `real_roots P`: the real roots of a polynomial, as `creal` numbers (§14.20) |
+| `singular` | Gröbner bases by the program Singular: `groebner`, `eliminate`, `normal_form`, `same_ideal` (§14.21) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -3011,6 +3012,7 @@ main :-
 | `degree P S` | the greatest exponent of the variable S; -1 for the polynomial 0 |
 | `coefficients P S` | what stands before the powers of S, the highest first: polynomials in the other variables |
 | `rational_coefficients P S` | the same as fractions; an error if there is another variable |
+| `terms P Ss`, `from_terms Ss Ts` | the terms as a list of `pr Q Es`: a coefficient, and the exponents of the variables Ss; and back, in any order |
 | `is_constant P Q` | P is the number Q; fails if there is a variable |
 | `derivative P S`, `substitute P S Q` | the derivative for S; P with the polynomial Q for S |
 
@@ -3019,6 +3021,49 @@ No root is missed and none is invented, for nothing is estimated: the roots are 
 The polynomial 0, and one with two variables, are errors.
 
 A root that is a fraction is a `creal` too. Whether two roots of *different* polynomials are equal cannot be asked, as for all `creal` numbers.
+
+### 14.21 Gröbner bases: the program Singular
+
+The module `singular` asks the program [Singular](https://www.singular.uni-kl.de) for Gröbner bases. It has to be installed (`brew install singular`; on Ubuntu the package `singular-ui`); nothing else in Edoxa needs it.
+
+```prolog
+module meet.
+accumulate singular, real_roots, lists.
+
+func x  polynomial.
+x = variable "x".
+func y  polynomial.
+y = variable "y".
+
+type main  o.
+main :-                                                          -- where does the circle meet the curve y = x^3?
+    I = [x^2 + y^2 - 1, y - x^3],
+    G = groebner rationals lexicographic ["y", "x"] I,           -- [x^6 + x^2 - 1, -x^3 + y]
+    forall (member P G) (print (polynomial_to_string P), nl),
+    ( same_ideal rationals ["y", "x"] I G -> print "proved" ; print "not proved" ), nl,
+    eliminate rationals ["y"] ["x"] I = [Q],
+    forall (member R (real_roots Q)) (print (digits R 20), nl).
+```
+
+| Name | Meaning |
+|---|---|
+| `groebner R O Xs Ps` | the reduced Gröbner basis of the polynomials Ps in the variables Xs, a list of names |
+| `eliminate R Us Xs Ps` | what follows from Ps for the variables Xs without the variables Us: a Gröbner basis, `by_degree` |
+| `normal_form R O Xs Ps Q` | what remains of Q after division by the basis of Ps; 0 if and only if Q is in the ideal |
+| `same_ideal R Xs Ps Qs` | Ps and Qs generate the same ideal, *proved by Edoxa* |
+| `contains R Xs Ps Qs` | each of Qs is in the ideal of Ps, proved by Edoxa |
+| `in_ring R P` | P with its coefficients in R |
+
+- **The coefficients R:** `rationals`; `modulo P` for a prime below 2^31, where the coefficients of an answer are 0 to P - 1; `with_parameters ["a", "b"]`, where a and b stand for numbers that are not known.
+- **The order O:** `lexicographic`, for solving, where the first of Xs is the greatest; `by_degree` (Singular's `dp`), mostly much faster.
+- **A basis is unique**: its first coefficients are 1, and it is sorted. So two lists have the same ideal if and only if their bases for the same R, O and Xs are equal. With parameters the elements are multiplied by their denominators instead.
+- **With parameters** a basis is right for all but some values of them: Singular divides by expressions such as `a - 1`, and does not say by which.
+- **What has to be believed.** For `same_ideal` and `contains` Singular finds the factors, and Edoxa multiplies them itself: if they succeed, it is true whatever Singular did. If they fail, one has to believe Singular, as also that a
+  `groebner` is a Gröbner basis. They are not made for parameters.
+- **Errors:** a number that is not a prime, a denominator that the prime divides, a variable that is not in Xs, Singular not found, or a message of Singular in place of an answer.
+- A question takes about 10 ms more than the computation, for Singular is started each time. A Gröbner basis can take very long, or all memory; there is no limit of time yet.
+
+The program is started with `run_cmd_input Input Program Args Code Output`, which is `run_cmd` for a program that reads its standard input. It is of use for other programs too.
 
 ## 15. Diagnostics
 

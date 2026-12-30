@@ -11,8 +11,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <fcntl.h>
 #include <filesystem>
 #include <mutex>
+#include <poll.h>
 #include <regex>
 #include <string_view>
 #include <sys/stat.h>
@@ -610,25 +612,48 @@ static std::vector<std::string> strList(edoxaTerm *t) {
   return out;
 }
 
-static int32_t runCmdImpl(const std::string *workDir, edoxaTerm *progT, edoxaTerm *argsT, edoxaTerm *codeT, edoxaTerm *outT) {
+// input: what the program finds on its standard input; without one it has ours
+static int32_t runCmdImpl(const std::string *workDir, const std::string *input, edoxaTerm *progT, edoxaTerm *argsT, edoxaTerm *codeT,
+                          edoxaTerm *outT) {
   std::string prog = STR(progT);
   auto args = strList(argsT);
   int exitCode = -1;
   std::string output, err;
   blockingCall([&] {
-    int fds[2];
+    // A program started by another worker at the same time must not get our ends of the pipes: then the input would not
+    // end when we close it. So the pipes are closed at exec, and no worker forks between pipe and fcntl
+    static std::mutex starting;
+    int fds[2], in[2] = {-1, -1};
+    std::unique_lock<std::mutex> lock(starting);
     if (pipe(fds) != 0) {
       err = strerror(errno);
       return;
     }
-    pid_t pid = fork();
-    if (pid < 0) {
+    if (input && pipe(in) != 0) {
       err = strerror(errno);
       close(fds[0]);
       close(fds[1]);
       return;
     }
+    for (int fd : {fds[0], fds[1], in[0], in[1]}) {
+      if (fd >= 0) {
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+      }
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+      err = strerror(errno);
+      for (int fd : {fds[0], fds[1], in[0], in[1]}) {
+        if (fd >= 0) {
+          close(fd);
+        }
+      }
+      return;
+    }
     if (pid == 0) {
+      if (input) {
+        dup2(in[0], STDIN_FILENO);
+      }
       if (workDir && !workDir->empty() && chdir(workDir->c_str()) != 0) {
         _exit(127);
       }
@@ -647,11 +672,52 @@ static int32_t runCmdImpl(const std::string *workDir, edoxaTerm *progT, edoxaTer
       perror(prog.c_str());
       _exit(127);
     }
+    lock.unlock();
     close(fds[1]);
     char buf[8192];
     ssize_t n;
-    while ((n = read(fds[0], buf, sizeof buf)) > 0) {
-      output.append(buf, (size_t)n);
+    if (input) { // both at once: a program may answer before it has read all
+      close(in[0]);
+      fcntl(in[1], F_SETFL, O_NONBLOCK);
+      size_t sent = 0;
+      while (in[1] >= 0) {
+        if (sent == input->size()) {
+          close(in[1]);
+          in[1] = -1;
+          break;
+        }
+        struct pollfd ps[2] = {{fds[0], POLLIN, 0}, {in[1], POLLOUT, 0}};
+        if (poll(ps, 2, -1) < 0) {
+          if (errno == EINTR) {
+            continue;
+          }
+          break;
+        }
+        if (ps[0].revents) {
+          n = read(fds[0], buf, sizeof buf);
+          if (n > 0) {
+            output.append(buf, (size_t)n);
+          } else if (n == 0) {
+            break; // it has closed its output
+          }
+        }
+        if (ps[1].revents) {
+          n = write(in[1], input->data() + sent, input->size() - sent);
+          if (n > 0) {
+            sent += (size_t)n;
+          } else if (n < 0 && errno != EAGAIN && errno != EINTR) {
+            break; // it does not read the rest
+          }
+        }
+      }
+      if (in[1] >= 0) {
+        close(in[1]);
+      }
+    }
+    while ((n = read(fds[0], buf, sizeof buf)) > 0 || (n < 0 && errno == EINTR)) {
+      if (n > 0) {
+        output.append(buf, (size_t)n);
+      }
     }
     close(fds[0]);
     int status = 0;
@@ -669,10 +735,14 @@ static int32_t runCmdImpl(const std::string *workDir, edoxaTerm *progT, edoxaTer
   return retI(codeT, exitCode) && retS(outT, output);
 }
 
-EDOXA_FN edoxa_io_run_cmd(edoxaTerm **a) { return runCmdImpl(nullptr, a[0], a[1], a[2], a[3]); }
+EDOXA_FN edoxa_io_run_cmd(edoxaTerm **a) { return runCmdImpl(nullptr, nullptr, a[0], a[1], a[2], a[3]); }
+EDOXA_FN edoxa_io_run_cmd_input(edoxaTerm **a) {
+  std::string input = STR(a[0]);
+  return runCmdImpl(nullptr, &input, a[1], a[2], a[3], a[4]);
+}
 EDOXA_FN edoxa_io_run_cmd_in(edoxaTerm **a) {
   std::string dir = STR(a[0]);
-  return runCmdImpl(&dir, a[1], a[2], a[3], a[4]);
+  return runCmdImpl(&dir, nullptr, a[1], a[2], a[3], a[4]);
 }
 
 EDOXA_FN edoxa_io_exec_replace(edoxaTerm **a) {

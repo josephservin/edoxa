@@ -22,6 +22,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 # tls needs certificates, ffi a file to link; memory needs options
 for f in tests/*.edoxa examples/*.edoxa; do
   case $(basename "$f" .edoxa) in tls | ffi | memory) continue ;; esac
+  [ "$f" = tests/singular_test.edoxa ] && ! command -v Singular > /dev/null && { echo "skipped $f: Singular is not installed" >&2; continue; }
   o=--explain-main
   # its proofs say what is not looked into
   case $f in tests/explain_*test.edoxa | tests/because_test.edoxa | tests/why_test.edoxa) ;; *) o="$o --explain-main=all" ;; esac

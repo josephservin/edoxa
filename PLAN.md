@@ -974,7 +974,7 @@ operands known with 64 and used them again, until it gave up. Now it asks them f
 
 ### Polynomials and Singular
 
-*Asked for by the user on 2026-12-30. Prototype: `dokumentation/prototypes/singular`. Steps 2 and 3 are done (2026-12-30): `edoxac/lib/polynomials.edoxa`, `edoxac/lib/real_roots.edoxa`, reference §14.20. The connection to Singular is not in the library.*
+*Asked for by the user on 2026-12-30. Prototype: `dokumentation/prototypes/singular`. Steps 2 and 3 are done (2026-12-30): `edoxac/lib/polynomials.edoxa`, `edoxac/lib/real_roots.edoxa`, reference §14.20. Steps 1 and 4 too: `run_cmd_input`, `edoxac/lib/singular.edoxa`, reference §14.21, with coefficients modulo a prime and with parameters.*
 
 **Aim.** Polynomials are written in Edoxa as in Singular, computed with exactly, and sent to Singular for what it does best: Gröbner bases, elimination, factors. What comes back is again a value of Edoxa, and its real roots are
 numbers of the type `creal`. That last step ties it to the main aim: *algebraic numbers in exact real arithmetic*.
@@ -1030,6 +1030,11 @@ Steps 2 and 3 are of use without Singular, and 3 is the one that serves the main
 - *Modulo a prime p:* `reduced 7 P` has the coefficients 0 to 6 and is again a `polynomial`; an error if 7 divides a denominator. Singular gets the ring `7,(x,y),lp`, and its answers are reduced.
 - *Parameters:* a parameter is a variable in Edoxa; only the ring says that one may divide by it: `(0,a),(x,y),lp`. The coefficients of an answer are then fractions in a. Each element of a basis may be multiplied by its common denominator,
   which is not 0 in that field, and is a `polynomial` in a, x, y again. Such a basis holds for all but a few values of a; the caller has to know that, and the common factors that were divided away should come with the answer.
+
+*As built (2026-12-30):* `groebner`, `eliminate`, `normal_form`, `same_ideal`, `contains`. In a question the variables are v1, v2, ..., so that no name has a meaning for Singular, and each command has its own line. Singular takes 32003 for a number that is
+not a prime and only prints a note, so Edoxa checks it. The check of section 4 is `same_ideal`, with the factors from `lift`; it was right for the bases of 100 random ideals over the fractions and modulo 11 and 32003. Times with the start of Singular:
+cyclic 6 over the fractions 51 ms, cyclic 7 modulo 32003 (209 elements) 1.2 s.
+*Not done:* `factors`; that the basis is a Gröbner basis is believed; the factors by which Singular divided in the case of parameters are not told; no limit of time; solutions of systems as lists of `creal`.
 
 **What the prototype shows** (`curve.edoxa`): the three polynomials of the example in Singular's notation; (x + y)^2 - x^2 - 2xy - y^2 is 0; the basis and the elimination; the root with 30 places right (compared with Newton's method in Python); x^2 + y^2 = 1 to 30
 places; a wrong command gives no answer. The whole program takes 0.17 s with two bases and one error, that is three starts of Singular. Large polynomials have not been tried.

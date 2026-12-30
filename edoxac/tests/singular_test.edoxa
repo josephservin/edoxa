@@ -1,0 +1,44 @@
+-- Groebner bases by Singular. Needs the program Singular.
+module singular_test.
+accumulate singular, real_roots, lists, processes.
+
+func x  polynomial.
+x = variable "x".
+func y  polynomial.
+y = variable "y".
+func z  polynomial.
+z = variable "z".
+func a  polynomial.
+a = variable "a".
+type show  list polynomial -> o.
+show Ps :- map (P\ S\ S = polynomial_to_string P) Ps Ss, print "[", print (join ", " Ss), print "]", nl.
+type fails  (int -> o) -> o.
+fails G :- start (sigma n\ G n) H, await H Z, ( Z = failed Why -> print Why ; print "no error" ), nl.
+type yes  o -> o.
+yes G :- ( G -> print "yes" ; print "no" ), nl.
+
+type main  o.
+main :-
+    I = [x^2 + y^2 - 1, y - x^3], Xs = ["y", "x"],
+    show (groebner rationals lexicographic Xs I), show (groebner rationals by_degree Xs I), show (eliminate rationals ["y"] ["x"] I),
+    eliminate rationals ["y"] ["x"] I = [P], forall (member R (real_roots P)) (print (digits R 20), nl),
+    -- cyclic 3; the same ideal from other generators
+    C = [x + y + z, x*y + y*z + z*x, x*y*z - 1], show (groebner rationals lexicographic ["x", "y", "z"] C),
+    yes (groebner rationals by_degree ["x", "y", "z"] C = groebner rationals by_degree ["x", "y", "z"] [x*y*z - 1, 2*x + 2*y + 2*z, x*y + y*z + z*x + 5*x*(x + y + z)]),
+    -- everything, nothing, and a fraction
+    show (groebner rationals by_degree ["x"] [x, x - 1]), show (groebner rationals by_degree ["x"] []), show (groebner rationals by_degree ["x"] [0, 2/3*x - 5/7]),
+    -- modulo a prime
+    show (groebner (modulo 7) lexicographic ["x", "y"] [3*x^2 + 5/3*y - 1, x*y - 2]), show (groebner (modulo 2) by_degree ["x", "y"] [x^2 + y, x*y + 1, 2*x]),
+    show (groebner (modulo 2147483647) by_degree ["x"] [2*x + 1]), show [in_ring (modulo 7) (x/3 - 8*y + 7)],
+    -- a is a number that is not known
+    show (groebner (with_parameters ["a"]) lexicographic ["x", "y"] [a*x^2 + y - 1, x*y - a]),
+    show (groebner (with_parameters ["a"]) lexicographic ["x"] [a*x - 1, x - a]),
+    -- division, and membership
+    show [normal_form rationals by_degree ["x", "y"] I (x^5), normal_form rationals by_degree ["x", "y"] I ((x^2 + y^2 - 1) * y - 7*(y - x^3)*x)],
+    G = groebner rationals by_degree Xs I, yes (same_ideal rationals Xs I G), yes (same_ideal rationals Xs I [x, y]), yes (contains rationals Xs [x, y] [x^2 - 3*y]),
+    yes (same_ideal (modulo 7) Xs [3*x^2 - y, x*y - 2] (groebner (modulo 7) lexicographic Xs [3*x^2 - y, x*y - 2])), yes (contains rationals Xs [] [x]),
+    -- names that mean something else to Singular
+    show (groebner rationals by_degree ["ring", "i"] [variable "ring"^2 - variable "i", variable "i" - 4]),
+    fails (_\ show (groebner (modulo 8) by_degree ["x"] [x])), fails (_\ show (groebner (modulo 3) by_degree ["x"] [x/3])),
+    fails (_\ show (groebner rationals by_degree ["x"] [x + y])), fails (_\ show (groebner rationals by_degree ["x", "x"] [x])),
+    fails (_\ show (groebner rationals by_degree [] [])).
