@@ -1626,7 +1626,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
 | `precise_reals` | real numbers for computing, as right as asked for: `precise_ratio`, `approximate`, `below`, `rtest`, `limit`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `precise_pi` (§14.17) |
-| `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `creal_pi`, `limit`, `number`, `from_exact`, `precise_of` (§14.19) |
+| `creals` | real numbers that can be kept, and asked for digits later: `creal_ratio`, `digits`, `approximation`, `compare_within`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, `creal_pi`, `limit`, `number`, `from_exact`, `precise_of`, and `rcons`, `rtail`, `rtest`, `rlimit` of LRT (§14.19) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -2910,6 +2910,36 @@ main :-
 - **Choices are made once.** If G uses `rtest`, several numbers may be right answers. The first run that decides a test settles which answers it offers, and all later runs offer the same ones, so
   `number G` is one number, however many digits are asked for. This holds for the tests in the process that runs G. It does not hold for tests in processes that G starts, nor for a G that goes by how narrow
   an `approximation` happened to be: such a number may change. In `limit F` the bound must hold for every answer that a test in F may give.
+
+**The constructs of LRT**, the language for real numbers of Marcial-Romero and Escardó, work on `creal` too. With them a program gives a number bit by bit, and may call itself for the rest for ever:
+
+```edoxa
+type average  creal -> creal -> creal -> o.            -- (X + Y) / 2, for X and Y in [-1, 1]
+average X Y Z :-
+    third_of X I, third_of Y J, S = I + J,
+    rcons [ratio (S - 4) 4, ratio S 4] (average (rtail (third I) X) (rtail (third J) Y)) Z.
+type third_of  creal -> int -> o.                      -- 0: in [-1, 0]; 1: in [-1/2, 1/2]; 2: in [0, 1]
+third_of X I :-
+    once (rtest (ratio (~ 1) 2) (ratio 0 1) X S),
+    ( S = left -> I = 0 ; once (rtest (ratio 0 1) (ratio 1 2) X S1), ( S1 = left -> I = 1 ; I = 2 ) ).
+func third  int -> list rational.
+third I = [ratio (I - 2) 2, ratio I 2].
+```
+
+| Name | Meaning |
+|---|---|
+| `rcons [A, B] G X` | X is A where the goal G gives -1, B where it gives 1, and in proportion between; what G gives is cut off at -1 and 1. The bounds are `rational`, -1 =< A =< B =< 1 |
+| `rtail [A, B] X` | the inverse: -1 below A, 1 above B, in proportion between; A < B |
+| `rtest L R X S` | S is `left`, a right answer if X < R, or `right`, one if X > L; both, one after the other, if both are known to be right. L < R |
+| `rlimit F` | `limit F` under its name in this family |
+
+- **No bit too many.** G runs only when more than [A, B] is asked for, and only once: its number is kept, with the choices of its tests. `rtest` asks for 1, 2, 3... bits until it can tell. So `loop X :- loop X.` in
+  an `rcons` does no harm to a test that [A, B] decides.
+- **Numbers of any size** may stand in them. `rtail [ratio 0 1, ratio 1 1] (X * X)` is 2 X² - 1 for X in [-1, 1].
+- **Use the operations where there is one.** `average` above gives its result one bit after the other; `(X + Y) / 2` computes them all at once. The logistic map as `rtail [ratio 0 1, ratio 1 1] (X * X)` takes 1.0 to 1.6 times as long as
+  `2 * X * X - 1`; with a product written in digits, 10 steps to 20 bits take 3.4 s instead of a few milliseconds.
+- **A program that gives nothing never ends**, as `loop`; and one bit more than a program can give may be such a case.
+- **An `rtest` outside of `number` and `rcons`** is an ordinary goal: it may answer otherwise when it is run again, if more is known of X by then.
 
 ## 15. Diagnostics
 

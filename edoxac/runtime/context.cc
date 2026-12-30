@@ -1,5 +1,6 @@
 #include "context.h"
 
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <sys/mman.h>
@@ -126,13 +127,27 @@ Stack allocStack(size_t size) {
   return {(char *)p, (char *)p + size};
 }
 
+// Has the stack been deeper than p? Most processes are small, and to give back pages that were never used takes longer than many of
+// them run. A frame that leaps over the 16 pages looked at would only leave the pages below it in memory until the next deep process
+static bool usedBelow(char *p, char *low) {
+  unsigned char in[16];
+  size_t page = guardSize(), n = std::min<size_t>(16, (size_t)(p - low) / page);
+  p = (char *)((uintptr_t)p / page * page);
+#ifdef __APPLE__
+  bool known = mincore(p - n * page, n * page, (char *)in) == 0;
+#else
+  bool known = mincore(p - n * page, n * page, in) == 0;
+#endif
+  return !known || std::any_of(in, in + n, [](unsigned char c) { return c & 1; });
+}
+
 void freeStack(Stack s) {
   {
     std::lock_guard<std::mutex> L(PoolMu);
     if (Pool.size() < PoolMax && (Pool.empty() || Pool.back().hi - Pool.back().lo == s.hi - s.lo)) {
       // keep the pages near the top, which the next process needs anyway
       size_t keep = (size_t)256 << 10;
-      if ((size_t)(s.hi - s.lo) > keep + guardSize()) {
+      if ((size_t)(s.hi - s.lo) > keep + guardSize() && usedBelow(s.hi - keep, s.lo + guardSize())) {
         madvise(s.lo + guardSize(), (size_t)(s.hi - s.lo) - keep - guardSize(), MADV_DONTNEED);
       }
       Pool.push_back(s);

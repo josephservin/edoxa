@@ -773,7 +773,15 @@ takes for granted that a node has one value, and this program breaks that. `appr
 1. *Done 2026-12-29:* `number G` remembers its choices (`edoxac/runtime/nodes.cc`: `node_run`, `node_test`, `node_settle`; `rtest` in `edoxac/lib/precise_reals.edoxa`), reference §14.19, `edoxac/tests/creals_choices_test.edoxa`. What is
    remembered of a test is *which answers it offered*, left, right or both, for the goal may go back into it. Tests count only in the process that runs G: `limit` and `approximate` start others, with more or fewer tests in each run.
    Three deliberate mistakes are noticed: nothing remembered, tests of other processes counted, a second process that does not take what the first has settled. Not covered: tests in processes that G starts itself.
-2. `rcons`, `rtail` and `rtest` on `creal`, with the rules of ⇓ₙ. Goal: programs with constants at most twice as slow as `creal` alone.
+2. *Done 2026-12-29:* `rcons`, `rtail`, `rtest` and `rlimit` on `creal`, with the rules of ⇓ₙ (`edoxac/lib/creals.edoxa`; `graph_ask`, `graph_until`, `asked_from` in `edoxac/lib/precise_reals.edoxa`; reference §14.19; tests
+   `creals_lrt_test`, `creals_lrt_programs_test`). The goal is met: the logistic map as `rtail [0, 1] (X * X)`
+   takes 10 ms for 1,000 steps, 27 for 3,000, 177 for 10,000, which is 1.0 to 1.6 times as long as `2 * X * X - 1`.
+   - *Two numbers of bits.* A run computes with B bits, and a node is asked for P. For graphs of operations alone the two are the same, as before. A node with an `rcons` or `rtail` below it (`careful` in `nodes.cc`) is asked only for
+     what is wanted, since one bit more may never come. If less is delivered than was asked for, for errors grow in an operation, P is raised.
+   - *Found with random programs and by hand:* 64 bits asked for where 20 were wanted; a factor above 1 that no larger B repairs, only a larger P; the map 2^58 X + M that a chain of `rtail` becomes, computed with too few bits; [-1, -1/2]
+     a hair wider than 1/2, because its ends were rounded. Each has a test.
+   - *A chain of 30,000 `rtail`* overflowed the stack: now the runtime puts the nodes in order with the number of bits of each (`node_asked`), as it does for operations. Only through the goal of an `rcons` does a request still go by recursion.
+   - *By the way:* starting and ending a process takes a quarter of the time: the pages of its stack are given back only if it has used them (`freeStack` in `edoxac/runtime/context.cc`; 300,000 processes 1.4 s, before 4.5 to 6.6 s).
 3. The programs of the papers (`average`, `product`, `quotient`, `limit`), taken from `lrt` unchanged and compared with it and with exact rationals.
 4. Lean: the language, ⟦M⟧σ and ⇓ₙ; soundness and coherence. Then completeness, the hardest, for which strong convergence has to be defined first.
 5. The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
@@ -787,7 +795,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
      a > b, or `rtest` with l >= r, is an error of the compiler if the bounds are written out; `rtest l r X` may stand as a condition;
    - *names, decided by the user on 2026-12-29:* **`rcons`, `rtail`, `rtest`, `rlimit`**, with r for real, for `cons`, `tail`, `rtest` and `limit` of LRT. `tail` and `limit` are common words in programs that have nothing to do
      with real numbers. (`_cons_` cannot be a name: a word that begins with `_` is a variable.) Step 2 uses these names already; the module `lrt` keeps the old ones;
-   - *to decide:* whether `real`, now the type of the floating-point numbers, should one day mean the exact ones, and the others be called `float`.
+   - *types, decided by the user on 2026-12-29:* **`real` stays the type of the floating-point numbers, and `creal` is the type of the exact ones.** So the type `real` of the grammar above is `creal` in Edoxa.
 
 ### Buffers: numbers that are changed in place
 

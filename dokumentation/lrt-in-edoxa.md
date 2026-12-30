@@ -756,7 +756,7 @@ We would call the type native in earnest when the logistic map is within a small
 
 ## A language in which the two meet
 
-LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation exists, and the memory for choices is part of the library; the theorems at the end are aims, and we have not yet searched the literature for each of the four changes.
+LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library; the theorems at the end are aims, and we have not yet searched the literature for each of the four changes.
 
 **The grammar.** With rational numbers $q,a,b,l,r$, $-1\le a\le b\le1$ (for `tail`, $a<b$) and $l<r$:
 $$\begin{array}{rcll}
@@ -810,6 +810,10 @@ The operations in the first of these are proved already (section 7.1). The adequ
 : Times of whole programs (best of up to three runs). A dash means "not measured".
 
 Demand and memory alone make LRT about three to six times faster. Only the operations as constants bring it near to `creal`.
+
+**In the library.** The four constructs now work on `creal` itself, under the names `rcons`, `rtail`, `rtest` and `rlimit`, and mix with its operations. Of 640 more random programs, now with the operations mixed in, each asked for 6, 30 and 12 bits, all 1,920 answers held the exact number. The map with its product as a constant, to 40 bits, takes 10 ms for 1,000 steps (`creal` alone: 10 ms), 27 ms for 3,000 (29 ms) and 177 ms for 10,000 (111 ms); with the product as a program of LRT, 10 steps to 20 bits take 3.4 s. The practical difficulty was to ask for *no bit too many*: a program that calls itself in the goal of an `rcons`
+may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. That this always finds an answer if there is one is the statement of
+completeness above, which is not proved.
 
 # Related work
 

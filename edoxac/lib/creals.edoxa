@@ -17,11 +17,21 @@ private kind formula ::=
     | plus creal_node creal_node | minus creal_node creal_node | times creal_node creal_node | over creal_node creal_node
     | negated creal_node | absolute creal_node | smaller creal_node creal_node | larger creal_node creal_node
     | root creal_node | power creal_node | logarithm creal_node | sine creal_node | cosine creal_node | arc creal_node | pi
-    | continued exact | limited (int -> creal) | solution (precise -> o).
+    | continued exact | limited (int -> creal) | solution (precise -> o)
+    | mapped int rational rational creal_node                  -- H * X + M; the int: how many more bits X is asked for
+    | consed (list rational) (creal -> o) link_store           -- rcons
+    | tailed int (list rational) creal_node.                   -- rtail, where it may cut something off
 extern runtime {
     private func new_node    formula -> creal_node = "edoxa_node_new".
     private func formula_of  creal_node -> formula = "edoxa_node_formula".
+    -- what is known of the goal of an rcons. The first link that is kept stays; later ones say more about the same number
+    private func new_store    int -> link_store = "edoxa_node_new".
+    private type store_known  link_store -> int -> link -> o = "edoxa_node_known".
+    private type store_keep   link_store -> int -> link -> o = "edoxa_node_keep".
+    private func store_time   link_store -> int = "edoxa_node_bits".
 }
+private kind link_store  type.
+private kind link ::= link rational rational creal_node.       -- the rcons is H * X + M
 
 func creal  int -> creal.
 creal N = made (new_node (whole N)).
@@ -99,8 +109,95 @@ by_formula P (arc X) = arctan (value P X).
 by_formula _ pi = precise_pi.
 by_formula _ (continued X) = from_exact X.
 by_formula _ (limited F) = limit (n\ precise_of (F n)).
+by_formula P (mapped K H M X) = image_of (P + K) H M X :- graph_no_trial.
+by_formula P (tailed K Ab X) = graph_cut (image_of (P + K) (one / H) (~ (M / H)) X) :- graph_no_trial, half_and_middle Ab H M.
+by_formula P (consed Ab G T) = X :- graph_no_trial, half_and_middle Ab H M, X = consed_value P H M G T.
+-- H * X + M. After many rtail H is large, and most digits of H * X are those of M: so all of them must be right
+private func image_of  int -> rational -> rational -> creal_node -> precise.
+image_of K H M X = Y :- graph_bits K (Y = graph_ratio H * graph_ask compute K X + graph_ratio M).
 private func value  int -> creal_node -> precise.
 value P N = graph_known compute P N.
+
+-- ---------------------------------------------------------------------------
+-- The constructs of LRT (J. R. Marcial-Romero and M. H. Escardo, 2007), as PLAN.md amends them, "LRT as the language of real
+-- numbers". A number is asked for with P bits: wrong by 2^-P, about. An rcons gives some of them itself and asks its goal for the
+-- others, so a program may call itself in the goal for ever.
+
+private func one  rational.
+one = ratio 1 1.
+private func cut_ratio  rational -> rational.
+cut_ratio Q = max (~ one) (min one Q).
+private type half_and_middle  list rational -> rational -> rational -> o.
+half_and_middle [A, B] H M :- H = (B - A) / ratio 2 1, M = (B + A) / ratio 2 1.
+private type interval  list rational -> string -> o.
+interval Ab Name :- ( Ab = [A, B], ~ one =< A, A =< B, B =< one -> true ; error (Name ^ ": an interval is [A, B] with -1 =< A =< B =< 1") ).
+
+-- rcons [A, B] G X: X is A when G gives -1, B when it gives 1, and in proportion between; what G gives is cut off at -1 and 1. G is
+-- run once, when more than [A, B] is asked for the first time
+type rcons  list rational -> (creal -> o) -> creal -> o.
+repeats rcons.
+rcons Ab G X :- interval Ab "rcons", ( Ab = [A, A] -> X = creal_ratio A ; X = made (new_node (consed Ab G (new_store 0))) ).
+
+private func consed_value  int -> rational -> rational -> (creal -> o) -> link_store -> precise.
+consed_value P H M G T = X :-
+    ( store_known T 1 (link H1 M1 Y) -> X = linked_value P H1 M1 Y T
+    ; P + graph_exponent H =< 0 -> X = graph_between (M - H) (M + H)                     -- [A, B] is narrow enough
+    ; goal_link H M G T (link H1 M1 Y), X = linked_value P H1 M1 Y T ).
+private type goal_link  rational -> rational -> (creal -> o) -> link_store -> link -> o.
+goal_link H M G T L :- made Y = graph_solution (new_node (whole 0)) G, store_keep T 1 (link H M Y), store_known T 1 L.
+-- An rcons whose goal gives an rcons is one rcons (rule 1 of LRT): this one remembers how far the others have come
+private func linked_value  int -> rational -> rational -> creal_node -> link_store -> precise.
+linked_value P H M Y T = X :-
+    K = P + graph_exponent H, F = formula_of Y,
+    ( F = consed Ab G T1 ->
+        half_and_middle Ab H0 M0,
+        ( ( store_known T1 1 L -> true ; K + graph_exponent H0 > 0, goal_link H0 M0 G T1 L ) ->
+            L = link H1 M1 Z, H2 = H * H1, M2 = H * M1 + M, store_keep T (store_time T + 1) (link H2 M2 Z), X = linked_value P H2 M2 Z T
+        ; E = H * H0, C = H * M0 + M, X = graph_between (C - E) (C + E) )
+    ; K =< 0 -> ( peek Y Lo Hi -> image H M (cut_ratio Lo) (cut_ratio Hi) A B, X = graph_between A B ; X = graph_between (M - H) (M + H) )
+    ; X = graph_ratio H * graph_cut (graph_ask compute K Y) + graph_ratio M ).
+
+-- rtail [A, B] X: the inverse of rcons [A, B]; -1 below A, and 1 above B
+func rtail  list rational -> creal -> creal.
+rtail Ab (made N) = X :-
+    interval Ab "rtail", ( Ab = [A, A] -> error "rtail: the interval is a point" ; Ab = [A, B], half_and_middle Ab H M ),
+    ( peek N Lo Hi, Lo >= A, Hi =< B -> X = affine (one / H) (~ (M / H)) N        -- it cuts nothing off
+    ; X = made (new_node (tailed (graph_exponent (one / H)) Ab N)) ).
+private func affine  rational -> rational -> creal_node -> creal.
+affine H M N = X :- F = formula_of N,
+    ( F = fraction Q -> X = creal_ratio (H * Q + M) ; F = whole I -> X = creal_ratio (H * ratio I 1 + M)
+    ; F = mapped _ H1 M1 Y -> H2 = H * H1, X = made (new_node (mapped (graph_exponent H2) H2 (H * M1 + M) Y))
+    ; X = made (new_node (mapped (graph_exponent H) H M N)) ).
+
+-- What can be told of a number without computing anything
+private type peek  creal_node -> rational -> rational -> o.
+peek N Lo Hi :- ( graph_peek N 1 L U -> Lo = L, Hi = U ; peek_formula (formula_of N) Lo Hi ).
+private type peek_formula  formula -> rational -> rational -> o.
+peek_formula F Lo Hi :-
+    ( F = whole I -> Lo = ratio I 1, Hi = Lo
+    ; F = fraction Q -> Lo = Q, Hi = Q
+    ; F = negated X -> peek X L U, Lo = ~ U, Hi = ~ L
+    ; F = mapped _ H M X -> peek X L U, image H M L U Lo Hi
+    ; F = tailed _ Ab X -> half_and_middle Ab H M, ( peek X L U -> image (one / H) (~ (M / H)) L U A B, Lo = cut_ratio A, Hi = cut_ratio B ; Lo = ~ one, Hi = one )
+    ; F = consed Ab _ T ->
+        ( store_known T 1 (link H M Y), ( peek Y L U -> true ; L = ~ one, U = one ) -> image H M (cut_ratio L) (cut_ratio U) Lo Hi ; Ab = [Lo, Hi] ) ).
+private type image  rational -> rational -> rational -> rational -> rational -> rational -> o.   -- H > 0
+image H M L U (H * L + M) (H * U + M).
+
+-- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L. X is asked for one bit after the other, never for more
+-- than the test takes: a program that never ends for one more must not be asked for it
+type rtest  rational -> rational -> creal -> side -> o.
+rtest L R (made N) S :-
+    ( L >= R -> error "rtest: the first bound must be below the second" ; true ),
+    graph_test (a\ offered L R N a) A, ( A mod 2 = 1, S = left ; A >= 2, S = right ).
+private type offered  rational -> rational -> creal_node -> int -> o.
+offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
+private type told  rational -> rational -> rational -> rational -> int -> o.
+told L R Lo Hi A :- A = ( if Hi < R then 1 else 0 ) + ( if Lo > L then 2 else 0 ), A > 0.
+-- limit under its name among these
+func rlimit  (int -> creal) -> creal.
+repeats rlimit.
+rlimit F = limit F.
 
 -- ---------------------------------------------------------------------------
 -- Requests

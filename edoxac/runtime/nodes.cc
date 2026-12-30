@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #define EDOXA_FN extern "C" int32_t
@@ -35,6 +36,7 @@ struct Node {
   std::atomic<Known *> proven, trial;
   std::atomic<uint64_t> asked; // somebody wanted this number: its ball is kept
   std::atomic<struct Choices *> choices; // the first of them; never dropped
+  int64_t careful;                       // there is a construct of LRT in it: see asksItself
 
   std::atomic<Known *> &slot(int64_t bits) { return bits > 0 ? proven : trial; }
   Known *known(int64_t bits) {
@@ -127,15 +129,28 @@ public:
   }
 };
 
-// The operands of a node: the arguments of its formula that are nodes
+// The operands of a node: the arguments of its formula that are nodes. The store of an rcons is one too, but no number: its formula
+// is an int, and its slot holds link H M N once the goal has been run. Its operand is N. The store itself is never emptied, for
+// the goal must not run twice: with other choices it could give another number
 template <class F> void operands(Node *N, F each) {
   edoxaTerm *t = deref(N->formula);
   for (int32_t i = 0; t->tag == T_STRUCT && i < t->arity; ++i) {
     edoxaTerm *x = deref(t->args()[i]);
-    if (x->tag == T_HANDLE && x->ctor() == HD_NODE) {
+    if (x->tag != T_HANDLE || x->ctor() != HD_NODE) {
+      continue;
+    }
+    if (deref(nodeArg(x)->formula)->tag == T_STRUCT) {
       each(x);
+    } else if (Known *K = nodeArg(x)->proven.load(std::memory_order_acquire)) {
+      each(deref(deref(K->ball)->args()[2]));
     }
   }
+}
+// The constructs of LRT ask for their operands themselves, with fewer bits or more than they are asked for: a program that calls
+// itself in the goal of an rcons may not come to an end if it is asked for one bit too many
+bool asksItself(Node *N) {
+  edoxaTerm *t = deref(N->formula);
+  return t->tag == T_STRUCT && (!strcmp(t->name(), "mapped") || !strcmp(t->name(), "tailed") || !strcmp(t->name(), "consed"));
 }
 
 } // namespace
@@ -147,9 +162,13 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   static std::atomic<int64_t> Counter{0};
   Node *N = (Node *)edoxa_alloc(sizeof(Node)); // all zero
   N->formula = copyTerm(a[0]);                 // backtracking may undo what the term has bound
+  N->careful = asksItself(N);
+  operands(N, [&](edoxaTerm *x) { N->careful |= nodeArg(x)->careful; });
   return edoxa_unify(a[1], newHandle(HD_NODE, ++Counter, N));
 }
 EDOXA_FN edoxa_node_formula(edoxaTerm **a) { return edoxa_unify(a[1], nodeArg(a[0])->formula); }
+
+EDOXA_FN edoxa_node_careful(edoxaTerm **a) { return nodeArg(a[0])->careful != 0; }
 
 // node_run N R: a new run R of the goal of N
 EDOXA_FN edoxa_node_run(edoxaTerm **a) {
@@ -261,6 +280,81 @@ EDOXA_FN edoxa_node_pending(edoxaTerm **a) {
   return edoxa_unify(a[2], edoxa_list(list));
 }
 
+// node_asked N P Ns Ps: the same for a careful node, with the number of bits that each one is asked for: mapped K _ _ X and
+// tailed K _ X ask X for K more than they are asked for, operations for as many, and the largest number counts. What an rcons
+// asks for is known only when its goal has run, so it asks itself. One that is left out here is computed when somebody asks for it
+EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
+  struct Asked {
+    edoxaTerm *term;
+    int64_t bits;
+    bool expanded; // its operands are looked at here
+    enum { WAITING, OPEN, DONE } state = WAITING;
+  };
+  std::unordered_map<Node *, size_t> number;
+  std::vector<Asked> all{{deref(a[0]), bitsArg(a[1]), true}};
+  std::vector<size_t> stack{0}, order;
+  number[nodeArg(all[0].term)] = 0;
+  auto more = [](Node *N) -> int64_t { // how many more bits the operands are asked for
+    edoxaTerm *t = deref(N->formula);
+    return t->tag == T_STRUCT && (!strcmp(t->name(), "mapped") || !strcmp(t->name(), "tailed")) ? edoxa_int_value(deref(t->args()[0])) : 0;
+  };
+  auto opaque = [](Node *N) {
+    edoxaTerm *t = deref(N->formula);
+    return t->tag == T_STRUCT && !strcmp(t->name(), "consed");
+  };
+  while (!stack.empty()) {
+    size_t i = stack.back();
+    if (all[i].state != Asked::WAITING) { // its operands are in the order now; or it was in the stack twice
+      stack.pop_back();
+      if (all[i].state == Asked::OPEN) {
+        order.push_back(i);
+      }
+      all[i].state = Asked::DONE;
+      continue;
+    }
+    all[i].state = Asked::OPEN;
+    Node *N = nodeArg(all[i].term);
+    if (!all[i].expanded || opaque(N)) {
+      continue;
+    }
+    int64_t bits = all[i].bits + more(N);
+    operands(N, [&](edoxaTerm *x) {
+      Node *X = nodeArg(x);
+      auto [at, fresh] = number.try_emplace(X, all.size());
+      if (fresh) {
+        all.push_back({x, bits, !X->known(bits)});
+        stack.push_back(at->second);
+      } else if (all[at->second].state == Asked::WAITING) { // waiting in the stack: it has to come before this one too
+        stack.push_back(at->second);
+      }
+    });
+  }
+  // A node comes after its operands in the order. So from the end on, all who ask for one are done when it is its turn
+  for (size_t k = order.size(); k-- > 0;) {
+    Asked &A = all[order[k]];
+    Node *N = nodeArg(A.term);
+    if (k + 1 < order.size() && N->known(A.bits)) {
+      A.term = nullptr;
+      continue;
+    }
+    if (!opaque(N) && A.expanded) {
+      int64_t bits = A.bits + more(N);
+      operands(N, [&](edoxaTerm *x) {
+        Asked &X = all[number.at(nodeArg(x))];
+        X.bits = std::max(X.bits, bits);
+      });
+    }
+  }
+  edoxaVec nodes, bits;
+  for (size_t i : order) {
+    if (all[i].term) {
+      nodes.push_back(all[i].term);
+      bits.push_back(edoxa_int(all[i].bits));
+    }
+  }
+  return edoxa_unify(a[2], edoxa_list(nodes)) && edoxa_unify(a[3], edoxa_list(bits));
+}
+
 // node_clean N: after a request for N. Of all below it, only numbers that were asked for themselves keep their balls: a long
 // computation would keep as many long numbers as it has steps. A run that needs an emptied node computes it again
 EDOXA_FN edoxa_node_clean(edoxaTerm **a) {
@@ -350,8 +444,25 @@ struct FormulaText {
     if (f == "times" || f == "over") {
       return operation(a[0], f == "times" ? " * " : " / ", a[1], PRODUCT, at, depth);
     }
+    if (f == "mapped") { // H * X + M, with H > 0
+      std::string h = showTerm(a[1]), m = showTerm(a[2]);
+      bool factor = h != "1", sum = m != "0", paren = !root && (sum ? SUM : factor ? PRODUCT : ARGUMENT) < at;
+      out += paren ? "(" : "";
+      if (factor) {
+        number(h, PRODUCT, false);
+        out += " * ";
+      }
+      write(a[3], factor ? FACTOR : sum ? SUM : at, depth - 1);
+      if (sum) {
+        out += m[0] == '-' ? " - " : " + ";
+        number(m[0] == '-' ? m.substr(1) : m, PRODUCT, false);
+      }
+      out += paren ? ")" : "";
+      return;
+    }
     static const char *Names[][2] = {{"negated", "-"},     {"absolute", "abs"}, {"smaller", "min"}, {"larger", "max"},           {"root", "sqrt"},   {"power", "exp"},      {"logarithm", "log"},
-                                     {"sine", "sin"},      {"cosine", "cos"},   {"arc", "arctan"},  {"continued", "from_exact"}, {"limited", "limit"}, {"solution", "number"}};
+                                     {"sine", "sin"},      {"cosine", "cos"},   {"arc", "arctan"},  {"continued", "from_exact"}, {"limited", "limit"}, {"solution", "number"},
+                                     {"tailed", "rtail"},  {"consed", "rcons"}};
     for (auto &[name, shown] : Names) {
       if (f != name) {
         continue;
@@ -359,8 +470,11 @@ struct FormulaText {
       bool paren = !root && (at == ARGUMENT || shown[0] == '-');
       out += paren ? "(" : "";
       out += shown;
-      for (int32_t i = 0; i < t->arity; ++i) {
+      for (int32_t i = f == "tailed" ? 1 : 0; i < t->arity; ++i) {
         edoxaTerm *x = deref(a[i]);
+        if (x->tag == T_HANDLE && x->ctor() == HD_NODE && deref(nodeArg(x)->formula)->tag != T_STRUCT) {
+          continue; // the store of an rcons
+        }
         out += " ";
         if (x->tag == T_HANDLE && x->ctor() == HD_NODE) {
           write(x, ARGUMENT, depth - 1);

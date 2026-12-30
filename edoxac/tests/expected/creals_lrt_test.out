@@ -1,0 +1,28 @@
+top: 1.00000000000000000000
+top: 1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+top: 1.000
+left
+-1 -1/2
+right right
+chosen: 0.57735
+again: 0.577350269189625764509148780501957455647601751270126876018602
+tail in: 0.4142135624
+tail below: -1.0000000000
+tail above: 1.0000000000
+cons cuts: 1.00000
+cons of a point: 0.33333
+tail of cons: the same
+cons: the same
+outside of [-1, 1]: the same
+average: 0.26666666666666666667
+averages: the same
+rlimit: the same
+rcons [0, 1] <<closure>>
+rtail [0, 1] (sqrt (1/2))
+rtail [0, 1] (2 * rcons [1/4, 3/4] <<closure>> - 1)
+(4 * rcons [1/4, 3/4] <<closure>> - 2) * 2
+rtail [-1, 1] (sqrt (1/2))
+rtest: the first bound must be below the second
+rcons: an interval is [A, B] with -1 =< A =< B =< 1
+rtail: the interval is a point
+rtest: 2^20 bits do not suffice; is something divided by zero?
