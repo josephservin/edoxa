@@ -525,8 +525,11 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    stay, with thresholds of their own. *Done 2026-12-29:* a faster transform for ARM64
    (`edoxac/runtime/transform_fp.h`), as in fft_small of FLINT: modulo three primes just below 2^50, with doubles and fused multiply-add in vectors of two, all remainders
    exact (the bounds are at the top of the file). A digit is a limb. About 3 times as fast as the one modulo 2^64 - 2^32 + 1, which stays for other processors and for
-   more than 33 million bits; it starts at about 900 limbs (58,000 bits). 1.1 million bits: 1.7 ms instead of 3.4, as GMP (paper, section 8.10). *Open:* loops for x86-64,
-   which need a real x86 machine to measure; division by Newton's method, for at 1.1 million bits GMP divides 1.8 times as fast; lengths 5 * 2^m; Toom-4.
+   more than 33 million bits; it starts at about 900 limbs (58,000 bits). 1.1 million bits: 1.7 ms instead of 3.4, as GMP (paper, section 8.10). *Done 2026-12-29:* the
+   innermost loops for x86-64 too, with plain `mul`, so for every such processor. llvm-mca predicts 1.8 cycles for a limb of a product on Skylake and Alder Lake, 2.6 to 3.0 on
+   Zen 2 to 4, and 1.0 to 1.3 for one of a sum. That is no measurement, and the thresholds are those of the M3. Found on the way: without `volatile`, g++ left out loops whose carry
+   is not used, for ARM64 as well (products were wrong; not with clang, which `make` uses). *Open:* to measure on real x86 machines, and `mulx`, `adcx`, `adox` there; the transform
+   with doubles for AVX2; division by Newton's method, for at 1.1 million bits GMP divides 1.8 times as fast; lengths 5 * 2^m; Toom-4.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,

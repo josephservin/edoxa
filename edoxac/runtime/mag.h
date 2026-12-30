@@ -111,14 +111,26 @@ public:
 };
 
 // For processors with fast loops below. EDOXA_PLAIN_LIMBS leaves them out, for a test of the others
-#if defined(__aarch64__) && !defined(EDOXA_PLAIN_LIMBS)
+#if (defined(__aarch64__) || defined(__x86_64__)) && !defined(EDOXA_PLAIN_LIMBS)
 #define EDOXA_FAST_LIMBS
 #endif
-// From so many limbs on the methods for long numbers are faster (measured on an Apple M3, with the fast loops and without)
+// From so many limbs on the methods for long numbers are faster: measured on an Apple M3, with the fast loops and without.
+// Not measured on a processor of the x86-64 family
 #ifdef EDOXA_FAST_LIMBS
-const size_t KaratsubaFrom = 28, SquareFrom = 56, ToomFrom = 90, DivideFrom = 48, TransformFrom = 300;
+const size_t KaratsubaFrom = 28, SquareFrom = 56, ToomFrom = 90, DivideFrom = 48;
 #else
-const size_t KaratsubaFrom = 28, SquareFrom = 28, ToomFrom = 80, DivideFrom = 48, TransformFrom = 400;
+const size_t KaratsubaFrom = 28, SquareFrom = 28, ToomFrom = 80, DivideFrom = 48;
+#endif
+// Those for the transform, and a factor for that of transform.h, see `transformed`
+#if defined(EDOXA_FP_TRANSFORM)
+const size_t TransformFrom = 300;
+const double OldTransform = 0.69;
+#elif defined(EDOXA_FAST_LIMBS)
+const size_t TransformFrom = 1500;
+const double OldTransform = 0.69;
+#else
+const size_t TransformFrom = 400;
+const double OldTransform = 0.33;
 #endif
 
 inline void trim(Mag &a) {
@@ -142,19 +154,21 @@ inline int cmpN(const Limb *a, const Limb *b, size_t n) {
 #ifdef EDOXA_FAST_LIMBS
 // Four limbs at a time, for n > 0, a multiple of 4, with the carry of the processor, which C++ cannot name: about 0.8 cycles
 // for a limb of a sum and 1.2 for one of a product (Apple M3), a third of what the loops in C++ take
+// `volatile`: GCC leaves out an __asm__ whose results are not used, even if it writes to memory
+#ifdef __aarch64__
 
 // r = a + b + c or a - b - c; the carry or borrow in c
-#define EDOXA_FOUR_LIMBS(OP, START, IF)                                                                                       \
-  __asm__(START "\n1:\n"                                                                                                      \
-          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                  \
-          "ldp %[b0], %[b1], [%[b]], #32\n ldp %[b2], %[b3], [%[b], #-16]\n"                                                  \
-          "sub %[n], %[n], #4\n" OP " %[a0], %[a0], %[b0]\n" OP " %[a1], %[a1], %[b1]\n" OP " %[a2], %[a2], %[b2]\n" OP       \
-          " %[a3], %[a3], %[b3]\n"                                                                                            \
-          "stp %[a0], %[a1], [%[r]], #32\n stp %[a2], %[a3], [%[r], #-16]\n"                                                  \
-          "cbnz %[n], 1b\n cset %[c], " IF "\n"                                                                               \
-          : [r] "+r"(r), [a] "+r"(a), [b] "+r"(b), [n] "+r"(n), [c] "+r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2),  \
-            [a3] "=&r"(a3), [b0] "=&r"(b0), [b1] "=&r"(b1), [b2] "=&r"(b2), [b3] "=&r"(b3)                                    \
-          :                                                                                                                   \
+#define EDOXA_FOUR_LIMBS(OP, START, IF)                                                                                           \
+  __asm__ volatile(START "\n1:\n"                                                                                                 \
+          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                      \
+          "ldp %[b0], %[b1], [%[b]], #32\n ldp %[b2], %[b3], [%[b], #-16]\n"                                                      \
+          "sub %[n], %[n], #4\n" OP " %[a0], %[a0], %[b0]\n" OP " %[a1], %[a1], %[b1]\n" OP " %[a2], %[a2], %[b2]\n" OP           \
+          " %[a3], %[a3], %[b3]\n"                                                                                                \
+          "stp %[a0], %[a1], [%[r]], #32\n stp %[a2], %[a3], [%[r], #-16]\n"                                                      \
+          "cbnz %[n], 1b\n cset %[c], " IF "\n"                                                                                   \
+          : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), \
+            [a3] "=&r"(a3), [b0] "=&r"(b0), [b1] "=&r"(b1), [b2] "=&r"(b2), [b3] "=&r"(b3)                                        \
+          :                                                                                                                       \
           : "cc", "memory")
 inline Limb addFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
   Limb a0, a1, a2, a3, b0, b1, b2, b3;
@@ -170,22 +184,22 @@ inline Limb subFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
 
 // r += a * x + c or r -= a * x + c; the limb above in c. First the lower halves of the products, then the upper ones and c:
 // so only the second row of additions has to wait for the four limbs before
-#define EDOXA_FOUR_PRODUCTS(FIRST, NEXT, IF)                                                                                  \
-  __asm__("1:\n"                                                                                                              \
-          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                  \
-          "ldp %[r0], %[r1], [%[r]]\n ldp %[r2], %[r3], [%[r], #16]\n"                                                        \
-          "mul %[l0], %[a0], %[x]\n mul %[l1], %[a1], %[x]\n mul %[l2], %[a2], %[x]\n mul %[l3], %[a3], %[x]\n"               \
-          "umulh %[a0], %[a0], %[x]\n umulh %[a1], %[a1], %[x]\n umulh %[a2], %[a2], %[x]\n umulh %[a3], %[a3], %[x]\n"       \
-          "sub %[n], %[n], #4\n" FIRST " %[r0], %[r0], %[l0]\n" NEXT " %[r1], %[r1], %[l1]\n" NEXT                           \
-          " %[r2], %[r2], %[l2]\n" NEXT " %[r3], %[r3], %[l3]\n cinc %[a3], %[a3], " IF "\n" FIRST                           \
-          " %[r0], %[r0], %[c]\n" NEXT " %[r1], %[r1], %[a0]\n" NEXT " %[r2], %[r2], %[a1]\n" NEXT                           \
-          " %[r3], %[r3], %[a2]\n cinc %[c], %[a3], " IF "\n"                                                                 \
-          "stp %[r0], %[r1], [%[r]], #32\n stp %[r2], %[r3], [%[r], #-16]\n"                                                  \
-          "cbnz %[n], 1b\n"                                                                                                   \
-          : [r] "+r"(r), [a] "+r"(a), [n] "+r"(n), [c] "+r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2),               \
-            [a3] "=&r"(a3), [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3), [r0] "=&r"(r0), [r1] "=&r"(r1),   \
-            [r2] "=&r"(r2), [r3] "=&r"(r3)                                                                                    \
-          : [x] "r"(x)                                                                                                        \
+#define EDOXA_FOUR_PRODUCTS(FIRST, NEXT, IF)                                                                                      \
+  __asm__ volatile("1:\n"                                                                                                         \
+          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                      \
+          "ldp %[r0], %[r1], [%[r]]\n ldp %[r2], %[r3], [%[r], #16]\n"                                                            \
+          "mul %[l0], %[a0], %[x]\n mul %[l1], %[a1], %[x]\n mul %[l2], %[a2], %[x]\n mul %[l3], %[a3], %[x]\n"                   \
+          "umulh %[a0], %[a0], %[x]\n umulh %[a1], %[a1], %[x]\n umulh %[a2], %[a2], %[x]\n umulh %[a3], %[a3], %[x]\n"           \
+          "sub %[n], %[n], #4\n" FIRST " %[r0], %[r0], %[l0]\n" NEXT " %[r1], %[r1], %[l1]\n" NEXT                                \
+          " %[r2], %[r2], %[l2]\n" NEXT " %[r3], %[r3], %[l3]\n cinc %[a3], %[a3], " IF "\n" FIRST                                \
+          " %[r0], %[r0], %[c]\n" NEXT " %[r1], %[r1], %[a0]\n" NEXT " %[r2], %[r2], %[a1]\n" NEXT                                \
+          " %[r3], %[r3], %[a2]\n cinc %[c], %[a3], " IF "\n"                                                                     \
+          "stp %[r0], %[r1], [%[r]], #32\n stp %[r2], %[r3], [%[r], #-16]\n"                                                      \
+          "cbnz %[n], 1b\n"                                                                                                       \
+          : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2),               \
+            [a3] "=&r"(a3), [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3), [r0] "=&r"(r0), [r1] "=&r"(r1),       \
+            [r2] "=&r"(r2), [r3] "=&r"(r3)                                                                                        \
+          : [x] "r"(x)                                                                                                            \
           : "cc", "memory")
 inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb a0, a1, a2, a3, l0, l1, l2, l3, r0, r1, r2, r3;
@@ -198,6 +212,62 @@ inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   return c;
 }
 #undef EDOXA_FOUR_PRODUCTS
+
+#else // x86-64: `dec` and `lea` leave the carry alone, `mul` does not
+
+// r = a + b + c or a - b - c; the carry or borrow in c
+#define EDOXA_FOUR_LIMBS(OP)                                                                                                      \
+  __asm__ volatile("shrq $2, %[n]\n negq %[c]\n 1:\n"                                                                             \
+          "movq (%[a]), %[a0]\n movq 8(%[a]), %[a1]\n movq 16(%[a]), %[a2]\n movq 24(%[a]), %[a3]\n" OP                           \
+          " (%[b]), %[a0]\n" OP " 8(%[b]), %[a1]\n" OP " 16(%[b]), %[a2]\n" OP " 24(%[b]), %[a3]\n"                               \
+          "movq %[a0], (%[r])\n movq %[a1], 8(%[r])\n movq %[a2], 16(%[r])\n movq %[a3], 24(%[r])\n"                              \
+          "leaq 32(%[a]), %[a]\n leaq 32(%[b]), %[b]\n leaq 32(%[r]), %[r]\n"                                                     \
+          "decq %[n]\n jnz 1b\n movl $0, %k[c]\n adcq $0, %[c]\n"                                                                 \
+          : [r] "+&r"(r), [a] "+&r"(a), [b] "+&r"(b), [n] "+&r"(n), [c] "+&r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), \
+            [a3] "=&r"(a3)                                                                                                        \
+          :                                                                                                                       \
+          : "cc", "memory")
+inline Limb addFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
+  Limb a0, a1, a2, a3;
+  EDOXA_FOUR_LIMBS("adcq");
+  return c;
+}
+inline Limb subFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
+  Limb a0, a1, a2, a3;
+  EDOXA_FOUR_LIMBS("sbbq");
+  return c;
+}
+#undef EDOXA_FOUR_LIMBS
+
+// r += a * x + c or r -= a * x + c; the limb above in c. First the four products, the last one in rdx and rax; then c and
+// their upper halves are added to the lower ones, and what that makes to r or taken from it
+#define EDOXA_FOUR_PRODUCTS(FIRST, NEXT)                                                                                          \
+  __asm__ volatile("shrq $2, %[n]\n 1:\n"                                                                                         \
+          "movq (%[a]), %%rax\n mulq %[x]\n movq %%rax, %[l0]\n movq %%rdx, %[h0]\n"                                              \
+          "movq 8(%[a]), %%rax\n mulq %[x]\n movq %%rax, %[l1]\n movq %%rdx, %[h1]\n"                                             \
+          "movq 16(%[a]), %%rax\n mulq %[x]\n movq %%rax, %[l2]\n movq %%rdx, %[h2]\n"                                            \
+          "movq 24(%[a]), %%rax\n mulq %[x]\n"                                                                                    \
+          "addq %[c], %[l0]\n adcq %[h0], %[l1]\n adcq %[h1], %[l2]\n adcq %[h2], %%rax\n adcq $0, %%rdx\n"                       \
+          "movq (%[r]), %[h0]\n movq 8(%[r]), %[h1]\n movq 16(%[r]), %[h2]\n movq 24(%[r]), %[c]\n" FIRST                         \
+          " %[l0], %[h0]\n" NEXT " %[l1], %[h1]\n" NEXT " %[l2], %[h2]\n" NEXT " %%rax, %[c]\n adcq $0, %%rdx\n"                  \
+          "movq %[h0], (%[r])\n movq %[h1], 8(%[r])\n movq %[h2], 16(%[r])\n movq %[c], 24(%[r])\n movq %%rdx, %[c]\n"            \
+          "leaq 32(%[a]), %[a]\n leaq 32(%[r]), %[r]\n decq %[n]\n jnz 1b\n"                                                      \
+          : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c), [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2),               \
+            [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2)                                                                        \
+          : [x] "r"(x)                                                                                                            \
+          : "rax", "rdx", "cc", "memory")
+inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
+  Limb l0, l1, l2, h0, h1, h2;
+  EDOXA_FOUR_PRODUCTS("addq", "adcq");
+  return c;
+}
+inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
+  Limb l0, l1, l2, h0, h1, h2;
+  EDOXA_FOUR_PRODUCTS("subq", "sbbq");
+  return c;
+}
+#undef EDOXA_FOUR_PRODUCTS
+#endif
 const bool Fours = true;
 #else
 // Never called: the loops in C++ do all limbs
@@ -295,8 +365,8 @@ inline bool transformed(size_t an, size_t bn) {
     return n * log2(n) * 0.92 < limit;
   }
 #endif
-  double n = (double)transform::length(an, bn, transform::digitBits(bn)); // from about 1100 on
-  return n * log2(n) * 0.33 < limit;
+  double n = (double)transform::length(an, bn, transform::digitBits(bn)); // from about 5000 to 6000 on, without the fast loops 1100
+  return n * log2(n) * OldTransform < limit;
 }
 inline void mulTransform(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn) {
 #ifdef EDOXA_FP_TRANSFORM

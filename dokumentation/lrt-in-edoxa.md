@@ -634,7 +634,7 @@ With faster loops the simple methods last longer: Karatsuba's method starts at 1
 : Times in milliseconds, measured in turn in one session (median of 11 processes, of 5 for 100,000 places). $\pi$ is computed in the proven way here (section 7.1).
 
 On 10,000 steps of the logistic map `precise` is ahead of iRRAM for the first time, with integers that are about as fast at this length as those of GMP, which iRRAM uses. On short numbers the work around the arithmetic remains. The large differences for $\mathrm e$, $\log 2$ and $\sin 1$ are due to binary splitting, as in section 8.5.
-The code agrees with GMP on 194,000 rounds, 13,000 of them with the loops in C++, which other processors than those of the ARM64 family still use. Its speed there has not been measured.
+The code agrees with GMP on 194,000 rounds, 13,000 of them with the loops in C++, for processors without loops in assembly. Those for x86-64 were written later; they are tested in the same way, under emulation, but their speed has not been measured.
 
 ## After the transform computes with doubles
 
@@ -728,7 +728,7 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3.3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.9).
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP in long quotients, and on processors for which the innermost loops have not been written.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP in long quotients, and their speed on processors of the x86-64 family has not been measured.
 
 # Appendix: how to repeat the measurements {-}
 

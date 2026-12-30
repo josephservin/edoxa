@@ -1,7 +1,8 @@
 // runtime/mag.h against GMP, on random numbers and on those with long runs of 0 and 1, which find missing carries. Not part of
 // "make test", since it needs GMP:
 //   c++ -std=c++20 -O2 -Iruntime tests/mag_test.cc -lgmp -o mag_test && ./mag_test [seconds] [seed]
-// Once more with -DEDOXA_PLAIN_LIMBS, for the loops in C++ that other processors than ARM's use.
+// Once more with -DEDOXA_PLAIN_LIMBS, for the loops in C++ that processors without fast loops use; and
+// with g++ as well as clang++, for they treat __asm__ differently.
 #include "mag.h"
 
 #include <chrono>
