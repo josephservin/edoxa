@@ -841,7 +841,7 @@ For *completeness* strong convergence has to be defined for this model. In LRT, 
 - A test $\mathrm{rtest}_{l,r}$ ends once its number is known more narrowly than $r-l$, whichever interval was found. $\mathrm{cons}$ and $\mathrm{tail}$ of a convergent number converge, and so do continuous operations, among them sum and product.
 - One good strategy is not enough: there is a program with answers for one honest $\sigma$ that does not converge strongly.
 
-**The proof corrected a rule.** We first let $\mathrm{tail}_{[a,b]}(M)$ ask $M$ for $n-\log_2h$ bits, which are always enough. But $\mathrm{tail}_{[0,1]}(\mathrm{cons}_{[-1,-1/2]}(\Omega))$ is $-1$ in LRT, since all of $[-1,-\frac12]$ is cut off, and $\Omega$ never gives another bit. With that rule there is no answer for $\varepsilon<1$. Now it counts how narrow the result is, not how narrow $M$ is. The library still has the old rule: its `rtail` runs for ever on this program.
+**The proof corrected a rule.** We first let $\mathrm{tail}_{[a,b]}(M)$ ask $M$ for $n-\log_2h$ bits, which are always enough. But $\mathrm{tail}_{[0,1]}(\mathrm{cons}_{[-1,-1/2]}(\Omega))$ is $-1$ in LRT, since all of $[-1,-\frac12]$ is cut off, and $\Omega$ never gives another bit. With that rule there is no answer for $\varepsilon<1$. Now it counts how narrow the result is, not how narrow $M$ is. The library had the old rule, and its `rtail` ran for ever on this program. Now it asks bit by bit where an `rcons` may have no more to give, and answers $-1$.
 
 An answer *exists*; that is not to say that every order of asking finds it. If a part does not converge, whoever asks it for more than it can give waits for ever.
 
@@ -863,7 +863,7 @@ Demand and memory alone make LRT about three to six times faster. Only the opera
 **In the library.** The four constructs now work on `creal` itself, under the names `rcons`, `rtail`, `rtest` and `rlimit`, and mix with its operations. Of 640 more random programs, now with the operations mixed in, each asked for 6, 30 and 12 bits, all 1,920 answers held the exact number. The map with its product as a constant, to 40 bits, takes 10 ms for 1,000 steps (`creal` alone: 10 ms), 27 ms for 3,000 (29 ms) and 177 ms for 10,000 (111 ms); with the product as a program of LRT, 10 steps to 20 bits take 3.4 s. The programs of the papers, `average`, `product`, `quotient` and `limit`, run on it with nothing changed but the names of the constructs: 384 random programs made of them, one inside of the other, gave 1,152 answers that all held the exact
 number, and each of the 22 paths that the tests of four examples allow led to the right one. For a single such program the gain over `lrt` is small: a factor of 1.5 to 2 at 40 bits. The practical difficulty was to ask for *no bit too many*: a program that calls itself in the goal of an `rcons`
 may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. Completeness above says that an answer exists,
-not that this way of asking finds it; for `rtail` it does not always, as shown above.
+not that this way of asking finds it. It goes by whole bits: an interval a hair wider than $2^{-n}$, below which nothing more comes, may be overlooked.
 
 # Related work
 

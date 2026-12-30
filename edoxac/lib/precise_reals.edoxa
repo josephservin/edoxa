@@ -343,9 +343,11 @@ extern runtime {
     private type node_known    creal_node -> int -> precise -> o = "edoxa_node_known".  -- computed with so many bits or more
     private type node_keep     creal_node -> int -> precise -> o = "edoxa_node_keep".
     private func node_pending  creal_node -> int -> list creal_node = "edoxa_node_pending".  -- what is not known, operands first
-    private type node_asked    creal_node -> int -> list creal_node -> list int -> o = "edoxa_node_asked".  -- the same, and with how many bits
-    private func node_bits     creal_node -> int = "edoxa_node_bits".  -- 0 if nothing is known
+    private type node_asked    creal_node -> int -> int -> list creal_node -> list int -> o = "edoxa_node_asked".  -- the same, and with how many bits
+    func graph_node_bits     creal_node -> int = "edoxa_node_bits".  -- 0 if nothing is known
     private type node_careful  creal_node -> o = "edoxa_node_careful".  -- there is an rcons or rtail in it
+    type graph_tail_waits  creal_node -> o = "edoxa_node_tail_waits".  -- an rtail with an rcons in it, where something may be cut off
+    type graph_inside  creal_node -> o = "edoxa_node_inside".  -- says that nothing is
     private type node_clean    creal_node -> o = "edoxa_node_clean".  -- only the ball of this one is kept, below it
 }
 func graph_value  (int -> creal_node -> precise) -> creal_node -> precise.
@@ -353,7 +355,7 @@ graph_value F N = graph_known F bits_or_trial N.
 func graph_known  (int -> creal_node -> precise) -> int -> creal_node -> precise.
 graph_known F P N = X :-
     ( node_known N P B -> X = B
-    ; P > 0, node_careful N -> node_asked N P Ns Ps, compute_asked F Ns Ps P X
+    ; P > 0, node_careful N -> node_asked N P graph_effort Ns Ps, compute_asked F Ns Ps P _, ( node_known N P B -> X = B ; X = graph_known F P N )       -- else these were the rcons in it
     ; compute_nodes F (node_pending N P) P X ).
 -- P: the number of bits that the last one is asked for; the run has enough for that. For more it needs more itself
 private type compute_asked  (int -> creal_node -> precise) -> list creal_node -> list int -> int -> precise -> o.
@@ -369,6 +371,14 @@ private func worth  int -> precise -> int.
 worth P (ball _ R E) = N :-
     B = bits_or_trial,
     ( ( P < 0 ; P >= B ) -> N = P ; R = zero -> N = B ; N = max P (min B (~ (bit_length R + E))) ).
+-- With how many bits an rtail begins that asks for one bit after the other (lib/creals.edoxa): 1. If a run stops since too little came
+-- of that, as it may in a long chain, the next one begins with 16 times as many
+private type effort  int -> o.
+func graph_effort  int.
+graph_effort = N :- ( once (effort E) -> N = E ; N = 1 ).
+-- for those who begin with B = 64, and take 4 B if look finds none
+private func effort_of  int -> int.
+effort_of B = (B div 64) * (B div 64).
 -- G with enough bits in the run for a number that is asked for with P bits: 16 more, for what is lost in rounding
 type graph_bits  int -> o -> o.
 graph_bits P G :- ( P + 16 > bits -> precision (P + 16) => G ; G ).
@@ -376,13 +386,13 @@ func graph_ask  (int -> creal_node -> precise) -> int -> creal_node -> precise.
 graph_ask F P N = X :- ( node_known N P B -> X = B ; graph_bits P (X = graph_known F P N) ).
 -- Outside of a run: N, asked for with only P bits, by a run with B bits, or 4 B, 16 B... if it stops, up to T times; or none.
 -- More bits in the run do not help if a ball is wide because so few were asked for: then P must grow
-private func look  (int -> creal_node -> precise) -> int -> creal_node -> int -> int -> result.
-look F P N B T = R :-
+private func look  (int -> creal_node -> precise) -> int -> creal_node -> int -> int -> int -> result.
+look F P N B E T = R :-
     ( node_known N P X -> R = found X
     ; B > most -> R = none
-    ; start (precision B => _ = graph_known F P N) H, await H Z,
+    ; start (precision B => effort E => _ = graph_known F P N) H, await H Z,
       ( Z = finished -> ( node_known N P X -> R = found X ; error "a number cannot be computed" )
-      ; Z = failed Why, Why = too_few -> ( T = 0 -> R = none ; R = look F P N (4 * B) (T - 1) )
+      ; Z = failed Why, Why = too_few -> ( T = 0 -> R = none ; R = look F P N (4 * B) (16 * E) (T - 1) )
       ; Z = failed Why, error Why ) ).
 -- Asks for N with 1, 2, 3... bits until Enough Lo Hi A holds, and never for more than that takes: in a program that calls itself in
 -- the goal of an rcons, one bit too many may never come to an end. An operation gives fewer bits than it is asked for, if errors
@@ -393,12 +403,12 @@ graph_until F N Enough A :- ( node_careful N -> until F N 1 1 1 64 Enough A ; un
 private type until  (int -> creal_node -> precise) -> creal_node -> int -> int -> int -> int -> (rational -> rational -> A -> o) -> A -> o.
 until F N K P Step B Enough A :-
     ( B > most -> error undecided
-    ; look F P N (max B (P + 16)) 2 = found X -> ends X Lo Hi,
+    ; look F P N (max B (P + 16)) (effort_of B) 2 = found X -> ends X Lo Hi,
         ( Enough Lo Hi A0 -> A = A0 ; delivered K X -> until F N (K + 1) (P + 1) 1 B Enough A ; until F N K (P + Step) (2 * Step) B Enough A )
     ; until F N K (P + Step) (2 * Step) (4 * B) Enough A ).
 private type until_double  (int -> creal_node -> precise) -> creal_node -> int -> (rational -> rational -> A -> o) -> A -> o.
 until_double F N P Enough A :-
-    ( look F P N P 9 = found X -> ends X Lo Hi, ( Enough Lo Hi A0 -> A = A0 ; until_double F N (2 * P) Enough A ) ; error undecided ).
+    ( look F P N P 1 9 = found X -> ends X Lo Hi, ( Enough Lo Hi A0 -> A = A0 ; until_double F N (2 * P) Enough A ) ; error undecided ).
 private func undecided  string.
 undecided = "rtest: 2^20 bits do not suffice; is something divided by zero?".
 -- The ball is wrong by 2^-K, or a little more because of rounding: by no more than 5/4 of it
@@ -444,14 +454,14 @@ func graph_approximate  (int -> creal_node -> precise) -> creal_node -> rational
 repeats graph_approximate.
 graph_approximate F N Eps = R :-
     ( Eps =< ratio 0 1 -> error "approximation: the width must be above 0" ; true ),
-    B = node_bits N, T = bit_length (numerator Eps) - bit_length (denominator Eps) - 4,
+    B = graph_node_bits N, T = bit_length (numerator Eps) - bit_length (denominator Eps) - 4,
     ( node_careful N -> K = max 1 (graph_exponent (ratio 2 1 / Eps)), R = asked_from F N Eps T K K 1 64 ; R = approximate_from (x\ x = graph_value F N) Eps T (max 64 (min B most)) no_run ),
-    ( B > 0, node_bits N = B, R = between _ _ -> true ; node_clean N ).          -- else nothing was computed
+    ( B > 0, graph_node_bits N = B, R = between _ _ -> true ; node_clean N ).          -- else nothing was computed
 -- For a number with rcons or rtail in it: only as many bits as Eps takes, N; and P are asked for
 private func asked_from  (int -> creal_node -> precise) -> creal_node -> rational -> int -> int -> int -> int -> int -> enclosure.
 asked_from F X Eps T N P Step B = R :-
     ( B > most -> R = unknown
-    ; look F P X (max B (P + 16)) 2 = found Y -> Y = ball M D E, narrow M D E T Lo Hi, ends Y A C,
+    ; look F P X (max B (P + 16)) (effort_of B) 2 = found Y -> Y = ball M D E, narrow M D E T Lo Hi, ends Y A C,
         ( Hi - Lo =< Eps -> R = between Lo Hi ; C - A =< Eps -> R = between A C
         -- K bits are missing. If that is most of them, an rtail may have cut off a much wider interval
         ; K = bit_length D + E + N, ( 2 * K >= N -> P1 = 2 * P ; P1 = P + max Step K ), R = asked_from F X Eps T N P1 (2 * Step) B )

@@ -1,0 +1,40 @@
+-- rtail of numbers that give some bits and then no more: what is cut off needs no more (PLAN.md, step 4 of LRT)
+module creals_rtail_test.
+accumulate creals, exact_reals, processes.
+type loop  creal -> o.
+loop X :- loop X.
+type top  creal -> o.
+top X :- rcons upper top X.
+func upper  list rational.
+upper = [ratio 0 1, ratio 1 1].
+func lower  list rational.
+lower = [ratio (~ 1) 1, ratio 0 1].
+func unit  list rational.
+unit = [ratio (~ 1) 1, ratio 1 1].
+type low  creal -> o.
+low X :- rcons [ratio (~ 1) 1, ratio (~ 1) 2] loop X.
+type high  creal -> o.
+high X :- rcons [ratio 1 2, ratio 1 1] loop X.
+type show  string -> creal -> int -> o.
+show Name X N :- printf "%s: %s\n" [s Name, s (digits X N)], flush.
+func chain  int -> creal -> creal.
+chain N X = ( if N = 0 then X else chain (N - 1) (rtail upper (X * X)) ).
+type main  o.
+main :-
+    low L, high U, show "below" (rtail upper L) 5, show "above" (rtail lower U) 40,
+    rcons unit low L1, show "below, seen later" (rtail upper L1) 5,
+    rcons unit (rcons unit high) U1, show "above, seen later" (rtail lower U1) 5,
+    show "in an operation" (rtail upper (L1 * creal 1)) 5, show "negated" (rtail lower (~ L1)) 5,
+    show "twice" (rtail lower (rtail lower U1)) 5, show "used" (rtail upper L1 + rtail lower U1 + creal 3) 30,
+    rtest (ratio (~ 1) 2) (ratio 0 1) (rtail upper L1) S1, print S1, nl, flush,
+    rcons [ratio (~ 1023) 1024, ratio 1 1024] loop E, show "a little inside" (rtail upper (E * creal 1)) 1,
+    top T, show "top" (rtail upper T) 50, rcons unit top T1, show "top later" (rtail upper (T1 * creal 1)) 50,
+    rcons unit (z\ z = sqrt (creal 1 / creal 2)) R, show "chain" (chain 200 R) 20, show "chain without rcons" (chain 200 (sqrt (creal 1 / creal 2) * creal 1)) 20,
+    -- a chain over an rcons, long enough that asking for one bit at a time tells nothing; and over digits that never end
+    rcons unit (z\ z = creal 11 / creal 32) Q, show "long chain" (chain 3000 Q) 20,
+    third T3, show "over digits" (chain 160 T3) 20,
+    show "quotient" (rtail upper (creal 1 / (T3 * creal 8))) 20,           -- one bit of T3 does not even tell it from 0
+    -- between 1/2 and 1: one bit tells only 0 to 1, the second one that all is cut off, and a third never comes
+    rcons unit (rcons upper (rcons upper loop)) B2, show "two bits" (rtail [ratio (~ 1) 1, ratio 1 2] (B2 * creal 1)) 5.
+type third  creal -> o.                                -- 1/7, digit by digit
+third X :- rcons [ratio (~ 1) 2, ratio 1 1] (y\ rcons [ratio (~ 1) 1, ratio 1 2] third y) X.

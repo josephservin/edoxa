@@ -88,9 +88,9 @@ number G = made (new_node (solution G)).
 -- The number of one node from those of its operands, which are known by then
 private func compute  int -> creal_node -> precise.
 compute P N = X :- F = formula_of N, 
-    ( F = whole I -> X = precise I, graph_exact N X ; F = solution G -> X = graph_solution N G ; X = by_formula P F ).
+    ( F = whole I -> X = precise I, graph_exact N X ; F = solution G -> X = graph_solution N G ; F = tailed K Ab Y -> X = tail_value P N K Ab Y ; X = by_formula P F ).
 private func by_formula  int -> formula -> precise.
-by_formula _ (whole N) = precise N.                  -- (compute has done these, and solution)
+by_formula _ (whole N) = precise N.                  -- (compute has done these, solution and tailed)
 by_formula _ (fraction Q) = precise_ratio Q.
 by_formula P (plus X Y) = value P X + value P Y.
 by_formula P (minus X Y) = value P X - value P Y.
@@ -110,7 +110,6 @@ by_formula _ pi = precise_pi.
 by_formula _ (continued X) = from_exact X.
 by_formula _ (limited F) = limit (n\ precise_of (F n)).
 by_formula P (mapped K H M X) = image_of (P + K) H M X :- graph_no_trial.
-by_formula P (tailed K Ab X) = graph_cut (image_of (P + K) (one / H) (~ (M / H)) X) :- graph_no_trial, half_and_middle Ab H M.
 by_formula P (consed Ab G T) = X :- graph_no_trial, half_and_middle Ab H M, X = consed_value P H M G T.
 -- H * X + M. After many rtail H is large, and most digits of H * X are those of M: so all of them must be right
 private func image_of  int -> rational -> rational -> creal_node -> precise.
@@ -157,12 +156,28 @@ linked_value P H M Y T = X :-
     ; K =< 0 -> ( peek Y Lo Hi -> image H M (cut_ratio Lo) (cut_ratio Hi) A B, X = graph_between A B ; X = graph_between (M - H) (M + H) )
     ; X = graph_ratio H * graph_cut (graph_ask compute K Y) + graph_ratio M ).
 
--- rtail [A, B] X: the inverse of rcons [A, B]; -1 below A, and 1 above B
+-- rtail [A, B] X: the inverse of rcons [A, B]; -1 below A, and 1 above B. P + K bits of X are always enough, but if there is an rcons
+-- in X they may never come: rtail [0, 1] of rcons [-1, -1/2] G is -1 though G gives nothing. So X is asked for one bit after the other
+-- until all of it is cut off, or what is left is narrow enough; or nothing is cut off, and then all P + K are needed
 func rtail  list rational -> creal -> creal.
 rtail Ab (made N) = X :-
     interval Ab "rtail", ( Ab = [A, A] -> error "rtail: the interval is a point" ; Ab = [A, B], half_and_middle Ab H M ),
-    ( peek N Lo Hi, Lo >= A, Hi =< B -> X = affine (one / H) (~ (M / H)) N        -- it cuts nothing off
+    ( peek N Lo Hi, ( Hi =< A, V = ~ 1 ; Lo >= B, V = 1 ) -> X = creal V
+    ; peek N Lo Hi, Lo >= A, Hi =< B -> X = affine (one / H) (~ (M / H)) N        -- it cuts nothing off
     ; X = made (new_node (tailed (graph_exponent (one / H)) Ab N)) ).
+private func tail_value  int -> creal_node -> int -> list rational -> creal_node -> precise.
+tail_value P N K Ab X = Y :-
+    graph_no_trial, half_and_middle Ab H M,
+    ( graph_tail_waits N, tail_steps P N (min (max graph_effort (graph_node_bits X)) (P + K)) (P + K) Ab X Y0 -> Y = Y0 ; Y = graph_cut (image_of (P + K) (one / H) (~ (M / H)) X) ).
+-- fails if nothing is cut off. If the last step tells too little too, it still gives an interval, and the one who asked asks for more
+private type tail_steps  int -> creal_node -> int -> int -> list rational -> creal_node -> precise -> o.
+tail_steps P N J Most [A, B] X Y :-
+    _ = graph_ask compute J X, graph_peek X J Lo Hi,
+    ( Hi =< A -> Y = precise (~ 1)
+    ; Lo >= B -> Y = precise 1
+    ; Lo >= A, Hi =< B -> graph_inside N, fail
+    ; half_and_middle [A, B] H M, image (one / H) (~ (M / H)) Lo Hi C D, C1 = cut_ratio C, D1 = cut_ratio D,
+      ( ( J >= Most ; P + graph_exponent ((D1 - C1) / ratio 2 1) =< 0 ) -> Y = graph_between C1 D1 ; tail_steps P N (J + 1) Most [A, B] X Y ) ).
 private func affine  rational -> rational -> creal_node -> creal.
 affine H M N = X :- F = formula_of N,
     ( F = fraction Q -> X = creal_ratio (H * Q + M) ; F = whole I -> X = creal_ratio (H * ratio I 1 + M)

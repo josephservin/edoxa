@@ -2935,6 +2935,7 @@ third I = [ratio (I - 2) 2, ratio I 2].
 
 - **No bit too many.** G runs only when more than [A, B] is asked for, and only once: its number is kept, with the choices of its tests. `rtest` asks for 1, 2, 3... bits until it can tell. So `loop X :- loop X.` in
   an `rcons` does no harm to a test that [A, B] decides.
+  Nor to an `rtail` that cuts all of [A, B] off: `rtail [ratio 0 1, ratio 1 1] X` is -1 if X is between -1 and -1/2, whatever G does. The steps are whole bits: an interval a hair wider than 2^-n may be asked for the next bit.
 - **Numbers of any size** may stand in them. `rtail [ratio 0 1, ratio 1 1] (X * X)` is 2 X² - 1 for X in [-1, 1].
 - **Use the operations where there is one.** `average` above gives its result one bit after the other; `(X + Y) / 2` computes them all at once. The logistic map as `rtail [ratio 0 1, ratio 1 1] (X * X)` takes 1.0 to 1.6 times as long as
   `2 * X * X - 1`; with a product written in digits, 10 steps to 20 bits take 3.4 s instead of a few milliseconds.

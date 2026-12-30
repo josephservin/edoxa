@@ -13,6 +13,7 @@
 // proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
 #include "rt.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <string>
@@ -36,7 +37,9 @@ struct Node {
   std::atomic<Known *> proven, trial;
   std::atomic<uint64_t> asked; // somebody wanted this number: its ball is kept
   std::atomic<struct Choices *> choices; // the first of them; never dropped
-  int64_t careful;                       // there is a construct of LRT in it: see asksItself
+  int64_t careful;                       // 1: there is a construct of LRT in it, see asksItself; 2: and one is an rcons
+  std::atomic<bool> inside;              // of an rtail: nothing is cut off, see tailWaits
+  std::atomic<bool> settled;             // the goal of each rcons in it has run, and gave a number without one: all bits will come
 
   std::atomic<Known *> &slot(int64_t bits) { return bits > 0 ? proven : trial; }
   Known *known(int64_t bits) {
@@ -153,6 +156,36 @@ bool asksItself(Node *N) {
   return t->tag == T_STRUCT && (!strcmp(t->name(), "mapped") || !strcmp(t->name(), "tailed") || !strcmp(t->name(), "consed"));
 }
 
+bool isFormula(Node *N, const char *name) {
+  edoxaTerm *t = deref(N->formula);
+  return t->tag == T_STRUCT && !strcmp(t->name(), name);
+}
+bool isSettled(Node *N) { return N->careful < 2 || N->settled.load(std::memory_order_relaxed); }
+// Finds out which nodes are settled, from the operands up
+void settle(Node *Root) {
+  std::vector<std::pair<Node *, bool>> stack{{Root, false}};
+  NodeSet seen;
+  while (!stack.empty()) {
+    auto [N, open] = stack.back();
+    stack.pop_back();
+    if (open) {
+      size_t numbers = 0;
+      bool all = true;
+      operands(N, [&](edoxaTerm *x) {
+        ++numbers;
+        all &= isSettled(nodeArg(x));
+      });
+      N->settled.store(all && numbers > 0, std::memory_order_relaxed); // an rcons has none before its goal has run
+    } else if (!isSettled(N) && seen.insert(N)) {
+      stack.push_back({N, true});
+      operands(N, [&](edoxaTerm *x) { stack.push_back({nodeArg(x), false}); });
+    }
+  }
+}
+// An rtail of a number that may give some bits and then no more, for there is an rcons in it. If all of it is cut off, the first bits
+// do, so it asks for one after the other, until it is known that nothing is cut off
+bool tailWaits(Node *N) { return !isSettled(N) && !N->inside.load(std::memory_order_relaxed) && isFormula(N, "tailed"); }
+
 } // namespace
 
 EDOXA_FN edoxa_node_new(edoxaTerm **a) {
@@ -162,13 +195,18 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   static std::atomic<int64_t> Counter{0};
   Node *N = (Node *)edoxa_alloc(sizeof(Node)); // all zero
   N->formula = copyTerm(a[0]);                 // backtracking may undo what the term has bound
-  N->careful = asksItself(N);
-  operands(N, [&](edoxaTerm *x) { N->careful |= nodeArg(x)->careful; });
+  N->careful = isFormula(N, "consed") ? 2 : asksItself(N) ? 1 : 0;
+  operands(N, [&](edoxaTerm *x) { N->careful = std::max(N->careful, nodeArg(x)->careful); });
   return edoxa_unify(a[1], newHandle(HD_NODE, ++Counter, N));
 }
 EDOXA_FN edoxa_node_formula(edoxaTerm **a) { return edoxa_unify(a[1], nodeArg(a[0])->formula); }
 
 EDOXA_FN edoxa_node_careful(edoxaTerm **a) { return nodeArg(a[0])->careful != 0; }
+EDOXA_FN edoxa_node_tail_waits(edoxaTerm **a) { return tailWaits(nodeArg(a[0])); }
+EDOXA_FN edoxa_node_inside(edoxaTerm **a) {
+  nodeArg(a[0])->inside.store(true, std::memory_order_relaxed);
+  return true;
+}
 
 // node_run N R: a new run R of the goal of N
 EDOXA_FN edoxa_node_run(edoxaTerm **a) {
@@ -280,9 +318,10 @@ EDOXA_FN edoxa_node_pending(edoxaTerm **a) {
   return edoxa_unify(a[2], edoxa_list(list));
 }
 
-// node_asked N P Ns Ps: the same for a careful node, with the number of bits that each one is asked for: mapped K _ _ X and
-// tailed K _ X ask X for K more than they are asked for, operations for as many, and the largest number counts. What an rcons
-// asks for is known only when its goal has run, so it asks itself. One that is left out here is computed when somebody asks for it
+// node_asked N P E Ns Ps: the same for a careful node, with the number of bits that each one is asked for: mapped K _ _ X and
+// tailed K _ X ask X for K more than they are asked for, operations for as many, and the largest number counts (but see tailWaits). What an rcons
+// asks for is known only when its goal has run, so it asks itself. One that is left out here is computed when somebody asks for it.
+// If N itself is not the last of Ns, they have to be computed, and then node_asked is to be called again
 EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
   struct Asked {
     edoxaTerm *term;
@@ -294,14 +333,19 @@ EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
   std::vector<Asked> all{{deref(a[0]), bitsArg(a[1]), true}};
   std::vector<size_t> stack{0}, order;
   number[nodeArg(all[0].term)] = 0;
-  auto more = [](Node *N) -> int64_t { // how many more bits the operands are asked for
-    edoxaTerm *t = deref(N->formula);
-    return t->tag == T_STRUCT && (!strcmp(t->name(), "mapped") || !strcmp(t->name(), "tailed")) ? edoxa_int_value(deref(t->args()[0])) : 0;
+  const int64_t first = edoxa_int_value(deref(a[2]));
+  bool waits = false;
+  settle(nodeArg(a[0]));
+  auto below = [&](Node *N, int64_t bits) -> int64_t { // how many bits the operands are asked for
+    bool more = isFormula(N, "mapped") || isFormula(N, "tailed");
+    bits += more ? edoxa_int_value(deref(deref(N->formula)->args()[0])) : 0;
+    if (tailWaits(N)) { // it asks for the others itself
+      waits = true;
+      return std::min(bits, first);
+    }
+    return bits;
   };
-  auto opaque = [](Node *N) {
-    edoxaTerm *t = deref(N->formula);
-    return t->tag == T_STRUCT && !strcmp(t->name(), "consed");
-  };
+  auto opaque = [](Node *N) { return isFormula(N, "consed"); };
   while (!stack.empty()) {
     size_t i = stack.back();
     if (all[i].state != Asked::WAITING) { // its operands are in the order now; or it was in the stack twice
@@ -317,7 +361,7 @@ EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
     if (!all[i].expanded || opaque(N)) {
       continue;
     }
-    int64_t bits = all[i].bits + more(N);
+    int64_t bits = below(N, all[i].bits);
     operands(N, [&](edoxaTerm *x) {
       Node *X = nodeArg(x);
       auto [at, fresh] = number.try_emplace(X, all.size());
@@ -338,21 +382,24 @@ EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
       continue;
     }
     if (!opaque(N) && A.expanded) {
-      int64_t bits = A.bits + more(N);
+      int64_t bits = below(N, A.bits);
       operands(N, [&](edoxaTerm *x) {
         Asked &X = all[number.at(nodeArg(x))];
         X.bits = std::max(X.bits, bits);
       });
     }
   }
+  // If an rtail waits, each rcons comes first, alone. Mostly it is settled then, and no rtail waits any more
+  auto comesFirst = [&](size_t i) { return i != 0 && all[i].term && opaque(nodeArg(all[i].term)) && !isSettled(nodeArg(all[i].term)); };
+  bool part = waits && std::any_of(order.begin(), order.end(), comesFirst);
   edoxaVec nodes, bits;
   for (size_t i : order) {
-    if (all[i].term) {
+    if (part ? comesFirst(i) : all[i].term != nullptr) {
       nodes.push_back(all[i].term);
       bits.push_back(edoxa_int(all[i].bits));
     }
   }
-  return edoxa_unify(a[2], edoxa_list(nodes)) && edoxa_unify(a[3], edoxa_list(bits));
+  return edoxa_unify(a[3], edoxa_list(nodes)) && edoxa_unify(a[4], edoxa_list(bits));
 }
 
 // node_clean N: after a request for N. Of all below it, only numbers that were asked for themselves keep their balls: a long
