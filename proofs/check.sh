@@ -114,6 +114,18 @@ open Edoxa
 #print axioms Doubles.joined_right
 #print axioms Doubles.coefficient_small
 #print axioms Doubles.product_right
+#print axioms Lrt.ask_width
+#print axioms Lrt.ask_sound
+#print axioms Lrt.test_left
+#print axioms Lrt.test_right
+#print axioms Lrt.eval_unique
+#print axioms Lrt.common
+#print axioms Lrt.one_number
+#print axioms Lrt.only_one
+#print axioms Lrt.let_same
+#print axioms Lrt.name_differs
+#print axioms Lrt.top_is_one
+#print axioms Lrt.top_answers
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

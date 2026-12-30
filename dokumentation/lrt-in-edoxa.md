@@ -308,6 +308,37 @@ So all functions of `precise` are proved, on the assumption that the functions e
 
 # Measurements
 
+**The present state**, on 2026-12-29, in the set-up of the next section:
+
+| Task | Size | `precise` | iRRAM | Arb | `precise` / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| Logistic map, steps | 60 | 0.210 | 0.069 | 0.034 | 3.0 |
+|  | 1,000 | 3.16 | 1.23 | 1.59 | 2.6 |
+|  | 3,000 | 13.6 | 10.4 | 17.4 | 1.3 |
+|  | 10,000 | 101 | 153 | 381 | 0.7 |
+| $\sqrt2$, places | 50 | 0.051 | 0.066 | 0.028 | 0.8 |
+|  | 1,000 | 0.073 | 0.117 | 0.036 | 0.6 |
+|  | 10,000 | 0.273 | 0.249 | 0.185 | 1.1 |
+| $\mathrm e$ | 50 | 0.083 | 0.359 | 0.030 | 0.2 |
+|  | 1,000 | 0.229 | 1.39 | 0.109 | 0.2 |
+|  | 10,000 | 1.58 | 38.4 | 2.15 | 0.04 |
+| $\log 2$ | 50 | 0.224 | 0.364 | 0.020 | 0.6 |
+|  | 1,000 | 0.674 | 1.27 | 0.024 | 0.5 |
+|  | 10,000 | 5.32 | 29.0 | 3.44 | 0.2 |
+| $\sin 1$ | 50 | 0.115 | 0.114 | 0.029 | 1.0 |
+|  | 1,000 | 0.270 | 0.488 | 0.204 | 0.6 |
+|  | 10,000 | 1.70 | 15.5 | 15.6 | 0.1 |
+| $\arctan\frac13$ | 50 | 0.310 | 0.088 | 0.033 | 3.5 |
+|  | 1,000 | 0.876 | 0.449 | 0.203 | 2.0 |
+|  | 10,000 | 7.08 | 20.9 | 14.5 | 0.3 |
+| $\pi$ | 50 | 0.173 | 0.096 | 0.016 | 1.8 |
+|  | 1,000 | 0.802 | 0.289 | 0.017 | 2.8 |
+|  | 10,000 | 7.05 | 4.26 | 1.98 | 1.7 |
+
+: The library of today. Times in milliseconds, measured in turn in one session (median of 5 processes).
+
+`precise` is faster than iRRAM on $\mathrm e$ and $\log2$ at every length measured, on $\sin1$ from 1,000 places on (at 50 places they are equal), on $\sqrt2$ up to 1,000 places, on $\arctan\frac13$ at 10,000 places and on the logistic map at 10,000 steps. It is slower on $\pi$ at every length, on the logistic map up to 3,000 steps, on $\arctan\frac13$ up to 1,000 places, and slightly on $\sqrt2$ at 10,000. Arb is the fastest of the three at 50 and at 1,000 places everywhere, and on the logistic map at 60 steps. The sections that follow tell how it came to this, from the first version on; each of their tables shows the state of its time.
+
 ## Before the integers were rewritten
 
 **Set-up.** Apple M3 Max, macOS 27.4. iRRAM from the branch `iRRAM-2014_01-maintenance` (commit b87335b), built with GMP 6.3.0 [@GMP] and MPFR 4.2.2 [@Fousse2007]; its
@@ -340,7 +371,7 @@ constants to the given number of decimal places. The leading digits agree in all
 | | 1,000 | 9.54 | 0.270 | 0.015 | 35 |
 | | 10,000 | 543 | 4.17 | 1.93 | 130 |
 
-: Times in milliseconds.
+: The first version of `precise`, before all that follows. Times in milliseconds.
 
 **Reading.** `precise` was slower than iRRAM everywhere. On the logistic map the factor was moderate and grew slowly, from 20 to 38. On
 $\sqrt2$ it grew from 3 to 725 with the number of digits, which points to a slower algorithm and not to overhead. The short times, below about a tenth of a millisecond, say little.
@@ -756,7 +787,7 @@ We would call the type native in earnest when the logistic map is within a small
 
 ## A language in which the two meet
 
-LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library; the theorems at the end are aims, and we have not yet searched the literature for each of the four changes.
+LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library; soundness and coherence are proved in Lean for a model, completeness is an aim, and we have not yet searched the literature for each of the four changes.
 
 **The grammar.** With rational numbers $q,a,b,l,r$, $-1\le a\le b\le1$ (for `tail`, $a<b$) and $l<r$:
 $$\begin{array}{rcll}
@@ -796,7 +827,14 @@ In Edoxa all this can be written without new syntax: `let` is `X = ...`, and $2z
 - *Completeness.* If $M$ converges strongly, there is an answer for each $n$. The budget of section 7 is gone, and with it the condition on it.
 - *Conservativity.* A program without the new constructs has the same values as in LRT.
 
-The operations in the first of these are proved already (section 7.1). The adequacy proof of LRT, made for small steps and call by name, has to be done again.
+**Proved in Lean** are the first half of soundness and coherence (`proofs/EdoxaProofs/Lrt.lean`), for the whole grammar above, over any ordered field. A program is evaluated in an environment and at an *address*, its path through the evaluation, and $\sigma$ maps addresses to answers. A variable of a $\lambda$ is computed at a new address wherever it is used; a variable of a `let` always at that of its `let`. So the two ways of passing a number differ in nothing but the address.
+
+- If numbers can be given to a program and its parts so that all constructs mean what they should, each answer $J$ holds the number of its program, and each answer of a test is a right one.
+- Any finitely many answers of one program without `limit`, however exactly each was asked for, have a number in common. Here it is not assumed that the program has a number. If the field is complete, as $\mathbb R$ is, one number lies in all answers; and if there is an answer for each $\varepsilon>0$, only one.
+- Truth values and natural numbers depend on $\sigma$ alone, not on how exactly any number was asked for.
+- $\mathtt{let}\ x=M\ \mathtt{in}\ x-x$ never excludes 0, whatever $M$ is; with $\lambda$ in place of `let` there are an $M$ and a $\sigma$ for which the answer is $[1,1]$.
+
+Twelve deliberate mistakes in the rules each broke a proof. Not proved are completeness, that the numbers are values which LRT allows, conservativity, and that the library follows these rules: it knows a test by its place in the run of a goal and not by an address. The adequacy proof of LRT, made for small steps and call by name, has to be done again for these.
 
 **The prototype** is a module of 145 lines in Edoxa (`dokumentation/prototypes/native_lrt`). The counterexample $M$ of section 7, to which `lrt` gave no answer within 25 s, is decided at once. Of 240 random programs of LRT, each asked for 6 and for 24 bits, all 480 answers held the exact rational number. For the logistic map in the form $z\mapsto2z^2-1$, to 20 bits:
 

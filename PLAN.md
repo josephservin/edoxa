@@ -794,6 +794,13 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
    So numbers given bit by bit gain only a factor of 1.5 to 2 at 40 bits, and twice the bits take about four times as long (`product` 0.46 s for 100 bits, 1.8 s for 200). They are for what has no operation; where there is one, use it.
 4. Lean: the language, ⟦M⟧σ and ⇓ₙ; soundness and coherence. Then completeness, the hardest, for which strong convergence has to be defined first.
+   - *Soundness and coherence done 2026-12-29* (`proofs/EdoxaProofs/Lrt.lean`, 12 theorems, run by `proofs/check.sh`). The language is the whole grammar above, with λ, Y, `let` and `limit`. σ is a function from *addresses*, the paths
+     through the evaluation: a variable of λ is computed at a new address wherever it is used, one of `let` always at the address of its `let`. That is the difference between call by name and sharing.
+   - *Soundness:* each answer holds the number of its program, and each answer of a test is right. *Coherence:* any answers of one program have a number in common; in a complete field one number is in all of them, and no other one if there is an
+     answer for each ε. Coherence does not assume that the program has a number, but it is without `limit`, for whose bound the programmer answers.
+   - *A mistake of the first version:* soundness spoke of all programs at once. `Y (λx. x + 1)` has no number, so the assumption could never be met, and the theorem said nothing. Now it is about the parts of one program, and `top_valued` shows
+     that a program which calls itself for ever meets it.
+   - *Not proved:* completeness; that the numbers are those of LRT's powerdomain; conservativity; that the library follows the rules. It knows a test by its place in the run of a goal and not by an address.
 5. The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
    *Speed, before step 6* (measured 2026-12-29): long numbers are ready, many short ones are not. The logistic map with `creal` takes 1.3 to 1.7 times as long as with `precise`, which is between 0.7 and 3.3 times iRRAM. But a sum of
    1,000,000 terms 1/n to 10 places takes 2.55 s and 1.7 GB, for every operation stays as a node. To do: smaller nodes, and nodes computed in C++ without going through Edoxa for each; giving up the graph below a number that nobody else
