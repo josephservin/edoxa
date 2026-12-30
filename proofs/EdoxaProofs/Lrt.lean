@@ -3,7 +3,7 @@ LRT, the language for real numbers of J. R. Marcial-Romero and M. H. Escardo (20
 numbers"): with operations as constants, numbers that are asked for only as exactly as they are needed, `let`, and `limit`.
 
 A program runs in an environment, and at an *address*, the path to it through the evaluation. The answers of the tests are a function
-σ from addresses: what is remembered of them. A variable of a `lam` is computed anew, at a new address, wherever it is used, so its
+σ of the address (and of the test itself and its environment): what is remembered of them. A variable of a `lam` is computed anew, at a new address, wherever it is used, so its
 tests may answer otherwise each time: this is the call by name of LRT. A variable of a `let` always has the address of its `let`: one number.
 
 `Ask ε p ρ t J`: asked for within ε, the program t answers with the interval J (M ⇓ₙ J of PLAN.md, for ε = 2^-n). The answers are not
@@ -22,9 +22,9 @@ unique: a rule may ask for its parts more exactly than it has to.
 * `top_valued`, `top_answers`   a program that calls itself for ever has a number, and an answer for every ε
 
 Assumed is nothing about K but that it is an ordered field. Intervals have their ends in K. Operations are any functions with
-any way to enclose them; those of the library are in Ball.lean and the files after it. Not shown: that a program has an answer
-(completeness); that the values are those which LRT gives in its powerdomain; and that the library follows these rules. There a test
-is known by its place in the run of a goal, not by its address, and an interval that is known already may be used in place of a new one.
+any way to enclose them; those of the library are in Ball.lean and the files after it. That a program has an answer
+(completeness) is in LrtComplete.lean. Not shown: that the values are those which LRT gives in its powerdomain; and that the library
+follows these rules: its rtail asks for a fixed number of bits, which is not enough for completeness (`fixed_bits_fail`). There a test is known by its place in the run of a goal, not by its address, and an interval that is known already may be used in place of a new one.
 -/
 import EdoxaProofs.Graph
 namespace Edoxa.Lrt
@@ -78,6 +78,9 @@ theorem get_unique {K : Type} {ρ : Env K} {p i p1 ρ1 t1 p2 ρ2 t2} (h : ρ.get
   | nextName _ ih => cases h' with | nextName h' => exact ih h'
   | nextOne _ ih => cases h' with | nextOne h' => exact ih h'
 
+/-- What the tests answer: `σ p ρ t` is the answer of the test t in the environment ρ at the address p. -/
+abbrev Choice (K : Type) := Addr → Env K → Term K → Bool
+
 /-- What is not a number. -/
 inductive Value (K : Type) where
   | nat (n : Nat)
@@ -107,7 +110,7 @@ def half (n : Nat) : K := 1 / 2 ^ n
 
 /-! ### The evaluation -/
 
-variable (L : Prop) (σ : Addr → Bool)
+variable (L : Prop) (σ : Choice K)
 
 mutual
 /-- A step that only finds out which program is meant. -/
@@ -128,8 +131,8 @@ inductive Eval : Addr → Env K → Term K → Value K → Prop where
   | pred {p ρ t n} : Eval (0 :: p) ρ t (.nat n) → Eval p ρ (.pred t) (.nat (n - 1))
   | isZero {p ρ t n} : Eval (0 :: p) ρ t (.nat n) → Eval p ρ (.isZero t) (.bool (n == 0))
   /-- true, "left", needs a number below r, and that σ has it so -/
-  | left {p ρ l r t ε J} : Ask ε (0 :: p) ρ t J → J.hi < r → σ p = true → Eval p ρ (.rtest l r t) (.bool true)
-  | right {p ρ l r t ε J} : Ask ε (0 :: p) ρ t J → l < J.lo → σ p = false → Eval p ρ (.rtest l r t) (.bool false)
+  | left {p ρ l r t ε J} : Ask ε (0 :: p) ρ t J → J.hi < r → σ p ρ (.rtest l r t) = true → Eval p ρ (.rtest l r t) (.bool true)
+  | right {p ρ l r t ε J} : Ask ε (0 :: p) ρ t J → l < J.lo → σ p ρ (.rtest l r t) = false → Eval p ρ (.rtest l r t) (.bool false)
 /-- The answer of a number that is asked for within ε. -/
 inductive Ask : K → Addr → Env K → Term K → Ival K → Prop where
   | head {ε p ρ t p' ρ' t' J} : Head p ρ t p' ρ' t' → Ask ε p' ρ' t' J → Ask ε p ρ t J
@@ -138,8 +141,9 @@ inductive Ask : K → Addr → Env K → Term K → Ival K → Prop where
   | rat {ε p ρ q} : 0 ≤ ε → Ask ε p ρ (.rat q) ⟨q, q⟩
   /-- [a, b] is narrow enough: t is not run -/
   | known {ε p ρ a b t} : a ≤ b → b - a ≤ ε → Ask ε p ρ (.cons a b t) ⟨a, b⟩
-  | cons {ε δ p ρ a b t J} : a ≤ b → (b - a) * δ ≤ 2 * ε → Ask δ (0 :: p) ρ t J → Ask ε p ρ (.cons a b t) (J.map (consOf a b))
-  | tail {ε δ p ρ a b t J} : a < b → 2 * δ ≤ (b - a) * ε → Ask δ (0 :: p) ρ t J → Ask ε p ρ (.tail a b t) (J.map (tailOf a b))
+  /-- what counts is how narrow the image is; `cons_bits` and `tail_bits` say which δ is always small enough -/
+  | cons {ε δ p ρ a b t J} : a ≤ b → Ask δ (0 :: p) ρ t J → consOf a b J.hi - consOf a b J.lo ≤ ε → Ask ε p ρ (.cons a b t) (J.map (consOf a b))
+  | tail {ε δ p ρ a b t J} : a < b → Ask δ (0 :: p) ρ t J → tailOf a b J.hi - tailOf a b J.lo ≤ ε → Ask ε p ρ (.tail a b t) (J.map (tailOf a b))
   | op {ε δ δ' p ρ f t u I J M} : Ask δ (0 :: p) ρ t I → Ask δ' (1 :: p) ρ u J → (∀ x y, I.Has x → J.Has y → M.Has (f x y)) →
       M.hi - M.lo ≤ ε → Ask ε p ρ (.op f t u) M
   | limit {ε δ p ρ t n J} : L → Ask δ (n :: p) ρ (.app t (.nat n)) J → δ + 2 * half n ≤ ε →
@@ -198,8 +202,8 @@ theorem ask_sound {S : Addr → Env K → Term K → Prop} {V : Addr → Env K �
   | .kept a _ => ask_sound hv s a
   | .rat _ => by rw [hv.rat s]; constructor <;> grind
   | .known hab _ => by rw [(hv.cons s).2]; exact cons_in hab _
-  | .cons hab _ a => by rw [(hv.cons s).2]; exact has_map (fun _ _ => cons_mono hab) (ask_sound hv (hv.cons s).1 a)
-  | .tail hab _ a => by rw [(hv.tail s).2]; exact has_map (fun _ _ => tail_mono hab) (ask_sound hv (hv.tail s).1 a)
+  | .cons hab a _ => by rw [(hv.cons s).2]; exact has_map (fun _ _ => cons_mono hab) (ask_sound hv (hv.cons s).1 a)
+  | .tail hab a _ => by rw [(hv.tail s).2]; exact has_map (fun _ _ => tail_mono hab) (ask_sound hv (hv.tail s).1 a)
   | .op a b hf _ => by
     rw [(hv.op s).2]; exact hf _ _ (ask_sound hv (hv.op s).1.1 a) (ask_sound hv (hv.op s).1.2 b)
   | .limit (n := n) _ a _ => by
@@ -240,25 +244,31 @@ theorem ask_width {ε p ρ t} {J : Ival K} : Ask L σ ε p ρ t J → J.lo ≤ J
   | .kept a h => by have := ask_width a; grind
   | .rat h => by grind
   | .known h w => ⟨h, w⟩
-  | .cons (a := a) (b := b) hab h r => by
-    obtain ⟨o, w⟩ := ask_width r
-    refine ⟨cons_mono hab o, ?_⟩
-    have b0 : 0 ≤ b - a := by grind
-    have := mul_mono b0 w
-    have := mul_mono b0 (cut_near o)
-    simp only [Ival.map, consOf]; grind
-  | .tail (a := a) (b := b) (J := J) hab h r => by
-    obtain ⟨o, w⟩ := ask_width r
-    refine ⟨tail_mono hab o, ?_⟩
-    have b0 : 0 < b - a := by grind
-    have := scale_le b0 w h
-    have := cut_near (div_mono b0 (show 2 * J.lo - a - b ≤ 2 * J.hi - a - b by grind))
-    have : b - a ≠ 0 := by grind
-    simp only [Ival.map, tailOf]; grind
+  | .cons hab r h => ⟨cons_mono hab (ask_width r).1, h⟩
+  | .tail hab r h => ⟨tail_mono hab (ask_width r).1, h⟩
   | .op a b hf h => by
     have := hf _ _ ⟨by grind, (ask_width a).1⟩ ⟨by grind, (ask_width b).1⟩
     exact ⟨Std.le_trans this.1 this.2, h⟩
   | .limit (n := n) _ a h => by have := ask_width a; have := half_pos (K := K) n; grind
+
+/-- How exactly the part has to be asked for, at most: for `cons` and for `tail`. -/
+theorem cons_bits {ε δ p ρ a b t} {J : Ival K} (hab : a ≤ b) (h : (b - a) * δ ≤ 2 * ε) (r : Ask L σ δ (0 :: p) ρ t J) :
+    Ask L σ ε p ρ (.cons a b t) (J.map (consOf a b)) := by
+  obtain ⟨o, w⟩ := ask_width r
+  refine .cons hab r ?_
+  have b0 : 0 ≤ b - a := by grind
+  have := mul_mono b0 w
+  have := mul_mono b0 (cut_near o)
+  simp only [consOf]; grind
+theorem tail_bits {ε δ p ρ a b t} {J : Ival K} (hab : a < b) (h : 2 * δ ≤ (b - a) * ε) (r : Ask L σ δ (0 :: p) ρ t J) :
+    Ask L σ ε p ρ (.tail a b t) (J.map (tailOf a b)) := by
+  obtain ⟨o, w⟩ := ask_width r
+  refine .tail hab r ?_
+  have b0 : 0 < b - a := by grind
+  have := scale_le b0 w h
+  have := cut_near (div_mono b0 (show 2 * J.lo - a - b ≤ 2 * J.hi - a - b by grind))
+  have : b - a ≠ 0 := by grind
+  simp only [tailOf]; grind
 
 /-! ### What does not depend on how exactly numbers are asked for -/
 
@@ -344,8 +354,8 @@ theorem ask_look (hL : ¬L) {ε p ρ t} {J : Ival K} : Ask L σ ε p ρ t J → 
   | .kept a _ => ask_look hL a
   | .rat _ => deeper (P := fun _ => True) ⟨0, fun _ _ => trivial⟩ fun k _ => by rw [look_rat]; constructor <;> grind
   | .known hab _ => deeper (P := fun _ => True) ⟨0, fun _ _ => trivial⟩ fun k _ => by rw [look_cons]; exact cons_in hab _
-  | .cons hab _ a => deeper (ask_look hL a) fun k h => by rw [look_cons]; exact has_map (fun _ _ => cons_mono hab) h
-  | .tail hab _ a => deeper (ask_look hL a) fun k h => by rw [look_tail]; exact has_map (fun _ _ => tail_mono hab) h
+  | .cons hab a _ => deeper (ask_look hL a) fun k h => by rw [look_cons]; exact has_map (fun _ _ => cons_mono hab) h
+  | .tail hab a _ => deeper (ask_look hL a) fun k h => by rw [look_tail]; exact has_map (fun _ _ => tail_mono hab) h
   | .op a b hf _ => by
     obtain ⟨N, ha⟩ := ask_look hL a
     obtain ⟨M, hb⟩ := ask_look hL b
@@ -429,7 +439,7 @@ def either : Term Rat := .ite (.rtest 0 1 (.rat (1 / 2))) (.rat 0) (.rat 1)
 def byName : Term Rat := .app (.lam (.op (fun x y => x - y) (.var 0) (.var 0))) either
 
 theorem name_differs : ∃ σ, Ask False σ 0 [] .nil byName ⟨1, 1⟩ := by
-  let σ : Addr → Bool := fun p => p == [0, 0, 1, 1]
+  let σ : Choice Rat := fun p _ _ => p == [0, 0, 1, 1]
   have half_known {δ : Rat} {p} (h : 0 ≤ δ) : Ask False σ δ p .nil (.rat (1 / 2)) ⟨1 / 2, 1 / 2⟩ := .rat h
   have first : Ask False σ 0 [0, 1] (.name either .nil .nil) (.var 0) ⟨1, 1⟩ :=
     .head (.var .name) (.head (.iteFalse (.right (half_known (show (0 : Rat) ≤ 1 by grind)) (show (0 : Rat) < 1 / 2 by grind) rfl)) (.rat (by grind)))
@@ -442,10 +452,10 @@ theorem name_differs : ∃ σ, Ask False σ 0 [] .nil byName ⟨1, 1⟩ := by
 
 /-- A program that never ends and gives a bit in each step: Y (lam x. cons [0, 1] x). -/
 def top : Term Rat := .fix (.lam (.cons 0 1 (.var 0)))
-theorem top_step (σ : Addr → Bool) (p : Addr) : Head False σ p .nil top (1 :: p) (.name top .nil .nil) (.cons 0 1 (.var 0)) := .fix .lam
+theorem top_step (σ : Choice Rat) (p : Addr) : Head False σ p .nil top (1 :: p) (.name top .nil .nil) (.cons 0 1 (.var 0)) := .fix .lam
 
 /-- Its number is 1: so `Valued` can be met, by a program that calls itself for ever. -/
-theorem top_valued (σ : Addr → Bool) :
+theorem top_valued (σ : Choice Rat) :
     Valued False σ (fun _ ρ t => t = top ∧ ρ = .nil ∨ ρ = .name top .nil .nil ∧ (t = .cons 0 1 (.var 0) ∨ t = .var 0)) (fun _ _ _ => 1) where
   head := by
     rintro p ρ t p' ρ' t' (⟨rfl, rfl⟩ | ⟨rfl, rfl | rfl⟩) h
@@ -461,19 +471,19 @@ theorem top_valued (σ : Addr → Bool) :
   limit := by rintro p ρ t n (⟨h, _⟩ | ⟨_, h | h⟩) <;> cases h
 
 /-- It answers, as exactly as one likes, though it never ends. -/
-theorem top_answers (σ : Addr → Bool) (n : Nat) : ∀ p, ∃ J, Ask False σ (half n) p .nil top J := by
+theorem top_answers (σ : Choice Rat) (n : Nat) : ∀ p, ∃ J, Ask False σ (half n) p .nil top J := by
   induction n with
   | zero => exact fun p => ⟨_, .head (top_step σ p) (.known (by grind) (by unfold half; grind))⟩
   | succ n ih =>
     intro p
     obtain ⟨J, a⟩ := ih (0 :: 0 :: 1 :: p)
-    exact ⟨_, .head (top_step σ p) (.cons (by grind) (by have := half_succ (K := Rat) n; grind) (.head (.var .name) a))⟩
+    exact ⟨_, .head (top_step σ p) (cons_bits (by grind) (by have := half_succ (K := Rat) n; grind) (.head (.var .name) a))⟩
 
 theorem top_is_one {σ ε J} (h : Ask False σ ε [] .nil top J) : J.Has 1 := ask_sound (top_valued σ) (.inl ⟨rfl, rfl⟩) h
 
 /-- The program of section 7 of the paper, on which lib/lrt.edoxa found no answer: rtest 0 1/2 (cons [-1, -1/2] Ω). -/
 def omega : Term Rat := .fix (.lam (.var 0))
-example : Eval False (fun _ => true) [] .nil (.rtest 0 (1 / 2) (.cons (-1) (-1 / 2) omega)) (.bool true) :=
+example : Eval False (fun _ _ _ => true) [] .nil (.rtest 0 (1 / 2) (.cons (-1) (-1 / 2) omega)) (.bool true) :=
   .left (ε := 1) (J := ⟨-1, -1 / 2⟩) (.known (by grind) (by grind)) (by grind) rfl
 
 end Edoxa.Lrt

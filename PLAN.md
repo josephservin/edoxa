@@ -692,7 +692,7 @@ The types, λ, recursion, `cons`, `tail` and `rtest` stay. Four things are added
 2. **The number of bits is part of the evaluation.** LRT has small steps, each of which makes the interval a little smaller. New: M ⇓ₙ J, "M is in the interval J, no wider than 2⁻ⁿ", where every rule says how many bits
    it asks of its parts, and may round outwards. With H = (b - a)/2:
    - `cons [a, b] M` ⇓ₙ [a, b] if b - a ≤ 2⁻ⁿ, *without running M*; else M is asked for n + log₂ H bits, fewer than n;
-   - `tail [a, b] M` asks for n - log₂ H bits and more, and cuts off; f(M) asks for k bits, with k as large as F needs;
+   - `tail [a, b] M` asks for bits until what is left after cutting off is no wider than 2⁻ⁿ. n - log₂ H bits are always enough, but M may be unable to give them where fewer suffice (found by the proof of completeness, step 4); f(M) asks for k bits, with k as large as F needs;
    - `rtest l r M` asks for 0, 1, 2, ... bits, until J is below r or above l, and never for more.
    LRT's rule that a `cons` of a `cons` is one `cons` stays, as the way to remember how far a number has come.
 3. **Sharing, with remembered choices.** LRT is call by name: a variable that is used twice is computed twice, and if there is an `rtest` in it, it may be two different numbers. New: `let x = M in N`, where x is *one* number.
@@ -800,7 +800,13 @@ takes for granted that a node has one value, and this program breaks that. `appr
      answer for each ε. Coherence does not assume that the program has a number, but it is without `limit`, for whose bound the programmer answers.
    - *A mistake of the first version:* soundness spoke of all programs at once. `Y (λx. x + 1)` has no number, so the assumption could never be met, and the theorem said nothing. Now it is about the parts of one program, and `top_valued` shows
      that a program which calls itself for ever meets it.
-   - *Not proved:* completeness; that the numbers are those of LRT's powerdomain; conservativity; that the library follows the rules. It knows a test by its place in the run of a goal and not by an address.
+   - *Completeness done 2026-12-30* (`proofs/EdoxaProofs/LrtComplete.lean`, 17 theorems in `check.sh`). *Strong convergence*, after definition 6.5 of the paper on LRT: for every *honest* σ the run of LRT, which asks for nothing and runs all that can be
+     run, comes to intervals as narrow as one likes. σ is honest if it never insists on an answer that is not seen to be right while the other one is; these are the choices that a strategy can make. Theorem: M converges strongly if and only if
+     for every honest σ and every ε there is an answer. There are honest σ for each preference, so a program that converges has *one* set of choices with an answer for every ε: a remembered choice never has to be taken back.
+   - *The proof found a mistake in the rule of `tail`.* `tail [0, 1] (cons [-1, -1/2] Ω)` is -1 in LRT, by its rule (3). Our rule asked M for n - log₂ H bits, which never come. Now what counts is how narrow the image is. **The library still has the
+     mistake:** `digits (rtail [0, 1] X) 5` with `rcons [-1, -1/2] loop X` runs for ever (tried, stopped after 10 s). To do: `rtail` of a number known to lie outside of [a, b] is -1 or 1 at once; otherwise ask bit by bit, as `rtest` does.
+   - *What it does not say:* an answer exists, but not every order of asking finds it. If a part of a program does not converge, one that asks it for too much waits for ever. That `Known` is what the small steps of LRT reach is not proved either.
+   - *Not proved:* that the numbers are those of LRT's powerdomain; conservativity; that the library follows the rules. It knows a test by its place in the run of a goal and not by an address.
 5. The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
    *Speed, before step 6* (measured 2026-12-29): long numbers are ready, many short ones are not. The logistic map with `creal` takes 1.3 to 1.7 times as long as with `precise`, which is between 0.7 and 3.3 times iRRAM. But a sum of
    1,000,000 terms 1/n to 10 places takes 2.55 s and 1.7 GB, for every operation stays as a node. To do: smaller nodes, and nodes computed in C++ without going through Edoxa for each; giving up the graph below a number that nobody else

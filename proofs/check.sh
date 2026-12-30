@@ -126,6 +126,23 @@ open Edoxa
 #print axioms Lrt.name_differs
 #print axioms Lrt.top_is_one
 #print axioms Lrt.top_answers
+#print axioms Lrt.ask_iff
+#print axioms Lrt.complete
+#print axioms Lrt.played_honest
+#print axioms Lrt.answers
+#print axioms Lrt.one_real
+#print axioms Lrt.test_ends
+#print axioms Lrt.conv_cons
+#print axioms Lrt.conv_tail
+#print axioms Lrt.conv_op
+#print axioms Lrt.mul_continuous
+#print axioms Lrt.silent
+#print axioms Lrt.cut_off
+#print axioms Lrt.fixed_bits_fail
+#print axioms Lrt.either_converges
+#print axioms Lrt.risky_answers
+#print axioms Lrt.risky_fails
+#print axioms Lrt.top_converges
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

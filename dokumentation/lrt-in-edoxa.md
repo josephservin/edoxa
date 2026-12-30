@@ -787,7 +787,7 @@ We would call the type native in earnest when the logistic map is within a small
 
 ## A language in which the two meet
 
-LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library; soundness and coherence are proved in Lean for a model, completeness is an aim, and we have not yet searched the literature for each of the four changes.
+LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library; soundness, coherence and completeness are proved in Lean for a model, and we have not yet searched the literature for each of the four changes.
 
 **The grammar.** With rational numbers $q,a,b,l,r$, $-1\le a\le b\le1$ (for `tail`, $a<b$) and $l<r$:
 $$\begin{array}{rcll}
@@ -824,17 +824,28 @@ In Edoxa all this can be written without new syntax: `let` is `X = ...`, and $2z
 
 - *Soundness.* If $M\Downarrow_nJ$ with the choices $\sigma$, then $\lBrack M \rBrack_\sigma\in J$, and it is one of the values that LRT allows.
 - *Coherence.* All answers that one number ever gives hold the same real number.
-- *Completeness.* If $M$ converges strongly, there is an answer for each $n$. The budget of section 7 is gone, and with it the condition on it.
+- *Completeness.* If $M$ converges strongly [@MarcialRomeroEscardo2007, definition 6.5], there is an answer for each $n$. The budget of section 7 is gone, and with it the condition on it.
 - *Conservativity.* A program without the new constructs has the same values as in LRT.
 
-**Proved in Lean** are the first half of soundness and coherence (`proofs/EdoxaProofs/Lrt.lean`), for the whole grammar above, over any ordered field. A program is evaluated in an environment and at an *address*, its path through the evaluation, and $\sigma$ maps addresses to answers. A variable of a $\lambda$ is computed at a new address wherever it is used; a variable of a `let` always at that of its `let`. So the two ways of passing a number differ in nothing but the address.
+**Proved in Lean** are the first half of soundness, coherence (`proofs/EdoxaProofs/Lrt.lean`) and completeness (`LrtComplete.lean`), for the whole grammar above, over any ordered field. A program is evaluated in an environment and at an *address*, its path through the evaluation, and $\sigma$ gives the answer of each test at its address. A variable of a $\lambda$ is computed at a new address wherever it is used; a variable of a `let` always at that of its `let`. So the two ways of passing a number differ in nothing but the address.
 
 - If numbers can be given to a program and its parts so that all constructs mean what they should, each answer $J$ holds the number of its program, and each answer of a test is a right one.
 - Any finitely many answers of one program without `limit`, however exactly each was asked for, have a number in common. Here it is not assumed that the program has a number. If the field is complete, as $\mathbb R$ is, one number lies in all answers; and if there is an answer for each $\varepsilon>0$, only one.
 - Truth values and natural numbers depend on $\sigma$ alone, not on how exactly any number was asked for.
 - $\mathtt{let}\ x=M\ \mathtt{in}\ x-x$ never excludes 0, whatever $M$ is; with $\lambda$ in place of `let` there are an $M$ and a $\sigma$ for which the answer is $[1,1]$.
 
-Twelve deliberate mistakes in the rules each broke a proof. Not proved are completeness, that the numbers are values which LRT allows, conservativity, and that the library follows these rules: it knows a test by its place in the run of a goal and not by an address. The adequacy proof of LRT, made for small steps and call by name, has to be done again for these.
+For *completeness* strong convergence has to be defined for this model. In LRT, $M$ converges strongly if every strategy brings it to intervals as narrow as one likes. We let $M$ run as LRT does: nothing is asked for, there is no $\varepsilon$, and every part is run that can be run. Call $\sigma$ *honest* if it never insists on an answer that is not seen to be right while the other one is. These are the choices that a strategy can make, and $M$ *converges strongly* if for every honest $\sigma$ and every $\varepsilon>0$ an interval no wider than $\varepsilon$ becomes known. Then:
+
+- $M$ converges strongly if and only if for every honest $\sigma$ and every $\varepsilon>0$ there is an answer. For given $\sigma$, the answers within $\varepsilon$ are exactly the intervals that become known and are no wider than $\varepsilon$: asking loses nothing and invents nothing.
+- There are honest $\sigma$, one for each preference among right answers. So a program that converges strongly has *one* set of choices with an answer for every $\varepsilon$: a remembered choice never has to be taken back because more is asked for.
+- A test $\mathrm{rtest}_{l,r}$ ends once its number is known more narrowly than $r-l$, whichever interval was found. $\mathrm{cons}$ and $\mathrm{tail}$ of a convergent number converge, and so do continuous operations, among them sum and product.
+- One good strategy is not enough: there is a program with answers for one honest $\sigma$ that does not converge strongly.
+
+**The proof corrected a rule.** We first let $\mathrm{tail}_{[a,b]}(M)$ ask $M$ for $n-\log_2h$ bits, which are always enough. But $\mathrm{tail}_{[0,1]}(\mathrm{cons}_{[-1,-1/2]}(\Omega))$ is $-1$ in LRT, since all of $[-1,-\frac12]$ is cut off, and $\Omega$ never gives another bit. With that rule there is no answer for $\varepsilon<1$. Now it counts how narrow the result is, not how narrow $M$ is. The library still has the old rule: its `rtail` runs for ever on this program.
+
+An answer *exists*; that is not to say that every order of asking finds it. If a part does not converge, whoever asks it for more than it can give waits for ever.
+
+Twenty-three deliberate mistakes in the rules and definitions each broke a proof. Not proved are that our run is what the small steps of LRT reach, that the numbers are values which LRT allows, conservativity, and that the library follows these rules: it knows a test by its place in the run of a goal and not by an address. The adequacy proof of LRT, made for small steps and call by name, has to be done again for these.
 
 **The prototype** is a module of 145 lines in Edoxa (`dokumentation/prototypes/native_lrt`). The counterexample $M$ of section 7, to which `lrt` gave no answer within 25 s, is decided at once. Of 240 random programs of LRT, each asked for 6 and for 24 bits, all 480 answers held the exact rational number. For the logistic map in the form $z\mapsto2z^2-1$, to 20 bits:
 
@@ -851,8 +862,8 @@ Demand and memory alone make LRT about three to six times faster. Only the opera
 
 **In the library.** The four constructs now work on `creal` itself, under the names `rcons`, `rtail`, `rtest` and `rlimit`, and mix with its operations. Of 640 more random programs, now with the operations mixed in, each asked for 6, 30 and 12 bits, all 1,920 answers held the exact number. The map with its product as a constant, to 40 bits, takes 10 ms for 1,000 steps (`creal` alone: 10 ms), 27 ms for 3,000 (29 ms) and 177 ms for 10,000 (111 ms); with the product as a program of LRT, 10 steps to 20 bits take 3.4 s. The programs of the papers, `average`, `product`, `quotient` and `limit`, run on it with nothing changed but the names of the constructs: 384 random programs made of them, one inside of the other, gave 1,152 answers that all held the exact
 number, and each of the 22 paths that the tests of four examples allow led to the right one. For a single such program the gain over `lrt` is small: a factor of 1.5 to 2 at 40 bits. The practical difficulty was to ask for *no bit too many*: a program that calls itself in the goal of an `rcons`
-may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. That this always finds an answer if there is one is the statement of
-completeness above, which is not proved.
+may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. Completeness above says that an answer exists,
+not that this way of asking finds it; for `rtail` it does not always, as shown above.
 
 # Related work
 
