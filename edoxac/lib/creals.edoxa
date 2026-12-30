@@ -50,6 +50,13 @@ func *  creal -> creal -> creal.
 made X * made Y = made (new_node (times X Y)).
 func /  creal -> creal -> creal.
 made X / made Y = made (new_node (over X Y)).
+-- X ^ N for a whole number N, by squaring; X ^ 0 is 1 and does not ask for X. For another exponent: exp (Y * log X), if X > 0
+func ^  creal -> int -> creal.
+X ^ N = ( if N = 0 then creal 1 else ( if N < 0 then creal 1 / raised X (~ N) else raised X N ) ).
+private func raised  creal -> int -> creal.                -- N > 0
+raised X N = Z :-
+    ( N = 1 -> Z = X
+    ; Y = raised X (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
 func ~  creal -> creal.
 ~ made X = made (new_node (negated X)).
 func -  creal -> creal.

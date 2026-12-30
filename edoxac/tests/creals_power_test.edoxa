@@ -1,0 +1,35 @@
+-- X ^ N for creal and a whole number N.
+module creals_power_test.
+accumulate lists, processes.
+
+type show  string -> creal -> o.
+show Name X :- print (Name ^ ": " ^ digits X 30), nl.
+-- the same as the fraction Q, within 10^-40
+type is_near  string -> creal -> rational -> o.
+is_near Name X Q :-
+    E = ratio 1 10 ^ 40,
+    ( approximation X E = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< E -> true ; print Name, print ": WRONG", nl ).
+type all_near  rational -> o.
+all_near Q :- powers (~ 12) Q, print "powers of ", print (rational_to_string Q), print " done", nl.
+type powers  int -> rational -> o.
+powers N Q :- ( N > 40 -> true ; is_near ("power " ^ int_to_string N) (creal_ratio Q ^ N) (Q ^ N), powers (N + 1) Q ).
+type fails  string -> creal -> o.
+fails Name X :- start (sigma S\ S = digits X 5) H, await H Z, print Name, ( Z = failed Why -> print ": ", print Why ; print ": no error" ), nl.
+func forever  int -> creal.
+forever N = forever (N + 1).
+
+type main  o.
+main :-
+    Two = sqrt (creal 2),
+    show "sqrt 2 ^ 2" (Two ^ 2), show "sqrt 2 ^ 3" (Two ^ 3), show "sqrt 2 ^ ~3" (Two ^ ~ 3), show "pi ^ 10" (creal_pi ^ 10),
+    show "(1 + 10^-9) ^ 10^9" ((1 + creal_ratio (1 / 10 ^ 9)) ^ 1000000000),      -- nearly e
+    show "0.5 ^ 100000" (0.5 ^ 100000), show "2 ^ 100" (creal 2 ^ 100),
+    all_near (ratio 2 3), all_near (ratio (~ 7) 5), all_near (ratio 1 1), all_near (ratio (~ 1) 1),
+    is_near "0 ^ 0" (creal 0 ^ 0) (ratio 1 1), is_near "0 ^ 5" (creal 0 ^ 5) (ratio 0 1),
+    -- a zero that is not seen as one
+    Zero = sin (creal 1) - sin (creal 1), show "zero ^ 7" (Zero ^ 7), show "sqrt (zero ^ 2)" (sqrt (Zero ^ 2)), show "zero ^ 0" (Zero ^ 0),
+    -- the exponent 0 does not ask for the number, nor does an rcons that says enough
+    show "unknown ^ 0" ((rcons [0, 0.5] (forever 0)) ^ 0),
+    show "as exp and log" (Two ^ 5 - exp (5 * log Two)),
+    X = creal 1 / 3, show "polynomial" ((3 * (X ^ 4)) - (2 * (X ^ 2)) + 1),
+    fails "0 ^ ~1" (creal 0 ^ ~ 1).

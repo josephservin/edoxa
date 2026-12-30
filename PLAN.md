@@ -867,6 +867,11 @@ takes for granted that a node has one value, and this program breaks that. `appr
    *Not call by name:* only `rcons` waits. `rtail [0, 1] x` in the definition of x itself never ends, as in LRT; but an argument that is not used is computed all the same, which LRT would not do.
    Tests: `lrt_language_test`, `real_names_test`, and `real_bounds`, `real_goal`, `real_type` in `edoxac/tests/errors`.
 
+   *`X ^ N` for `creal`*, done 2026-12-30: N is an `int`, also negative; a chain of squarings of the nodes that exist, so neither the runtime nor the proofs change (`creals.edoxa`, `creals_power_test`).
+   *Open: how `^` binds.* It binds as `+`, to the left, since it joins strings: `1 + x ^ 2` is (1 + x)^2 and `2 * x ^ 2` is (2x)^2. Tried 2026-12-30 with a priority of 150, tighter than `*` and the sign: of 112 files with a `^`,
+   `--dump` shows other procedures for three old tests. In two the value stays (`1 / 10 ^ 9`); in `creals_functions_test`, `ratio 1 2 ^ (n + 1) + ratio 1 2 ^ (m + 1)` is only then what was meant. Joining strings is not
+   touched. The files of `lib` and three of `proofs` cannot be dumped alone and were searched for a `^` beside another operator. Not decided.
+
 ### The speed of `creal` with many short numbers
 
 *Status: done 2026-12-30. It came before step 6 of the section above, LRT in the language itself.*

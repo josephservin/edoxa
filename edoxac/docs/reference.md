@@ -789,7 +789,8 @@ general operators are:
 | 200 | fy | `~` `-` (prefix) |
 
 `\` (abstraction) extends as far right as possible. `+` between goals is
-choice, and between numbers it is addition. `^` is string concatenation.
+choice, and between numbers it is addition. `^` joins strings, and between numbers it is the power.
+It binds no tighter than `+`, so `2 * X ^ 3` is `(2 * X) ^ 3`: use parentheses.
 
 Blocks add their own operators: `receives`, `uses`, `pre`, `post`, `when`,
 `promotes`, `demotes`, `by`, `steps`, `obliges`, `does`, `upon`, `under`, `sees`,
@@ -2880,6 +2881,7 @@ main :-
 |---|---|
 | `4`, `0.1`, `creal N`, `creal_ratio Q` | exactly the number that is written (§13.11), an `int`, a `rational` |
 | `+` `-` `*` `/` `~` `abs` `min` `max` `sqrt` `exp` `log` `sin` `cos` `arctan`, `creal_pi` | as in §14.17; they compute nothing |
+| `X ^ N` | a power; the `int` N may be negative, and `X ^ 0` is 1 whatever X is. `^` binds as `+` does: write `A + (X ^ 2)`. For another exponent, and X > 0: `exp (Y * log X)` |
 | `limit F` | the number x with abs (F n - x) =< 2^-n for all n >= 0; F is a function from `int` to `creal`. You answer for the bound |
 | `number G` | the number for which G holds, a predicate of one `precise`, as in `approximate`: a whole loop as one number |
 | `from_exact X` | an `exact` (§14.15) as a `creal` |
