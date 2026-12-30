@@ -138,6 +138,11 @@ type rcons  list rational -> (creal -> o) -> creal -> o.
 repeats rcons.
 rcons Ab G X :- interval Ab "rcons", ( Ab = [A, A] -> X = creal_ratio A ; half_and_middle Ab H M, X = made (new_node (consed Ab G (new_store 0) H M)) ).
 
+-- rcons [A, B] M: the same as an expression, as in LRT: one = rcons [0, 1] one. M is an expression too, and the compiler makes the goal
+-- x\ x = M of it, so M is computed when more than [A, B] is asked for (src/check/typecheck.cc)
+func rcons  list rational -> (creal -> o) -> creal.
+rcons Ab G = X :- rcons Ab G X.
+
 private func consed_value  int -> rational -> rational -> (creal -> o) -> link_store -> precise.
 consed_value P H M G T = X :-
     ( store_known T 1 (link H1 M1 Y) -> X = linked_value P H1 M1 Y T
@@ -212,6 +217,9 @@ type rtest  rational -> rational -> creal -> side -> o.
 rtest L R (made N) S :-
     ( L >= R -> error "rtest: the first bound must be below the second" ; true ),
     graph_test (a\ offered L R N a) A, ( A mod 2 = 1, S = left ; A >= 2, S = right ).
+-- rtest L R X: the same as a condition, if rtest 0 (1/2) X then ... else ... True is left
+type rtest  rational -> rational -> creal -> o.
+rtest L R X :- once (rtest L R X S), S = left.
 private type offered  rational -> rational -> creal_node -> int -> o.
 offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
 private type told  rational -> rational -> rational -> rational -> int -> o.

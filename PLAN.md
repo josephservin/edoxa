@@ -845,7 +845,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
    *Speed, before step 6* (measured 2026-12-29): long numbers are ready, many short ones are not. The logistic map with `creal` takes 1.3 to 1.7 times as long as with `precise`, which is between 0.7 and 3.3 times iRRAM. But a sum of
    1,000,000 terms 1/n to 10 places takes 2.55 s and 1.7 GB, for every operation stays as a node. To do: smaller nodes, and nodes computed in C++ without going through Edoxa for each; giving up the graph below a number that nobody else
    holds; doubles as a first try, with intervals, for short numbers.
-6. **Into the language itself, as the π-calculus is** (asked by the user on 2026-12-29). The π-calculus needs no `accumulate`: `!`, `?`, `|`, `+` and `nu` are read by the parser, checked by the compiler and run by the runtime.
+6. *Done 2026-12-30.* **Into the language itself, as the π-calculus is** (asked by the user on 2026-12-29). The π-calculus needs no `accumulate`: `!`, `?`, `|`, `+` and `nu` are read by the parser, checked by the compiler and run by the runtime.
    The same for LRT, after step 2, when the rules have proved themselves in a library:
    - *always there:* the type of the real numbers, its operations, its literals, and `rcons`, `rtail`, `rtest`, `rlimit`;
    - *what a library cannot do:* in `rcons [a, b] M`, M is written as an expression and the compiler makes the goal that runs later, as LRT's call by name wants it, so `one = rcons [0, 1] one` is a program; an interval with
@@ -853,6 +853,16 @@ takes for granted that a node has one value, and this program breaks that. `appr
    - *names, decided by the user on 2026-12-29:* **`rcons`, `rtail`, `rtest`, `rlimit`**, with r for real, for `cons`, `tail`, `rtest` and `limit` of LRT. `tail` and `limit` are common words in programs that have nothing to do
      with real numbers. (`_cons_` cannot be a name: a word that begins with `_` is a variable.) Step 2 uses these names already; the module `lrt` keeps the old ones;
    - *types, decided by the user on 2026-12-29:* **`real` stays the type of the floating-point numbers, and `creal` is the type of the exact ones.** So the type `real` of the grammar above is `creal` in Edoxa.
+
+   *How it was done.* The numbers stay in `edoxac/lib/creals.edoxa`; the compiler does what a library cannot (`edoxac/src/check/reals.cc`, `delay` in `edoxac/src/check/typecheck.cc`):
+   - *no `accumulate`:* when all modules are read, one that uses `creal`, `creal_ratio`, `creal_pi`, `rcons`, `rtail`, `rtest` or `rlimit` and sees no declaration of it gets `creals`. To load it always would cost each program 0.5 s of compilation and 150 KB; so a program without them compiles in 0.1 s as before.
+     Programs with these names for something else keep their meaning;
+   - *`rcons [a, b] M`* is a function whose second argument is typed as an expression and becomes the goal `x\ x = M`. Beside it stays the predicate `rcons Ab G X`;
+   - *`rtest l r X`* is a condition: once, and true for `left`;
+   - *bounds that are written out* are computed by the compiler, also `1 / 4` and `ratio 1 4`; no new keywords.
+
+   *Not call by name:* only `rcons` waits. `rtail [0, 1] x` in the definition of x itself never ends, as in LRT; but an argument that is not used is computed all the same, which LRT would not do.
+   Tests: `lrt_language_test`, `real_names_test`, and `real_bounds`, `real_goal`, `real_type` in `edoxac/tests/errors`.
 
 ### The speed of `creal` with many short numbers
 

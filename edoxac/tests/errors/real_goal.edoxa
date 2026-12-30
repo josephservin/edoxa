@@ -1,0 +1,10 @@
+-- What stands in rcons [A, B] M runs later, so it must only compute; and it is a creal
+module real_goal.
+
+func f  int -> creal.
+f N = rcons [0, 1] (g N).
+func g  int -> creal.
+g N = 1 :- print N.
+
+type main  o.
+main :- print (digits (f 1) 3), nl.

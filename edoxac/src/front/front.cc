@@ -11,6 +11,7 @@
 //   append nil L L.
 //   append (X :: L1) L2 (X :: L3) :- append L1 L2 L3.
 //   agent livingston : fact receives command uses case { ... }
+#include "check/check.h"
 #include "front/front.h"
 #include "lexer/lexer.h"
 #include "logger/logger.h"
@@ -3000,8 +3001,16 @@ std::unique_ptr<Module> readModule(const std::string &Path, bool IsLibrary, cons
   std::stringstream Buf;
   Buf << In.rdbuf();
   Lexer L(Buf.str(), Path);
-  Reader R(L.tokenize(), Path);
+  std::vector<Token> Tokens = L.tokenize();
+  std::set<std::string> Reals;
+  for (auto &T : Tokens) {
+    if (T.Kind == tok_name && isRealName(T.Text)) {
+      Reals.insert(T.Text);
+    }
+  }
+  Reader R(std::move(Tokens), Path);
   ModuleBuilder B(Path, IsLibrary, R);
+  B.M->Reals = std::move(Reals);
   B.FindMacros = Macros;
   B.Macros.Show = Show && !IsLibrary;
   while (!R.atEnd()) {

@@ -112,6 +112,19 @@ std::vector<PredDecl *> Scope::callables(const std::string &Name, size_t MinArit
   return Out;
 }
 
+std::vector<Module *> visibleModules(const Program &P, Module *M) {
+  std::vector<Module *> Out{M};
+  for (size_t I = 0; I < Out.size(); ++I) {
+    for (auto &N : Out[I]->Imports) {
+      Module *X = Out[I] == M || !Out[I]->Hides.count(N) ? P.find(N) : nullptr;
+      if (X && std::find(Out.begin(), Out.end(), X) == Out.end()) {
+        Out.push_back(X);
+      }
+    }
+  }
+  return Out;
+}
+
 TypeP expandType(const TypeP &T) {
   TypeP Cur = T;
   for (int Depth = 0; Depth < 64 && Cur->K == Type::Con; ++Depth) {
@@ -323,20 +336,7 @@ public:
     D->Ctors.push_back(std::move(Ct));
   }
 
-  // The modules a module sees: itself and its accumulated modules, transitively, but not
-  // what another one accumulates privately
-  std::vector<Module *> closure(Module *M) {
-    std::vector<Module *> Out{M};
-    for (size_t I = 0; I < Out.size(); ++I) {
-      for (auto &N : Out[I]->Imports) {
-        Module *X = Out[I] == M || !Out[I]->Hides.count(N) ? P.find(N) : nullptr;
-        if (X && std::find(Out.begin(), Out.end(), X) == Out.end()) {
-          Out.push_back(X);
-        }
-      }
-    }
-    return Out;
-  }
+  std::vector<Module *> closure(Module *M) { return visibleModules(P, M); }
 
   // incomparable t, u.
   void incomparable(Module &M) {

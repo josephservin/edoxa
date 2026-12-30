@@ -282,7 +282,16 @@ static bool loadProgram(const Options &O, const std::string &LibDir, Program &Pr
     Queue.push_back({"proofs", Main.get()});
   }
   Prog.Modules.push_back(std::move(Main));
-  while (!Queue.empty()) {
+  for (bool Reals = false;;) {
+    if (Queue.empty() && !Reals && !ErrorCount) { // all are known: does one need the real numbers?
+      Reals = true;
+      if (useReals(Prog)) {
+        Queue.push_back({"creals", Prog.Main});
+      }
+    }
+    if (Queue.empty()) {
+      break;
+    }
     auto [Name, From] = Queue.front();
     Queue.pop_front();
     if (Prog.find(Name)) {
@@ -371,7 +380,7 @@ int main(int argc, char **argv) {
     }
   }
   Program Prog;
-  if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) ||
+  if (!loadProgram(O, Tools.Lib, Prog) || !resolveProgram(Prog) || !typecheckProgram(Prog) || !boundsProgram(Prog) ||
       !flattenProgram(Prog)) {
     return 1;
   }

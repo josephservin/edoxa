@@ -741,13 +741,13 @@ iRRAM on the same computer is more telling: 73 there and 4 here.
 
 # Towards a native part of the language
 
-Today the real numbers are four library modules, and two declarations of the compiler that were made for them. What should "native" mean?
+The real numbers began as four library modules, and two declarations of the compiler that were made for them. What should "native" mean?
 
 **What is native already.** `incomparable` is part of the language and `repeats` part of the compiler. They could not have been written as a library, and they are what makes a real number behave like one: it
 cannot be compared by accident, and cannot be computed with effects.
 
 **What need not become native.** The grammar of LRT. `cons`, `tail` and `rtest` are ordinary names with ordinary types, and the grammar of the papers [@Lucatero2012] is available through the module without a change to that of Edoxa. New keywords would break
-existing programs and add no expressive power.
+existing programs. Section 9.3 shows what the compiler does instead.
 
 **What should become native**, in this order, and now is:
 
@@ -812,7 +812,7 @@ f : \mathtt{real}\to\dots\to\mathtt{real}\to\mathtt{real}, & \mathrm{limit} : (\
 \end{array}$$
 and in $\mathtt{let}\ x=M\ \mathtt{in}\ N$, $M$ and $x$ have the type `real` and $N$ any type. Since `real` is the whole line, $\mathrm{cons}$ first cuts its argument to $[-1,1]$. So $\mathrm{cons}_{[a,b]}(M)$ is in $[a,b]$ whatever $M$ is. For $\mathrm{limit}(M)$ the programmer answers for $|M\,n-x|\le2^{-n}$.
 
-In Edoxa all this can be written without new syntax: `let` is `X = ...`, and $2z^2-1$ is `tail [ratio 0 1, ratio 1 1] (Z * Z)` in the prototype. In the language itself the constructs are to be called `rcons`, `rtail`, `rtest` and `rlimit`, with r for *real*, since `tail` and `limit` are common names.
+In Edoxa all this can be written without new syntax: `let` is `X = ...`, and $2z^2-1$ is `tail [ratio 0 1, ratio 1 1] (Z * Z)` in the prototype. In the language itself the constructs are called `rcons`, `rtail`, `rtest` and `rlimit`, with r for *real*, since `tail` and `limit` are common names.
 
 **What changes in the meaning.**
 
@@ -865,6 +865,27 @@ Demand and memory alone make LRT about three to six times faster. Only the opera
 number, and each of the 22 paths that the tests of four examples allow led to the right one. For a single such program the gain over `lrt` is small: a factor of 1.5 to 2 at 40 bits. The practical difficulty was to ask for *no bit too many*: a program that calls itself in the goal of an `rcons`
 may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. Completeness above says that an answer exists,
 not that this way of asking finds it. It goes by whole bits: an interval a hair wider than $2^{-n}$, below which nothing more comes, may be overlooked.
+
+**In the language.** A library cannot do everything. LRT passes arguments by name, and Edoxa by value, so in the library the argument of `rcons` has to be written as a goal. Since then the compiler knows the constructs, and no module has to be named:
+
+```edoxa
+func one  creal.
+one = rcons [0, 1] one.
+
+func average  creal -> creal -> creal.
+average X Y = rcons [(I + J - 4) / 4, (I + J) / 4]
+                    (average (rtail (third I) X) (rtail (third J) Y)) :-
+    I = third_of X, J = third_of Y.
+func third_of  creal -> rational.
+third_of X = ( if rtest (~ 1 / 2) 0 X then 0
+               else ( if rtest 0 (1 / 2) X then 1 else 2 ) ).
+func third  rational -> list rational.
+third I = [(I - 2) / 2, I / 2].
+```
+
+Three things are done by the compiler. It reads $M$ in `rcons [a, b] M` as an expression and makes the goal of it that runs later. It takes `rtest l r M` as a condition. And it refuses intervals and bounds that are written out and wrong, such as `rcons [0.5, 0.25] M`, which the grammar above excludes. The names are not keywords: a program that declares `rtest` for something else keeps its own, and one that uses none of them does not load the real numbers.
+
+One difference to LRT remains. Only `rcons` delays its argument. A function whose argument never ends does not end either, even if it ignores the argument; in LRT it would.
 
 ## Numbers given by a test
 

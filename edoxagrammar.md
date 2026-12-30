@@ -218,6 +218,7 @@ Types are curried and right-associative: `A -> B -> C` is `A -> (B -> C)`. The f
 | `o` | `type` | Propositions, logic goals, and concurrent processes |
 | `int` | `type` | Signed 64-bit integers (`-42`, `0`, `100`) |
 | `real` | `type` | IEEE-754 64-bit floating point numbers (`3.14`, `-0.5`) |
+| `creal` | `type` | Exact real numbers (`0.1`, `sqrt (creal 2)`); no `accumulate` is needed |
 | `string` | `type` | UTF-8 string literals (`"hello\n"`) |
 | `char` | `type` | Character codepoints |
 | `list A` | `type -> type` | Linked lists: `nil`, `X :: Xs`, `[a, b, c]` |
@@ -371,6 +372,10 @@ dclause     ::= atom | atom ':-' goal | 'pi' bound_var '\' dclause
 | Process termination | `stop` | Halts the current process immediately |
 | Universal quantification $\forall x.\,G$ | `pi x\ G` | Generic proof: introduces fresh eigenvariable `x` |
 | Existential quantification $\exists x.\,G$ | `sigma x\ G` | Introduces fresh logical unification variable `x` |
+| Real number in an interval, $\mathrm{cons}_{[a,b]}(M)$ of LRT | `rcons [A, B] M` | The point of $[A,B]$ that $M$ is of $[-1,1]$; `M` is an expression, computed when more is asked for |
+| Its inverse, $\mathrm{tail}_{[a,b]}(M)$ | `rtail [A, B] M` | $-1$ below $A$, $1$ above $B$, in proportion between |
+| Test of a real number, $\mathrm{rtest}_{l,r}(M)$ | `rtest L R M` | A condition: true only if $M<R$, false only if $M>L$ |
+| Limit of real numbers | `rlimit F` | The number $x$ with $\lvert F\,n-x\rvert\le2^{-n}$ for all $n\ge0$ |
 | Hypothetical implication $D \Rightarrow G$ | `D => G` | Assumes local clauses `D` during proof of goal `G` |
 
 ### Function Equations and DCGs

@@ -45,6 +45,17 @@ TypeP expandType(const TypeP &T);
 const Scope &scopeOf(const Module *M);
 const Scope *scopeNamed(const std::string &Module); // null if there is no such module
 
+// The modules that M sees: itself and its accumulated modules, transitively, but not what
+// another one accumulates privately
+std::vector<Module *> visibleModules(const Program &P, Module *M);
+
+// The real numbers of the language (reals.cc). useReals, before the passes: modules that use
+// creal, rcons, ... and see no declaration accumulate creals. True: there are some
+bool isRealName(const std::string &N);
+bool useReals(Program &P);
+// After typecheckProgram: intervals and bounds that are written out must be right
+bool boundsProgram(const Program &P);
+
 // Passes, in order. Each returns false when errors were reported.
 bool resolveProgram(Program &P);   // names, scopes, kinds and constructors
 bool typecheckProgram(Program &P); // types, overloading, constructor/function resolution

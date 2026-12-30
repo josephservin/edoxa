@@ -1,0 +1,16 @@
+-- The bounds of rcons, rtail and rtest that are written out must be right
+module real_bounds.
+
+func f  creal.
+f = rcons [0.5, 1 / 4] f.
+func g  creal -> creal.
+g X = rtail [ratio 1 2, 0.5] X + rcons [0, 2] (rtail [~ 3, 0] X).
+type t  creal -> o.
+t X :- rtest 1 (1 / 2) X.
+t X :- rtest 0 0 X left.
+t X :- ( if rtest 0.5 0.25 X then rcons [1, ~ 1] (x\ x = X) _ else cut [1, 0] (p\ q\ s\ rtest p q X s) _ ).
+t X :- X = rcons [0] X.
+t X :- rtest 0 1 X, X = rcons [~ 1, 1] (rtail [~ 1, 0] X).             -- these are right
+
+type main  o.
+main :- t 1.

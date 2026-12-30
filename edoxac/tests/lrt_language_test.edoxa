@@ -1,0 +1,53 @@
+-- The real numbers as a part of the language: creal, rcons, rtail, rtest and rlimit without accumulate.
+-- rcons [A, B] M is an expression, M is computed later, and rtest L R X is a condition
+module lrt_language_test.
+accumulate lrt_macros, lists.
+
+-- a number that is defined by itself
+func one  creal.
+one = rcons [0, 1] one.
+func third  creal.                                      -- x = x / 4 + 1 / 4
+third = rcons [0, 1 / 2] (rtail [0, 0.5] (rcons [~ 1 / 4 + 1 / 4, 0.5] third)).
+
+-- (X + Y) / 2 bit by bit, as in the paper of Marcial-Romero and Escardo
+func average  creal -> creal -> creal.
+average X Y = rcons [(I + J - 4) / 4, (I + J) / 4] (average (rtail (part I) X) (rtail (part J) Y)) :- I = part_of X, J = part_of Y.
+func part_of  creal -> rational.
+part_of X = ( if rtest (~ 1 / 2) 0 X then 0 else ( if rtest 0 (1 / 2) X then 1 else 2 ) ).
+func part  rational -> list rational.
+part I = [(I - 2) / 2, I / 2].
+
+-- |X| with one test and no more
+func size  creal -> creal.
+size X = ( if rtest (~ 1 / 1000) (1 / 1000) X then rlimit (n\ bigger X n) else X ).
+func bigger  creal -> int -> creal.
+bigger X N = ( if rtest (~ ((1 / 2) ^ (N + 1))) 0 X then ~ X else X ).
+
+-- never asked for, for [0, 0.0001] is narrow enough
+func loop  creal -> creal.
+loop X = loop X.
+
+-- names of creals can be declared as in any program
+func limit  int -> int.
+limit N = N + 1.
+func cut  int -> int.
+cut N = N * 2.
+
+type show  creal -> o.
+show X :- print (digits X 12), nl.
+
+type main  o.
+main :-
+    show one, show third,
+    show (average (1 / 3) 0.25), show (average one (~ one)),
+    show (size (~ 0.75)), show (size (creal_ratio (1 / 10 ^ 9))), show (size (~ 1 / 3)),
+    print (digits (rcons [0, 0.0001] (loop 1)) 2), nl,
+    show (rcons [~ 1, 0.5] (rcons [0, 1] (~ one))),                             -- one in the other
+    ( rtest 0 1 (~ 5) -> print "below" ; print "above" ), nl,
+    ( if not (rtest 0 1 5) then print "above" else print "below" ), nl,
+    F = (x\ rcons [0, 1] (rtail [0, 1] x)), map (x\ y\ y = F x) [0.1, 2 / 3, 1, 5] Ys, forall (member Y Ys) (show Y),
+    A = ratio 1 3, B = ratio 1 2, show (rcons [A - B, A] 0),                     -- bounds that are computed
+    rcons [0, 1] (x\ x = one) Z, show Z,                                        -- the form with a goal
+    nu c\ (c!(upper_half (golden - 1)) | c?W, show W),
+    show (upper_half (golden - 1)),
+    print (limit 3 + cut 4), nl.

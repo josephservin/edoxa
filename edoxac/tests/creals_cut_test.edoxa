@@ -35,5 +35,5 @@ main :-
     roots 40, print (digits C 300), nl,
     wrong (sigma x\ (inverse [ratio 0 1, ratio 1 1] (y\ y * y) (creal (~ 1)) x, print (digits x 5))),
     wrong (sigma x\ (inverse [ratio 0 1, ratio 1 1] (y\ y * y) Two x, print (digits x 5))),
-    wrong (sigma x\ (inverse [ratio 1 1, ratio 0 1] (y\ y * y) Two x)), wrong (sigma x\ (cut [ratio 1 1] (p\ q\ s\ s = left) x)),
+    Wrong = [ratio 1 1, ratio 0 1], wrong (sigma x\ (inverse Wrong (y\ y * y) Two x)), wrong (sigma x\ (cut Wrong (p\ q\ s\ s = left) x)),
     wrong (sigma x\ (cut [ratio 0 1, ratio 1 1] (p\ q\ s\ fail) x, print (digits x 5))).

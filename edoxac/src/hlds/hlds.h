@@ -297,6 +297,7 @@ struct Module {
     int Line = 0;
   };
   std::vector<Check> Checks;
+  std::set<std::string> Reals;    // the names of the real numbers in its text (check/reals.cc)
   std::set<std::string> InMacros; // the names in the bodies of its macros
   bool IsLibrary = false;
 

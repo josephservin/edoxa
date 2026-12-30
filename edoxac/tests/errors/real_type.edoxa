@@ -1,0 +1,4 @@
+-- rcons [A, B] M: M is a creal
+module real_type.
+type main  o.
+main :- print (digits (rcons [0, 1] "a") 3), nl.

@@ -455,6 +455,33 @@ public:
            ctors(*T, N).empty() && funcs(*T, N).size() > 1 && severalResults(funcs(*T, N));
   }
 
+  // ---- rcons -----------------------------------------------------------------
+  //
+  // rcons [A, B] M stands for a number, and M is computed when more than [A, B] is asked for, as in LRT.
+  // The function has a goal there, and rcons [A, B] M is rcons [A, B] (x\ x = M)
+
+  static bool byName(const PredDecl *P) { return P && P->IsFunc && P->Name == "rcons" && P->Module == "creals"; }
+
+  int Delayed = 0;
+  void delay(Term &T, Clause &C) {
+    TermP &M = T.Args[1];
+    const TypeP &Real = T.Fn->ArgTypes.back();
+    std::string X = "Rcons$" + std::to_string(++Delayed);
+    auto Lam = std::make_shared<Lambda>();
+    Lam->Line = T.Line;
+    Lam->Decided = true;
+    Lam->Params.push_back(Term::var(X, T.Line));
+    Lam->Modes.push_back(Mode{true, nullptr});
+    Lam->Body = Goal::make(Goal::Unify, T.Line);
+    Lam->Body->A = Lam->Params[0];
+    Lam->Body->B = M;
+    Lam->Body->EqType = Real;
+    C.VarTypes[X] = Real;
+    M = Term::app("$lambda", {}, T.Line);
+    M->R = Term::RLambda;
+    M->Lam = Lam;
+  }
+
   // ---- terms ---------------------------------------------------------------
 
   Envs args(const std::vector<TermP> &As, size_t From, const std::vector<TypeP> &Ts, Envs In) {
@@ -650,6 +677,9 @@ public:
       for (PredDecl *F : Fs) {
         Env E = E0;
         std::vector<TypeP> Inst = instantiateCall(F, E, T.get(), false, T->Line);
+        if (byName(F)) {
+          Inst[1] = Inst.back(); // an expression, of which delay makes the goal
+        }
         if (!unify(Inst.back(), Expected, E)) {
           fail(T->Line, "function " + T->Name + "/" + std::to_string(N) + " returns " +
                             show(Inst.back(), E) + " but " + show(Expected, E) + " is expected");
@@ -1079,6 +1109,9 @@ public:
       T->Fn = D.second.P;
       if (T->Qualified && (T->Ct || T->Fn)) { // from here on its declaration counts
         T->Name = T->Ct ? T->Ct->Name : T->Fn->Name;
+      }
+      if (T->R == Term::RFunc && byName(T->Fn)) {
+        delay(*T, C);
       }
     }
     std::vector<std::pair<int, std::string>> Bads; // in the order of the text, not of the addresses

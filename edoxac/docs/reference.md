@@ -2862,12 +2862,11 @@ that changes a buffer, and the program is refused.
 
 ### 14.19 Real numbers that can be kept
 
-`accumulate creals` gives the type `creal`. A `precise` has a meaning only inside of `approximate`. A `creal` is the number itself, that is, how to
+The type `creal` is a part of the language, as the processes are: a program that uses it needs no `accumulate`. A `precise` has a meaning only inside of `approximate`. A `creal` is the number itself, that is, how to
 compute it: it can be made anywhere, put into a list or sent to a process, and asked for any number of digits later.
 
 ```edoxa
 module kept.
-accumulate creals.
 
 type main  o.
 main :-
@@ -2889,6 +2888,8 @@ main :-
 | `compare_within X Y Eps` | `less`, `greater`, `near` (no further apart than Eps, perhaps equal), or `undecided` if 2^20 bits do not suffice |
 | `precise_of X` | X as a `precise`, inside of `approximate` |
 
+- **No `accumulate`.** A module that uses one of the names `creal`, `creal_ratio`, `creal_pi`, `rcons`, `rtail`, `rtest`, `rlimit`, and sees no declaration of it, gets the library module `creals` with all names of this section and
+  the literals. A module that declares the name itself, or accumulates one that does, keeps its own. Programs that use none of them pay nothing; the others take about half a second longer to compile. `accumulate creals` may still be written.
 - **Every answer is true of the number**, but the interval may be narrower than asked for, if more is known from a request before.
 - **A literal needs a type.** In `X * 2` the 2 is a `creal` because X is one. Where nothing says so, write `creal 2`: `sqrt (creal 2)`.
 - **There is no `<`**, `=` between two numbers is an error, and so is sorting them (§13.10): for equal numbers no number of digits suffices. Use `compare_within`.
@@ -2914,25 +2915,34 @@ main :-
 **The constructs of LRT**, the language for real numbers of Marcial-Romero and Escardó, work on `creal` too. With them a program gives a number bit by bit, and may call itself for the rest for ever:
 
 ```edoxa
-type average  creal -> creal -> creal -> o.            -- (X + Y) / 2, for X and Y in [-1, 1]
-average X Y Z :-
-    third_of X I, third_of Y J, S = I + J,
-    rcons [ratio (S - 4) 4, ratio S 4] (average (rtail (third I) X) (rtail (third J) Y)) Z.
-type third_of  creal -> int -> o.                      -- 0: in [-1, 0]; 1: in [-1/2, 1/2]; 2: in [0, 1]
-third_of X I :-
-    once (rtest (ratio (~ 1) 2) (ratio 0 1) X S),
-    ( S = left -> I = 0 ; once (rtest (ratio 0 1) (ratio 1 2) X S1), ( S1 = left -> I = 1 ; I = 2 ) ).
-func third  int -> list rational.
-third I = [ratio (I - 2) 2, ratio I 2].
+func one  creal.
+one = rcons [0, 1] one.                                 -- the number x with x = (x + 1) / 2
+
+func average  creal -> creal -> creal.                  -- (X + Y) / 2, for X and Y in [-1, 1]
+average X Y = rcons [(I + J - 4) / 4, (I + J) / 4]
+                    (average (rtail (third I) X) (rtail (third J) Y)) :-
+    I = third_of X, J = third_of Y.
+func third_of  creal -> rational.                       -- 0: in [-1, 0]; 1: in [-1/2, 1/2]; 2: in [0, 1]
+third_of X = ( if rtest (~ 1 / 2) 0 X then 0
+               else ( if rtest 0 (1 / 2) X then 1 else 2 ) ).
+func third  rational -> list rational.
+third I = [(I - 2) / 2, I / 2].
 ```
 
 | Name | Meaning |
 |---|---|
-| `rcons [A, B] G X` | X is A where the goal G gives -1, B where it gives 1, and in proportion between; what G gives is cut off at -1 and 1. The bounds are `rational`, -1 =< A =< B =< 1 |
+| `rcons [A, B] M` | the number that is A where M is -1, B where M is 1, and in proportion between; M is cut off at -1 and 1. M is an expression that is computed later, if more than [A, B] is asked for. The bounds are `rational`, -1 =< A =< B =< 1 |
+| `rcons [A, B] G X` | the same with a goal: X is A where the goal G gives -1, B where it gives 1, and in proportion between; what G gives is cut off at -1 and 1. The bounds are `rational`, -1 =< A =< B =< 1 |
 | `rtail [A, B] X` | the inverse: -1 below A, 1 above B, in proportion between; A < B |
-| `rtest L R X S` | S is `left`, a right answer if X < R, or `right`, one if X > L; both, one after the other, if both are known to be right. L < R |
+| `rtest L R X` | a condition, L < R. If it holds, X < R; if it does not, X > L. Between L and R either may come |
+| `rtest L R X S` | the same with the answer: S is `left`, a right answer if X < R, or `right`, one if X > L; both, one after the other, if both are known to be right. L < R |
 | `rlimit F` | `limit F` under its name in this family |
 
+- **Only `rcons` waits.** All other arguments are computed where they stand, as everywhere in Edoxa. So `one = rcons [0, 1] one` is a number, but `x = rtail [0, 1] x` calls itself for ever, and so does a function that calls itself outside of an `rcons`.
+  `M` must only compute (§14.17), and its variables must have their values where the `rcons` stands. A number is defined by itself through a function, as `one`: `X = rcons [0, 1] X` is an error when it runs.
+- **Bounds that are written out are checked by the compiler**: an interval with A > B, or outside of [-1, 1], in `rcons`; also A = B in `rtail`; L >= R in `rtest`; A >= B in `cut` and `inverse`. `0.5`, `1 / 4`, `ratio 1 4` and `~ 1` are written out;
+  a variable is not, and then it is an error when the program runs.
+- **A condition is asked anew each time.** For X between L and R, `rtest L R X` may hold in one place and not in another. To use one answer twice, take the form with S.
 - **No bit too many.** G runs only when more than [A, B] is asked for, and only once: its number is kept, with the choices of its tests. `rtest` asks for 1, 2, 3... bits until it can tell. So `loop X :- loop X.` in
   an `rcons` does no harm to a test that [A, B] decides.
   Nor to an `rtail` that cuts all of [A, B] off: `rtail [ratio 0 1, ratio 1 1] X` is -1 if X is between -1 and -1/2, whatever G does. The steps are whole bits: an interval a hair wider than 2^-n may be asked for the next bit.
@@ -2974,7 +2984,8 @@ inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X                       
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | an incomparable type | `=` between two terms of it (§13.10) |
 | `literals f` | f is no function of the module from `int`, from `string`, or from `string` and `int`, to a kind of the module (§13.11) |
-| a goal that is run several times | in `approximate` and `evaluate`, it does more than compute (§14.17) |
+| a goal that is run later or several times | in `approximate`, `evaluate` or `rcons`, it does more than compute (§14.17) |
+| bounds of real numbers | `rcons [0.5, 0.25] M`, `rtail [0, 0] X`, `rtest 1 0 X` (§14.19) |
 | a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |
 | a constraint | `constrain` with something else than comparisons of `int` (§14.12) |
 | blocks | an unknown template; a world not in its state; a nominal not in every state |

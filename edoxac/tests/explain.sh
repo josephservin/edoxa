@@ -16,15 +16,17 @@ one() { # file option
   if diff -u "$o.want" "$o.got" > "$o.diff"; then echo "ok    $n $2"; else echo "FAIL  $n $2"; head -20 "$o.diff"; fi
   rm -f "$o"
 }
-if [ "$1" = one ]; then one "$2" "$3"; exit; fi
+# one after the other: a program may write files, and both copies would write the same ones
+if [ "$1" = one ]; then f=$2; shift 2; for o; do one "$f" "$o"; done; exit; fi
 rm -rf "$OUT"; mkdir -p "$OUT"
 # tls needs certificates, ffi a file to link; memory needs options
 for f in tests/*.edoxa examples/*.edoxa; do
   case $(basename "$f" .edoxa) in tls | ffi | memory) continue ;; esac
-  echo "$f --explain-main"
+  o=--explain-main
   # its proofs say what is not looked into
-  case $f in tests/explain_*test.edoxa | tests/because_test.edoxa | tests/why_test.edoxa) ;; *) echo "$f --explain-main=all" ;; esac
-done | xargs -P "${JOBS:-4}" -n 2 sh -c 'sh tests/explain.sh one "$1" "$2" > "$0/$(basename "$1")$2.log" 2>&1' "$OUT"
+  case $f in tests/explain_*test.edoxa | tests/because_test.edoxa | tests/why_test.edoxa) ;; *) o="$o --explain-main=all" ;; esac
+  echo "$f $o"
+done | xargs -P "${JOBS:-4}" -L 1 sh -c 'sh tests/explain.sh one "$@" > "$0/$(basename "$1").log" 2>&1' "$OUT"
 cat "$OUT"/*.log
 echo "$(cat "$OUT"/*.log | grep -c '^ok ') passed, $(cat "$OUT"/*.log | grep -c '^FAIL ') failed"
 ! grep -q '^FAIL ' "$OUT"/*.log

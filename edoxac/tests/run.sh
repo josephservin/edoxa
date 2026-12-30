@@ -77,6 +77,8 @@ again creals_lrt_test --quantum 50
 again creals_lrt_programs_test --quantum 50
 again creals_lrt_programs_test --workers 8 --quantum 100
 again creals_papers_test --workers 8 --quantum 100
+again lrt_language_test --gc-stress
+again lrt_language_test --workers 8 --quantum 100
 again lrt_test --quantum 50
 again lrt_test --gc-stress
 again lrt_test --workers 8 --quantum 100

@@ -1,0 +1,10 @@
+real_bounds.edoxa:5: error: rcons: an interval is [A, B] with -1 =< A =< B =< 1, not [1/2, 1/4]
+real_bounds.edoxa:7: error: rtail: an interval is [A, B] with -1 =< A < B =< 1, not [1/2, 1/2]
+real_bounds.edoxa:7: error: rcons: an interval is [A, B] with -1 =< A =< B =< 1, not [0, 2]
+real_bounds.edoxa:7: error: rtail: an interval is [A, B] with -1 =< A < B =< 1, not [-3, 0]
+real_bounds.edoxa:9: error: rtest: the first bound must be below the second, but 1 > 1/2
+real_bounds.edoxa:10: error: rtest: the first bound must be below the second, but 0 = 0
+real_bounds.edoxa:11: error: rtest: the first bound must be below the second, but 1/2 > 1/4
+real_bounds.edoxa:11: error: rcons: an interval is [A, B] with -1 =< A =< B =< 1, not [1, -1]
+real_bounds.edoxa:11: error: cut: an interval is [A, B] with A < B, not [1, 0]
+real_bounds.edoxa:12: error: rcons: an interval is [A, B], not a list of 1

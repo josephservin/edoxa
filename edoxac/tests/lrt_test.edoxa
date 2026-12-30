@@ -38,5 +38,5 @@ main :-
     show (x\ sigma y\ (top y, ( not (rtest (ratio 99 100) (ratio 999 1000) y left) -> x = u 1 1 ; x = u 0 1 ))),
     try (x\ x = evaluate (y\ y = u 3 2) (ratio 1 10)),
     try (x\ x = evaluate (cons [ratio 1 2, ratio 0 1] top) (ratio 1 10)),
-    try (x\ x = evaluate (y\ sigma s\ (rtest (ratio 1 2) (ratio 0 1) (u 0 1) s, y = u 0 1)) (ratio 1 10)),
+    try (x\ x = evaluate (y\ sigma s\ (sigma l\ (l = ratio 1 2, rtest l (ratio 0 1) (u 0 1) s), y = u 0 1)) (ratio 1 10)),
     ( evaluate (cons half_line (y\ fail)) (ratio 1 10) = _ -> print "wrong" ; print "false" ), nl.

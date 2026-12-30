@@ -1,0 +1,15 @@
+-- A program may use the names of the real numbers for something else: then it does not get the library of creal,
+-- and also not its other names, such as the kind side
+module real_names_test.
+
+kind creal  type.
+type euro, pound  creal.
+kind side  type.
+type left, right  side.
+type rtest  int -> side -> o.
+rtest N S :- ( N < 0 -> S = left ; S = right ).
+func rcons  creal -> list creal -> list creal.
+rcons X Xs = [X | Xs].
+
+type main  o.
+main :- rtest 3 S, print S, nl, print (rcons euro (rcons pound [])), nl.

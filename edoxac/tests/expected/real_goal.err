@@ -1,0 +1,1 @@
+real_goal.edoxa:5: error: rcons runs its goal several times, so the goal must only compute; it reaches g, print, which does more than compute

@@ -1,0 +1,7 @@
+-- For lrt_language_test: a module that uses the real numbers in a macro and in a function
+module lrt_macros.
+
+macro upper_half X = rcons [0, 1] X.
+
+func golden  creal.
+golden = (1 + sqrt 5) / 2.
