@@ -1,0 +1,57 @@
+-- A real number given by a cut, after Marshall (A. Bauer, P. Taylor), as a program of LRT: PLAN.md, "Numbers given by a cut".
+--   cut.edoxa sqrt|cube|solve|fcube|fsolve PLACES
+module cut.
+accumulate creals, exact_reals.
+
+-- cut [A, B] Side X: the number X between A and B of which Side P Q S tells, for any rationals P < Q, that X < Q (left) or that X > P
+-- (right). The caller answers for this. Each step keeps 5/8 of the interval
+type cut  list rational -> (rational -> rational -> side -> o) -> creal -> o.
+cut [A, B] Side X :-
+    H = (B - A) / ratio 2 1, M = (A + B) / ratio 2 1, digit (p\ q\ s\ Side (H * p + M) (H * q + M) s) D, X = creal_ratio H * D + creal_ratio M.
+type digit  (rational -> rational -> side -> o) -> creal -> o.
+digit Side D :-
+    once (Side (ratio (~ 1) 4) (ratio 1 4) S),
+    ( S = left -> Ab = [ratio (~ 1) 1, ratio 1 4] ; Ab = [ratio (~ 1) 4, ratio 1 1] ),
+    Ab = [A, B], H = (B - A) / ratio 2 1, M = (A + B) / ratio 2 1,
+    rcons Ab (digit (p\ q\ s\ Side (H * p + M) (H * q + M) s)) D.
+
+-- X < V or X > U, for real numbers U < V: the test with bounds that are not rational. It is a program of LRT too
+type apart  creal -> creal -> creal -> side -> o.
+apart U V X S :- rtest (ratio 1 4) (ratio 3 4) ((X - U) / (V - U)) S.
+
+-- the number in [A, B] at which the increasing function F has the value Y
+type inverse  list rational -> (creal -> creal) -> creal -> creal -> o.
+inverse Ab F Y X :- cut Ab (p\ q\ s\ apart (F (creal_ratio p)) (F (creal_ratio q)) Y s) X.
+
+-- The same, faster (J. Abbott's quadratic interval refinement): where a straight line through the ends has the value Y, an interval of
+-- 2^(1 - K) of the length is tried. Two tests say whether X is in it; then K is doubled, else 5/8 are kept and K is halved. The guess
+-- proves nothing, the tests do
+type fast_inverse  list rational -> (creal -> creal) -> creal -> creal -> o.
+fast_inverse [A, B] F Y X :- refine A B 2 F Y D, X = creal_ratio ((B - A) / ratio 2 1) * D + creal_ratio ((A + B) / ratio 2 1).
+type refine  rational -> rational -> int -> (creal -> creal) -> creal -> creal -> o.
+refine A B K F Y D :-
+    W = B - A, Cell = W / (ratio 2 1 ^ K), FA = F (creal_ratio A),
+    ( approximation ((Y - FA) / (F (creal_ratio B) - FA)) (ratio 1 2 ^ (K + 2)) = between L U,
+      G = A + Cell * ratio (nearest ((L + U) / ratio 2 1 * (ratio 2 1 ^ K))) (big 1),
+      in_cell A B G Cell F Y ->
+        A1 = max A (G - Cell), B1 = min B (G + Cell), K1 = min 4096 (2 * K)
+    ; P = A + W * ratio 3 8, Q = A + W * ratio 5 8, once (apart (F (creal_ratio P)) (F (creal_ratio Q)) Y S), K1 = max 1 (K div 2),
+      ( S = left -> A1 = A, B1 = Q ; A1 = P, B1 = B ) ),
+    rcons [(A1 - A) / W * ratio 2 1 - ratio 1 1, (B1 - A) / W * ratio 2 1 - ratio 1 1] (refine A1 B1 K1 F Y) D.
+type in_cell  rational -> rational -> rational -> rational -> (creal -> creal) -> creal -> o.
+in_cell A B G Cell F Y :-
+    Half = Cell / ratio 2 1,
+    ( G - Cell =< A -> true ; once (apart (F (creal_ratio (G - Cell))) (F (creal_ratio (G - Half))) Y S1), S1 = right ),
+    ( G + Cell >= B -> true ; once (apart (F (creal_ratio (G + Half))) (F (creal_ratio (G + Cell))) Y S2), S2 = left ).
+func nearest  rational -> bigint.
+nearest Q = floor (Q + ratio 1 2).
+
+type main  o.
+main :-
+    program_args [K, Ns], string_to_int Ns N, Two = creal 2,
+    ( K = "sqrt" -> cut [ratio 0 1, ratio 2 1] (p\ q\ s\ rtest (p * p) (q * q) Two s) X
+    ; K = "cube" -> inverse [ratio 0 1, ratio 2 1] (x\ x * x * x) Two X
+    ; K = "fcube" -> fast_inverse [ratio 0 1, ratio 2 1] (x\ x * x * x) Two X
+    ; K = "fsolve" -> fast_inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X
+    ; inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X ),
+    print (digits X N), nl.

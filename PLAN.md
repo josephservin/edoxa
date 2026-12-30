@@ -824,6 +824,61 @@ takes for granted that a node has one value, and this program breaks that. `appr
      with real numbers. (`_cons_` cannot be a name: a word that begins with `_` is a variable.) Step 2 uses these names already; the module `lrt` keeps the old ones;
    - *types, decided by the user on 2026-12-29:* **`real` stays the type of the floating-point numbers, and `creal` is the type of the exact ones.** So the type `real` of the grammar above is `creal` in Edoxa.
 
+### Numbers given by a cut
+
+*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); nothing in the library yet. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
+
+**Why.** Today a number comes from operations, from `limit`, or digit by digit from `rcons`. A root of an equation or the inverse of a function needs an algorithm of its own each time. In Marshall (A. Bauer, P. Taylor) a number is given
+by what lies below and above it: √a is the x with x² < a on one side and x² > a on the other. That suits a logic language, which says what is wanted.
+
+**What is different here.** Marshall gives two predicates, each of which may run for ever, so both have to be tried in turns. That is the parallelism which LRT leaves out. We ask for one goal that always ends:
+
+```text
+type cut      list rational -> (rational -> rational -> side -> o) -> creal -> o.
+cut [A, B] Side X         -- for rationals P < Q, Side P Q S says that X < Q (left) or that X > P (right)
+sqrt 2:                   cut [0, 2] (p\ q\ s\ rtest (p * p) (q * q) (creal 2) s) X
+```
+
+That is `rtest` for a number which is not there yet: a number is known if it can be tested. Where both answers are right, either may come; `rcons` runs its goal once, so the choice stays and X is one number.
+
+**It is a program of LRT, not a new construct.** With [-1, 1] and the test at -1/4 and 1/4: `left` gives `rcons [-1, 1/4]` of the rest, `right` gives `rcons [-1/4, 1]`. So each step keeps 5/8, and soundness, coherence and completeness hold as they are proved:
+if `Side` always ends, X converges. Also a test with real bounds U < V is one: `apart U V X` is `rtest 1/4 3/4 ((X - U) / (V - U))`. So the core stays as it is.
+
+**Inverse functions.** `inverse [A, B] F Y X`: the X in [A, B] with F X = Y, for F strictly increasing. Side P Q is `apart (F P) (F Q) Y`. F need not have a derivative.
+
+**Fast.** Each step above gains 0.7 bits and costs a run. The remedy is *quadratic interval refinement* (J. Abbott): guess, by the straight line through the ends, an interval 2^K times narrower; two tests say if X is in it; if so K is doubled,
+else 5/8 are kept and K is halved. The guess proves nothing, the tests do: a bad one costs time, never a wrong digit.
+
+Measured on 2026-12-30 (M3 Max, whole programs, best of 5, digits checked with Python's `decimal`), in ms:
+
+| Places | ∛2, plain | ∛2, fast | ∛2 as exp (log 2 / 3) | x = cos x, plain | x = cos x, fast |
+|---:|---:|---:|---:|---:|---:|
+| 40 | 34 | 4 | 5 | 55 | 7 |
+| 160 | 622 | 5 | 5 | 836 | 12 |
+| 1,000 | | 6 | 6 | | 23 |
+| 3,000 | | 8 | 8 | | 64 |
+
+(The third column was measured best of 3, while the Linux tests ran.) Right as well: x³ = 0, where the tangent is flat; exp (200 (x - 1)) = 1/3, which is steep; x² = 0 at the end of the interval.
+
+**What can go wrong.** If Y is not between F A and F B, or `Side` lies, X is a number all the same, and mostly an end of the interval: x² = -1 on [0, 1] gives 0. That cannot be tested in general, for F A = Y cannot be. But Y < F A can, if it is so by more than a
+given width. Clerical's semantics counts a program with a wrong limit as erroneous, for a similar reason.
+
+**A mistake found on the way, in `rtest`** (repaired 2026-12-30, `until_double` in `edoxac/lib/precise_reals.edoxa`; test in `creals_lrt_test`): if a run on a `creal` stopped for a divisor that 64 bits cannot tell from 0, the next one had more bits, but found the
+operands known with 64 and used them again, until it gave up. Now it asks them for more too.
+
+**Decisions proposed**
+
+1. *Two names:* `cut [A, B] Side X` for any number that can be tested, and `inverse [A, B] F Y X` for increasing functions, always fast. For a decreasing F, give `x\ ~ (F x)` and `~ Y`.
+2. *In `creals`*, with any rational A < B, not only within [-1, 1].
+3. *`inverse` checks its ends* once, to a small width: an error if Y lies outside by more than that. The manual says what is not found.
+4. *No `cut` with two predicates.* It would need a run in turns. If it is wanted some day, it is a construct on processes, as Clerical's `case`, and not part of LRT.
+
+**Steps**
+
+1. `cut` and `inverse` in `creals`, tests (random polynomials against exact arithmetic, flat, steep and end-point cases), reference §14.19.
+2. Lean: `cut` converges if `Side` always ends, and X lies on the side that each answer says. From `Lrt.lean` and `LrtComplete.lean`, without new rules.
+3. Paper: the example, and Marshall in the related work.
+
 ### Buffers: numbers that are changed in place
 
 *Status: designed and approved 2026-12-28; steps 1 to 4 done.*

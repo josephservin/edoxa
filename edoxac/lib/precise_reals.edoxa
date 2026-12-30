@@ -408,7 +408,9 @@ until F N K P Step B Enough A :-
     ; until F N K (P + Step) (2 * Step) (4 * B) Enough A ).
 private type until_double  (int -> creal_node -> precise) -> creal_node -> int -> (rational -> rational -> A -> o) -> A -> o.
 until_double F N P Enough A :-
-    ( look F P N P 1 9 = found X -> ends X Lo Hi, ( Enough Lo Hi A0 -> A = A0 ; until_double F N (2 * P) Enough A ) ; error undecided ).
+    ( P > most -> error undecided
+    ; look F P N P 1 0 = found X, ends X Lo Hi, Enough Lo Hi A0 -> A = A0
+    ; until_double F N (2 * P) Enough A ).           -- also if the run stopped: with P bits its operands are known, and would not be computed again
 private func undecided  string.
 undecided = "rtest: 2^20 bits do not suffice; is something divided by zero?".
 -- The ball is wrong by 2^-K, or a little more because of rounding: by no more than 5/4 of it

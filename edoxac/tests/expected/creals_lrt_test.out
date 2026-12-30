@@ -17,6 +17,7 @@ outside of [-1, 1]: the same
 average: 0.26666666666666666667
 averages: the same
 rlimit: the same
+right
 rcons [0, 1] <<closure>>
 rtail [0, 1] (sqrt (1/2))
 rtail [0, 1] (2 * rcons [1/4, 3/4] <<closure>> - 1)
