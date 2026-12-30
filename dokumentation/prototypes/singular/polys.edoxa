@@ -1,0 +1,98 @@
+-- Prototype: polynomials over the rational numbers, and Singular as the program that computes with ideals.
+-- See PLAN.md, "Polynomials and Singular".
+module polys.
+accumulate rationals, lists.
+
+private kind factor ::= factor string int.                     -- x^3; the exponent is positive
+private kind part   ::= part (list factor) rational.           -- never with the coefficient 0
+kind polynomial  type.
+private type made  list part -> polynomial.                          -- in a fixed order, so equal polynomials are equal terms
+
+literals whole_poly.
+func whole_poly  int -> polynomial.
+whole_poly N = constant (ratio N 1).
+func constant  rational -> polynomial.
+constant Q = (if Q = ratio 0 1 then made [] else made [part [] Q]).
+func variable  string -> polynomial.
+variable X = made [part [factor X 1] (ratio 1 1)].
+
+private type compare_factors  list factor -> list factor -> int -> o.      -- lexicographic; the greater one comes first
+compare_factors [] [] 0.
+compare_factors [] [_ | _] (~ 1).
+compare_factors [_ | _] [] 1.
+compare_factors [factor X I | Xs] [factor Y J | Ys] C :-
+    ( X = Y -> ( I = J -> compare_factors Xs Ys C ; I > J -> C = 1 ; C = ~ 1 ) ; X < Y -> C = 1 ; C = ~ 1 ).
+private type merge  list part -> list part -> list part -> o.
+merge [] Ys Ys.
+merge [X | Xs] [] [X | Xs].
+merge [part M A | Xs] [part N B | Ys] Zs :-
+    compare_factors M N C,
+    ( C = 1 -> Zs = [part M A | Rs], merge Xs [part N B | Ys] Rs
+    ; C = ~ 1 -> Zs = [part N B | Rs], merge [part M A | Xs] Ys Rs
+    ; S = A + B, merge Xs Ys Rs, ( S = ratio 0 1 -> Zs = Rs ; Zs = [part M S | Rs] ) ).
+private type join_factors  list factor -> list factor -> list factor -> o.
+join_factors [] Ys Ys.
+join_factors [X | Xs] [] [X | Xs].
+join_factors [factor X I | Xs] [factor Y J | Ys] Zs :-
+    ( X = Y -> K = I + J, Zs = [factor X K | Rs], join_factors Xs Ys Rs
+    ; X < Y -> Zs = [factor X I | Rs], join_factors Xs [factor Y J | Ys] Rs
+    ; Zs = [factor Y J | Rs], join_factors [factor X I | Xs] Ys Rs ).
+private type scaled  list part -> list factor -> rational -> list part -> o.
+scaled [] _ _ [].
+scaled [part M A | Xs] N B [part K C | Ys] :- C = A * B, join_factors M N K, scaled Xs N B Ys.
+private type product  list part -> list part -> list part -> o.
+product [] _ [].
+product [part M A | Xs] Ys Zs :- scaled Ys M A Us, product Xs Ys Vs, merge Us Vs Zs.
+
+func +  polynomial -> polynomial -> polynomial.
+made X + made Y = made Z :- merge X Y Z.
+func *  polynomial -> polynomial -> polynomial.
+made X * made Y = made Z :- product X Y Z.
+func ~  polynomial -> polynomial.
+~ made X = made Y :- scaled X [] (ratio (~ 1) 1) Y.
+func -  polynomial -> polynomial.
+- X = ~ X.
+func -  polynomial -> polynomial -> polynomial.
+X - Y = X + ~ Y.
+func /  polynomial -> rational -> polynomial.
+made X / Q = made Y :- scaled X [] (ratio 1 1 / Q) Y.
+func ^  polynomial -> int -> polynomial.
+X ^ N = Z :- ( N = 0 -> Z = constant (ratio 1 1) ; N = 1 -> Z = X ; Y = X ^ (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
+
+-- As Singular reads it, with every *
+func poly_to_string  polynomial -> string.
+poly_to_string (made Ps) = (if Ps = [] then "0" else S) :- map (P\ T\ T = part_text P) Ps Ts, S = join "+" Ts.
+private func part_text  part -> string.
+part_text (part M Q) = "(" ^ rational_to_string Q ^ ")" ^ factors_text M.
+private func factors_text  list factor -> string.
+factors_text [] = "".
+factors_text [factor X N | Fs] = "*" ^ X ^ "^" ^ int_to_string N ^ factors_text Fs.
+
+-- The value for one variable that has the value Q; the others may not occur
+func value  polynomial -> string -> rational -> rational.
+value (made Ps) X Q = V :- sum_at Ps X Q (ratio 0 1) V.
+private type sum_at  list part -> string -> rational -> rational -> rational -> o.
+sum_at [] _ _ S S.
+sum_at [part [] A | Ps] X Q S V :- sum_at Ps X Q (S + A) V.
+sum_at [part [factor X N] A | Ps] X Q S V :- sum_at Ps X Q (S + A * Q ^ N) V.
+
+-- Singular prints for each polynomial a line "p", and for each term a line with its coefficient and its exponents: no
+-- expression has to be read. A line "done" says that all went well, for Singular goes on after an error
+type singular  list string -> string -> list polynomial -> list polynomial -> o.
+singular Vars Does In Out :-
+    map (P\ T\ T = poly_to_string P) In Ts,
+    Text = "ring r=0,(" ^ join "," Vars ^ "),lp;ideal i=" ^ join "," Ts ^ ";ideal o=" ^ Does ^
+        ";int k;poly p;for(k=1;k<=size(o);k++){p=o[k];print(\"p\");while(p!=0){print(string(leadcoef(p))+\",\"+string(leadexp(p)));p=p-lead(p);}}print(\"done\");quit;",
+    run_cmd "Singular" ["-q", "-c", Text] _ Answer,
+    Lines = split "\n" (trim Answer),
+    read_polys Lines Vars Out.
+private type read_polys  list string -> list string -> list polynomial -> o.
+read_polys ["done"] _ [].
+read_polys ["p" | Ls] Vars [P | Ps] :- read_parts Ls Vars (whole_poly 0) P Rest, read_polys Rest Vars Ps.
+private type read_parts  list string -> list string -> polynomial -> polynomial -> list string -> o.
+read_parts [L | Ls] Vars S P Rest :-
+    ( ( L = "p" ; L = "done" ) -> P = S, Rest = [L | Ls]
+    ; split "," L = [C | Es], string_to_rational C Q, monomial Es Vars (constant Q) T, read_parts Ls Vars (S + T) P Rest ).
+private type monomial  list string -> list string -> polynomial -> polynomial -> o.
+monomial [] [] T T.
+monomial [E | Es] [X | Xs] T U :- string_to_int (trim E) N, monomial Es Xs (T * variable X ^ N) U.

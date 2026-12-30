@@ -1,0 +1,28 @@
+-- Where does the circle x^2 + y^2 = 1 meet the curve y = x^3? Singular removes a variable, and the root of what is left is a
+-- creal: the sign of a polynomial at a rational number is exact, so the test for cut always ends.
+module curve.
+accumulate polys, creals, rationals, lists.
+
+func x  polynomial.
+x = variable "x".
+func y  polynomial.
+y = variable "y".
+
+-- The only root of P in [A, B], where P has different signs at A and B
+type root  polynomial -> string -> list rational -> creal -> o.
+root P X [A, B] R :-
+    ( value P X A < 0 -> Q = P ; Q = ~ P ),
+    cut [A, B] (l\ r\ s\ (if value Q X ((l + r) / 2) < 0 then s = right else s = left)) R.
+-- A polynomial in one variable at a creal
+type show  polynomial -> o.
+show P :- print (poly_to_string P), nl.
+
+type main  o.
+main :-
+    show (2*x^2*y^3 - 5*x*y + 1), show (x/3 - y), show ((x + y)^2 - x^2 - 2*x*y - y^2),
+    ( (x + y)*(x - y) = x^2 - y^2 -> print "equal" ; print "different" ), nl,
+    I = [x^2 + y^2 - 1, y - x^3],
+    singular ["y", "x"] "std(i)" I G, forall (member P G) (show P),
+    singular ["y", "x"] "eliminate(i,y)" I [P], root P "x" [0, 1] R, print (digits R 30), nl,
+    print (digits (R^2 + (R^3)^2) 30), nl,
+    ( singular ["x"] "std(zz)" I _ -> print "an answer" ; print "no answer" ), nl.

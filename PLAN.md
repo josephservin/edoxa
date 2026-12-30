@@ -972,6 +972,65 @@ operands known with 64 and used them again, until it gave up. Now it asks them f
    `inverseP F y` is the x with f x = y, for a program F of a rising or falling f (`inverse_right`); the cube root of 1/8 as an example. Eleven deliberate mistakes each broke a proof. Not shown: that such an x exists, the error for a Y outside, and the fast version of the library, which chooses other bounds for the same tests.
 3. *Done 2026-12-30:* paper, section 9.4 and related work (Marshall, ERC, Clerical).
 
+### Polynomials and Singular
+
+*Asked for by the user on 2026-12-30. This is a design with a prototype (`dokumentation/prototypes/singular`); nothing is in the library.*
+
+**Aim.** Polynomials are written in Edoxa as in Singular, computed with exactly, and sent to Singular for what it does best: Gröbner bases, elimination, factors. What comes back is again a value of Edoxa, and its real roots are
+numbers of the type `creal`. That last step ties it to the main aim: *algebraic numbers in exact real arithmetic*.
+
+```prolog
+func x  polynomial.
+x = variable "x".
+
+I = [x^2 + y^2 - 1, y - x^3],          -- where the circle meets the cubic
+eliminate ["y"] I [P],                 -- Singular: x^6 + x^2 - 1
+root P "x" [0, 1] R,                   -- a creal
+print (digits R 30)                    -- 0.826031357654186955968987001998
+```
+
+The notation is that of Singular, since `^` binds as there (2026-12-30). Always write the `*`: `2x^2` is an error in Edoxa, and in Singular it is (2x)^2.
+
+**1. The type `polynomial`** (module `polynomials`; `poly` is taken, it is the type of the lists with elements of any type).
+
+- Coefficients are `rational`. A polynomial is a list of terms in a fixed order, without zeros. So equal polynomials are equal terms: `=` decides, `(x + y)*(x - y) = x^2 - y^2` holds, and nothing like `incomparable` is needed.
+- `+ - * ^ ~`, `/` by a `rational`, literals (`2`, and later `0.5`), `variable`, `coefficients`, `degree`, `derivative`, `substitute`, `value`, and printing without needless signs and ones (`2*x^2*y^3 - 5*x*y + 1`).
+- Variables are names, not positions. The order of the variables is given to Singular with each question and is not a part of the polynomial.
+
+**2. Singular as a program beside Edoxa**, as `clingo` is in `asp.edoxa`.
+
+- A question is one text: a ring, the ideal, the command, and a loop that prints each term as *coefficient, exponents*. So no expression has to be read back, and no option of Singular for printing matters.
+- Singular goes on after an error. So the text ends by printing `done`, and what comes back is read strictly: anything else is "no answer". Its message then belongs into the error.
+- Functions with types, not commands as strings: `groebner Order Vars I G`, `eliminate Vs I J`, `factors P Fs`, `normal_form P G R`. Singular can start programs, so a text from outside must never become a command; names of variables are checked.
+- *Missing in the runtime:* `run_cmd` cannot write to the standard input of a program. The prototype passes the question as an argument, which the system limits (1 MB on macOS). First step: `run_cmd` with an input, also useful for `asp`,
+  which now writes to a fixed file in `/tmp`, so that two programs can disturb each other.
+- Starting Singular takes about 10 ms. A process that stays open for many questions comes later, if it is needed.
+- Not `libSingular`: it is C++ with its own memory and global state, and its licence (GPL) would then hold for programs that contain it. A program that runs beside ours has neither problem. Without Singular, everything but section 2 works.
+
+**3. Roots as `creal`.** For a polynomial with rational coefficients the sign at a rational number is computed exactly. So for an interval [A, B] with one root and different signs at the ends, the test that `cut` wants (is x < q, or x > p?) always ends and is
+always right. The root needs no approximation, no derivative and no assumption by the programmer.
+
+- `real_roots P Rs`: all real roots, each once, in order. Take away multiple factors (gcd of P and P'), then separate the roots with Sturm's sequence. Both need only polynomials in one variable, so no Singular.
+- Speed: `cut` gains 0.7 bits with each test. The quick guess of `inverse` should be used here too; it only proposes, the exact sign decides.
+- Systems with finitely many solutions: a lexicographic basis often has the form P(x), y - f(x), z - g(x). Then the other coordinates are polynomials in the root, as in the example. Otherwise an error at first.
+
+**4. Must Singular be believed?** Not for everything. If G comes with a matrix T such that G = I T (`liftstd`), Edoxa multiplies and sees that each element of G is in the ideal; that each element of I reduces to 0 by G it can compute as well. Together: both
+generate the same ideal. Factors are multiplied. That is a proof for this one answer, and fits with `proofs.edoxa`. (Not covered by that: that G is a Gröbner *basis*, for which the S-polynomials would have to be reduced too, and that a factor has no factors.)
+
+**Steps.** 1. `run_cmd` with an input. 2. `polynomials`, with tests against Singular on random polynomials. 3. `real_roots` as `creal`. 4. `singular`, tests only where it is installed, as with `clingo`. 5. The checks of section 4.
+Steps 2 and 3 are of use without Singular, and 3 is the one that serves the main aim.
+
+**Decided by the user on 2026-12-30.** `real_roots` first; of Singular's computations, Gröbner bases first; coefficients modulo a prime and with parameters are needed too.
+
+**5. Other coefficients.** They belong to the question, not to the type: `over Ring` with `rationals`, `modulo 7` or `with_parameters ["a", "b"]`. So there is one type `polynomial`, and one set of operators.
+
+- *Modulo a prime p:* `reduced 7 P` has the coefficients 0 to 6 and is again a `polynomial`; an error if 7 divides a denominator. Singular gets the ring `7,(x,y),lp`, and its answers are reduced.
+- *Parameters:* a parameter is a variable in Edoxa; only the ring says that one may divide by it: `(0,a),(x,y),lp`. The coefficients of an answer are then fractions in a. Each element of a basis may be multiplied by its common denominator,
+  which is not 0 in that field, and is a `polynomial` in a, x, y again. Such a basis holds for all but a few values of a; the caller has to know that, and the common factors that were divided away should come with the answer.
+
+**What the prototype shows** (`curve.edoxa`): the three polynomials of the example in Singular's notation; (x + y)^2 - x^2 - 2xy - y^2 is 0; the basis and the elimination; the root with 30 places right (compared with Newton's method in Python); x^2 + y^2 = 1 to 30
+places; a wrong command gives no answer. The whole program takes 0.17 s with two bases and one error, that is three starts of Singular. Large polynomials have not been tried.
+
 ### Buffers: numbers that are changed in place
 
 *Status: designed and approved 2026-12-28; steps 1 to 4 done.*
