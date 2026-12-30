@@ -261,6 +261,13 @@ struct DebugInfo {
 };
 std::unique_ptr<DebugInfo> Dbg;
 
+// A number for the predicate of a closure, the same for all its procedures (modes);
+// 0 if there is only one
+int closureId(const PredDecl *F) {
+  static std::map<const PredDecl *, int> Ids;
+  return F->Modes.size() < 2 ? 0 : Ids.insert({F, (int)Ids.size() + 1}).first->second;
+}
+
 // How the runtime may treat a closure of F (see edoxa_closure): 2 when its code
 // is a single clause that only builds a term
 int closureKind(const PredDecl *F) {
@@ -887,7 +894,7 @@ public:
       Function *Dir = DirectOf(F, T->ProcIx);
       Value *DirV = Dir ? (Value *)Dir : (Value *)ConstantPointerNull::get(ptrTy());
       return Builder.CreateCall(rt("edoxa_closure"), {Cps, DirV, i32c((int)F->arity()),
-                                                     i32c((int)Args.size()), array(Args), i32c(closureKind(F))});
+                                                     i32c((int)Args.size()), array(Args), i32c(closureKind(F) | closureId(F) << 2)});
     }
     if (T->R == Term::RFunc || T->R == Term::RApply || T->R == Term::RLambda) {
       LogErrorAt(P.File, T->Line, "internal error: unflattened term " + T->str());

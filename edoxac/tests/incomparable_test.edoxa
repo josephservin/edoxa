@@ -53,7 +53,7 @@ main :-
     try "two terms" (same (half 1) (over 2 4)),
     try "not" (not (same (half 1) (half 1))),
     try "member" (member (half 1) [nothing, half 2]),
-    try "a call with the result" (twice (half 1) (over 2 2)),
+    try "a call with the result" (on (y\ twice (half 1) y) (over 2 2)),           -- without on: refused by the compiler
     try "inside of a term" (same (many [half 1]) (many [half 1])),
     try "comparable terms" (same (box 1 2) (box 1 2)),
     try "a constructor of the same name" (others (whole 1) (whole 1)),

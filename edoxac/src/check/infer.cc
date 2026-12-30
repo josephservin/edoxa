@@ -157,7 +157,7 @@ public:
         return R;
       }
     }
-    if (P->Dynamic || (P->IsLambda && !Shadow)) {
+    if (P->Dynamic) {
       In.assign(P->arity(), false); // generic
     }
     auto &M = Procs[P];
@@ -312,20 +312,33 @@ public:
     }
   }
 
-  // Closures in a term use the generic procedure of their predicate
-  void closures(const TermP &T) {
+  // Closures in a term: nothing is known of the arguments that they are called
+  // with, but what they capture stays ground if it is so in S. Without S they
+  // use the generic procedure of their predicate. The runtime takes closures
+  // of the same predicate for the same code, whatever the procedure is.
+  void closures(TermP &T, const GState *S = nullptr) {
     if (T->K != Term::Functor || Current->Shadow) {
       return;
     }
-    if (T->R == Term::RClosure) {
-      if (T->Fn->Foreign.empty()) {
-        T->ProcIx = get(T->Fn, Pattern(T->Fn->arity(), false))->Ix;
-      } else {
-        T->ProcIx = 0;
+    int Ix = 0;
+    if (T->R == Term::RClosure && T->Fn->Foreign.empty()) {
+      Pattern In(T->Fn->arity(), false);
+      for (size_t I = 0; S && I < T->Args.size(); ++I) {
+        In[I] = ground(T->Args[I], *S);
       }
+      Ix = get(T->Fn, In)->Ix;
     }
-    for (auto &A : T->Args) {
-      closures(A);
+    if (T->R == Term::RClosure && T->ProcIx != Ix) {
+      T = std::make_shared<Term>(*T); // the other modes share the term
+      T->ProcIx = Ix;
+    }
+    for (size_t I = 0; I < T->Args.size(); ++I) {
+      TermP A = T->Args[I];
+      closures(A, S);
+      if (A != T->Args[I]) {
+        T = std::make_shared<Term>(*T);
+        T->Args[I] = A;
+      }
     }
   }
 
@@ -547,8 +560,8 @@ public:
       S.Unreachable = true;
       return;
     case Goal::Unify: {
-      closures(G->A);
-      closures(G->B);
+      closures(G->A, &S);
+      closures(G->B, &S);
       bool GA = ground(G->A, S), GB = ground(G->B, S);
       G->GroundA = GA; // for the code (the last pass is the one that counts)
       G->GroundB = GB;
@@ -605,7 +618,7 @@ public:
           }
           continue;
         }
-        closures(A);
+        closures(A, &S);
       }
       if (!P) {
         return;
@@ -669,7 +682,7 @@ public:
     }
     case Goal::HOCall: {
       for (auto &A : G->Args) {
-        closures(A);
+        closures(A, &S);
       }
       if (G->Name == "$apply") {
         bool AllIn = true;
@@ -778,7 +791,7 @@ public:
       CurClause = &Cl;
       GState S;
       for (size_t I = 0; I < Cl.Head.size(); ++I) {
-        closures(Cl.Head[I]);
+        closures(D.Clauses[C]->Head[I]);
         if (P->In[I]) {
           makeGround(Cl.Head[I], S);
         }

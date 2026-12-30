@@ -86,6 +86,8 @@ struct edoxaTerm {
     const char *cname; // struct without arguments: its name; handle: the object
     int64_t stamp;    // T_REF: the constants of pi it may contain are those
                       // with a stamp <= this
+    int64_t pred;     // closure: the number of its predicate, 0 if that has
+                      // one procedure
     Channel *chan;
     edoxaTerm *body;   // T_APP of arity 0 or -1
   };

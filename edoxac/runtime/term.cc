@@ -315,6 +315,8 @@ extern "C" edoxaTerm *edoxa_struct(const char *name, int32_t tag, int32_t arity,
   return arity == 0 ? edoxa_atom(name, tag) : structOf(ctorId(name, tag), arity, args);
 }
 
+static int32_t kindOf(const edoxaTerm *closure) { return (int32_t)(closure->kind | closure->pred << 2); }
+
 extern "C" edoxaTerm *edoxa_closure(edoxaProc cps, edoxaDirect direct, int32_t arity, int32_t ncap, edoxaTerm **cap,
                                  int32_t kind) {
   edoxaTerm *t = newTerm(T_CLOSURE, sizeof(edoxaTerm), ncap);
@@ -322,7 +324,8 @@ extern "C" edoxaTerm *edoxa_closure(edoxaProc cps, edoxaDirect direct, int32_t a
   t->direct = direct;
   t->arity = arity;
   t->ncap = ncap;
-  t->kind = kind;
+  t->kind = kind & 3;
+  t->pred = kind >> 2;
   if (ncap) {
     memcpy(t->args(), cap, sizeof(edoxaTerm *) * ncap);
   }
@@ -653,7 +656,7 @@ static edoxaTerm *subst(edoxaTerm *t, Env *e, int depth) {
   case T_STRUCT:
     return structOf(t->cid, t->arity, a);
   case T_CLOSURE:
-    return edoxa_closure(t->cps, t->direct, t->arity, t->ncap, a, (int32_t)t->kind);
+    return edoxa_closure(t->cps, t->direct, t->arity, t->ncap, a, kindOf(t));
   case T_LAM: {
     edoxaTerm *l = newTerm(T_LAM, StructCell, k);
     l->arity = t->arity;
@@ -716,7 +719,7 @@ static edoxaTerm *applyVal(edoxaTerm *f, edoxaTerm **args, int32_t n) {
     if (n < m) {
       edoxaVec a(f->args(), f->args() + f->ncap);
       a.insert(a.end(), args, args + n);
-      return edoxa_closure(f->cps, f->direct, f->arity, f->ncap + n, a.data(), (int32_t)f->kind);
+      return edoxa_closure(f->cps, f->direct, f->arity, f->ncap + n, a.data(), kindOf(f));
     }
     edoxaVec a(args, args + m);
     a.push_back(r = edoxa_var());
@@ -1092,9 +1095,10 @@ static int32_t unifyApp(edoxaTerm *a, edoxaTerm *b) {
   return compareTerms(a, b) == 0 ? 1 : delay(a, b);
 }
 
-// The same code with the same captured arguments
+// The same code with the same captured arguments. The procedures of a predicate
+// for different modes are the same code
 static bool sameClosure(edoxaTerm *a, edoxaTerm *b) {
-  if (a->tag != T_CLOSURE || b->tag != T_CLOSURE || a->cps != b->cps || a->ncap != b->ncap) {
+  if (a->tag != T_CLOSURE || b->tag != T_CLOSURE || (a->cps != b->cps && (!a->pred || a->pred != b->pred)) || a->ncap != b->ncap) {
     return false;
   }
   for (int32_t i = 0; i < a->ncap; ++i) {
@@ -1451,7 +1455,7 @@ edoxaTerm *copyTermWith(edoxaTerm *t, VarMap &vars) {
   case T_APP:
     return newApp(a[0], n - 1, a.data() + 1);
   case T_CLOSURE:
-    return edoxa_closure(t->cps, t->direct, t->arity, n, a.data(), (int32_t)t->kind);
+    return edoxa_closure(t->cps, t->direct, t->arity, n, a.data(), kindOf(t));
   default: {
     edoxaTerm *l = newTerm(T_LAM, StructCell, n);
     l->arity = t->arity;

@@ -173,12 +173,12 @@ extern runtime {
     type getenv (in, out)        string -> string -> o = "edoxa_getenv".
     type exe_path (out)          string -> o           = "edoxa_exe_path".
     -- halt Status: end the whole program
-    type halt det  int -> o = "edoxa_exit".
+    type halt erroneous  int -> o = "edoxa_exit".
     -- garbage_collect: collect now (the runtime does so by itself when needed)
     type garbage_collect det  o = "edoxa_gc".
 
     -- error Msg: stop the program with a message
-    type error det  string -> o = "edoxa_error".
+    type error erroneous  string -> o = "edoxa_error".
 }
 
 -- ---------------------------------------------------------------------------

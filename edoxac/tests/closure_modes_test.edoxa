@@ -1,0 +1,31 @@
+-- A closure is compiled for what is known of the values that it captures; closures of the same predicate stay equal
+module closure_modes_test.
+accumulate lists, processes.
+
+type below  int -> int -> o.
+below N X :- X < N.
+-- in one the captured number is known to be ground, in the other it is not
+type known  int -> (int -> o) -> o.
+known N P :- M = N + 1, P = below M.
+type unknown  A -> A -> (A -> int -> o) -> (int -> o) -> o.
+unknown X Y Q P :- P = (z\ Q Y z), X = Y.
+type late  int -> (int -> o) -> o.
+late N P :- P = below M, copy_of N M.
+type copy_of  int -> int -> o.
+copy_of N M :- once (member (pr N M) [pr 1 1, pr 4 5]).
+
+-- as a search, with the list not known to be ground, this needs a frame for each element and more stack than there is
+type count  list int -> int -> int -> o.
+count [] N N.
+count [_ | Xs] M N :- count Xs (M + 1) N.
+type numbers  int -> list int -> list int -> o.
+numbers N Xs Ys :- ( N = 0 -> Ys = Xs ; numbers (N - 1) [N | Xs] Ys ).
+type in_process  list int -> o.
+in_process Xs :- start (sigma R\ (count Xs 0 R, print R, nl)) H, await H Z, ( Z = failed Why -> print Why ; print "ok" ), nl.
+
+type main  o.
+main :-
+    known 4 P, late 4 Q, ( P = Q -> print "equal" ; print "different" ), nl,
+    filter P [1, 4, 5, 9] As, filter Q [1, 4, 5, 9] Bs, print As, print " ", print Bs, nl,
+    unknown U 3 (a\ b\ b < a) R, filter R [1, 2, 3] Cs, print Cs, nl,
+    numbers 1000000 [] Ns, in_process Ns.

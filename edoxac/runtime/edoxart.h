@@ -53,7 +53,9 @@ edoxaTerm *edoxa_atom_id(int32_t cid);
 edoxaTerm *edoxa_struct_id(int32_t cid, int32_t arity, edoxaTerm **args);
 void edoxa_ctors(const char *const *names, const int32_t *indexes, int32_t n); /* before edoxa_main */
 /* kind: 0 a predicate; 1 a function (its result is the last argument);
-   2 a function whose body only builds a term, so it can be inspected */
+   2 a function whose body only builds a term, so it can be inspected.
+   Above these two bits: a number for the predicate if it has more than one
+   procedure, whose closures are the same code */
 edoxaTerm *edoxa_closure(edoxaProc cps, edoxaDirect direct, int32_t arity, int32_t ncap, edoxaTerm **cap, int32_t kind);
 
 /* unification and backtracking */

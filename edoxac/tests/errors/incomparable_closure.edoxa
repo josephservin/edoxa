@@ -1,0 +1,11 @@
+-- What a closure captures is known in it: the comparison in p is seen as in a direct call
+module incomparable_closure.
+accumulate lists.
+
+kind frac ::= over int int.
+incomparable frac.
+type p  frac -> frac -> o.
+p X Y :- Y = X.
+
+type main  o.
+main :- A = over 1 2, map (N\ M\ (p A (over 2 4), M = N)) [1] _.

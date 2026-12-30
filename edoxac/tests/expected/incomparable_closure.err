@@ -1,0 +1,2 @@
+incomparable_closure.edoxa:8: error: = cannot tell whether two terms of type frac are equal: the type is incomparable, and both sides have a value here
+  (incomparable_closure.p/2 is called in this mode by p(A, (over 2 4)) at line 11, in incomparable_closure.main__lambda1/3)
