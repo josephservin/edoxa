@@ -1,6 +1,7 @@
 // runtime/mag.h against GMP, on random numbers and on those with long runs of 0 and 1, which find missing carries. Not part of
 // "make test", since it needs GMP:
 //   c++ -std=c++20 -O2 -Iruntime tests/mag_test.cc -lgmp -o mag_test && ./mag_test [seconds] [seed]
+// Once more with -DEDOXA_PLAIN_LIMBS, for the loops in C++ that other processors than ARM's use.
 #include "mag.h"
 
 #include <chrono>
@@ -41,7 +42,7 @@ int main(int c, char **v) {
   auto start = std::chrono::steady_clock::now();
   size_t runs = 0;
   for (; std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds; ++runs) {
-    size_t sizes[] = {3, 40, 150, 700, 3000}; // from about 1200 on products go by the transform, from 50 on by Toom-Cook 3
+    size_t sizes[] = {3, 40, 150, 700, 3000}; // schoolbook, Karatsuba, Toom-Cook 3; the transform, which comes later, has its own check
     size_t size = sizes[below(runs % 8 ? 4 : 5)];
     Mag a = number(size), b = number(below(2) ? size : size / 3 + 1), q, r;
     if (!below(3)) { // of similar lengths
@@ -61,6 +62,12 @@ int main(int c, char **v) {
     check("add", addMag(a, b), (mpz_add(z.z, x.z, y.z), z));
     check("mul", mulMag(a, b), (mpz_mul(z.z, x.z, y.z), z));
     check("square", mulMag(a, a), (mpz_mul(z.z, x.z, x.z), z));
+    if (!a.empty() && !b.empty()) {
+      Mag p(a.size() + b.size());
+      transform::product(p.data(), a.data(), a.size(), b.data(), b.size());
+      trim(p);
+      check("transform", p, (mpz_mul(z.z, x.z, y.z), z));
+    }
     if (cmpMag(a, b) >= 0) {
       check("sub", subMag(a, b), (mpz_sub(z.z, x.z, y.z), z));
     }

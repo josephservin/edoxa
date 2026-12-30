@@ -518,7 +518,11 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    version, which gained nothing below 250,000 bits. *Done 2026-12-29:* a careful version does (`mulToom` in `edoxac/runtime/mag.h`): from 50 limbs on, for numbers
    of similar length too, with the steps of Bodrato (2007), the division by 3 without a quotient, and all of the interpolation in one pass. Products of 13,000 to
    67,000 bits take 11 to 25% less time, squares 14 to 27%; e, log, sin, arctan and pi with 10,000 places 10 to 15%. The transform now starts at about 1200 limbs
-   (77,000 bits) instead of 700. *Open:* the innermost loop: for up to 100 limbs GMP is two to three times as fast, with loops in assembly. Toom-4 was not tried.
+   (77,000 bits) instead of 700. *Done 2026-12-29:* the innermost loops of sums and of products
+   by one limb, in assembly for ARM64, four limbs at a time with the carry of the processor (`addFours`, `addMulFours` in `mag.h`): 0.8 and 1.2 cycles for a limb instead
+   of 2.8 (M3). Products of 13,000 to 133,000 bits take about half the time, as do all quotients from 6,600 bits on; at 10,000 places the functions 25 to 40% less. The
+   thresholds are now 28 limbs for Karatsuba (56 for squares), 90 for Toom-Cook 3, about 5,000 to 6,000 for the transform (paper, section 8.9). On other processors the loops in C++
+   stay, with thresholds of their own. *Open:* loops for x86-64, which need a real x86 machine to measure; a faster transform; Toom-4.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,

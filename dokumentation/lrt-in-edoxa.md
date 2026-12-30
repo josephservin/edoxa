@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, the factor is 0.06 to 4 for results of up to 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, and the innermost loops written in assembly, the factor is 0.04 to 3.3, for the logistic map and for constants with 1,000 and 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
   the language.
 ---
 
@@ -463,7 +463,7 @@ What remained was the multiplication of long numbers.
 ## After long products go by a transform
 
 Products of long integers now go by a number theoretic transform [@Pollard1971] modulo $2^{64}-2^{32}+1$, written in C++ in the runtime. A square needs two transforms instead of three. The faster of this method and Karatsuba's is chosen by an
-estimate of both times; the transform won from about 45,000 bits on (later from 77,000, see section 8.8). Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
+estimate of both times; the transform won from about 45,000 bits on (later from 77,000 and then from more than 300,000, see sections 8.8 and 8.9). Division and square root use the same products. Times for integers of equal length, the quotient dividing a number of twice the length:
 
 | Bits | product, before | now | GMP | quotient, before | now | GMP |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -587,7 +587,54 @@ does the whole interpolation in one pass, keeps the few bits by which the sums e
 
 : Times in milliseconds, the least of 36 runs for 10,000 places and of 12 for 100,000, both versions in turn in one session. The times cannot be compared with those of earlier sections, which are medians of single processes.
 
-At 1,000 places nothing changes. The code agrees with GMP on 170,000 rounds, a part of them with the transform switched off. GMP remains two to three times as fast on numbers of up to some 6,000 bits, where no better method helps, only a faster innermost loop.
+At 1,000 places nothing changes. The code agrees with GMP on 170,000 rounds, a part of them with the transform switched off. At this point GMP was still two to three times as fast on numbers of up to some 6,000 bits, where no better method helps, only a faster innermost loop.
+
+## After the innermost loops are written in assembly
+
+All these methods end in two loops: the sum of two numbers, and the product of a number and one digit of 64 bits, added to a third. C++ has no name for the carry of the processor, and the compiler kept it in a register, so each digit waited for the one before: 2.8 cycles for a digit, in both loops. They are now written in assembly for ARM64,
+four digits at a time. The product adds the lower halves of the four products first and the upper halves with the incoming carry after that, so that only the second row waits for the four digits before. The sum takes 0.8 cycles for a digit and the product 1.2 (GMP: 0.8 and 1.6). The additions inside of Toom and Cook's method use the same loops.
+
+| Bits | product, before | now | GMP | square, before | now | GMP | quotient, before | now | GMP |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 13,314 | 12 | 6 | 6 | 9 | 5 | 5 | 29 | 13 | 16 |
+| 33,285 | 56 | 25 | 22 | 36 | 20 | 18 | 125 | 56 | 65 |
+| 66,569 | 160 | 72 | 62 | 106 | 56 | 48 | 364 | 166 | 180 |
+| 133,137 | 378 | 205 | 167 | 274 | 161 | 133 | 1,052 | 476 | 470 |
+| 266,274 | 782 | 569 | 338 | 562 | 451 | 246 | 2,925 | 1,357 | 1,113 |
+
+: Times in microseconds, the least of 900 runs, and of 1,000 for GMP. "Before" is the state of section 8.8.
+
+With faster loops the simple methods last longer: Karatsuba's method starts at 1,800 bits (3,600 for squares), that of Toom and Cook at 5,800, and the transform, whose own loops are as before, only at some 320,000 to 380,000 bits.
+
+| Task | Size | before | now | iRRAM | now / iRRAM |
+|:---|---:|---:|---:|---:|---:|
+| Logistic map, steps | 60 | 0.289 | 0.274 | 0.084 | 3.3 |
+| | 1,000 | 3.31 | 3.24 | 1.24 | 2.6 |
+| | 3,000 | 16.4 | 13.6 | 10.3 | 1.3 |
+| | 10,000 | 161 | 100 | 149 | 0.7 |
+| $\sqrt2$, places | 1,000 | 0.106 | 0.109 | 0.128 | 0.9 |
+| | 10,000 | 0.432 | 0.306 | 0.251 | 1.2 |
+| | 100,000 | 8.46 | 5.12 | 2.11 | 2.4 |
+| $\mathrm e$ | 1,000 | 0.275 | 0.266 | 1.34 | 0.2 |
+| | 10,000 | 2.05 | 1.66 | 38.5 | 0.04 |
+| | 100,000 | 31.8 | 25.2 | 1,770 | 0.01 |
+| $\log2$ | 1,000 | 0.708 | 0.690 | 1.27 | 0.5 |
+| | 10,000 | 7.34 | 5.39 | 28.8 | 0.2 |
+| | 100,000 | 168 | 114 | 826 | 0.1 |
+| $\sin1$ | 1,000 | 0.314 | 0.293 | 0.488 | 0.6 |
+| | 10,000 | 2.49 | 1.71 | 15.3 | 0.1 |
+| | 100,000 | 39.7 | 30.5 | 5,452 | 0.01 |
+| $\arctan\frac13$ | 1,000 | 0.962 | 0.913 | 0.434 | 2.1 |
+| | 10,000 | 10.7 | 7.02 | 20.7 | 0.3 |
+| | 100,000 | 252 | 170 | 2,504 | 0.07 |
+| $\pi$ | 1,000 | 0.894 | 0.829 | 0.286 | 2.9 |
+| | 10,000 | 10.7 | 7.00 | 4.23 | 1.7 |
+| | 100,000 | 255 | 171 | 112 | 1.5 |
+
+: Times in milliseconds, measured in turn in one session (median of 11 processes, of 5 for 100,000 places). $\pi$ is computed in the proven way here (section 7.1).
+
+On 10,000 steps of the logistic map `precise` is ahead of iRRAM for the first time, with integers that are about as fast at this length as those of GMP, which iRRAM uses. On short numbers the work around the arithmetic remains. The large differences for $\mathrm e$, $\log 2$ and $\sin 1$ are due to binary splitting, as in section 8.5.
+The code agrees with GMP on 194,000 rounds, 13,000 of them with the loops in C++, which other processors than those of the ARM64 family still use. Its speed there has not been measured.
 
 ## Against earlier LRT
 
@@ -636,7 +683,7 @@ This is an old idea, as in the numbers of Boehm and others (section 10). What it
 
 ## When to stop
 
-We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 1.3 to 4 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal`, for `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$, and for `from_exact` of numbers made from rationals and square roots. What is left are the gaps named in section 7.1, above all that a model is compared with the code, and not proved equal to it.
+We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 0.7 to 3.3 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal`, for `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$, and for `from_exact` of numbers made from rationals and square roots. What is left are the gaps named in section 7.1, above all that a model is compared with the code, and not proved equal to it.
 
 # Related work
 
@@ -648,9 +695,9 @@ its caller [@Johansson2017]. What we have not found elsewhere, without having se
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is about 3 to 4 times slower than iRRAM on the standard example and at most about 3 times on the constants we tried, up to 10,000 decimal places; for $e$, $\log 2$ and mostly $\sin 1$ it is faster. For $\sqrt2$ to 100,000 places the factor is 4.6.
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3.3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.9).
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP.
+The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And its integers are still slower than those of GMP when they are very long, and on processors for which the innermost loops have not been written.
 
 # Appendix: how to repeat the measurements {-}
 
@@ -670,6 +717,6 @@ approximate (job 0 N) (ratio 1 1000000) = between Lo Hi
 -- where job 0 N X :- orbit N (precise_ratio (ratio 43 64)) X
 ```
 
-For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, those of section 8.6 with the commit that changes how `approximate` chooses the bits, and those of section 8.8 with the commit that brings Toom-Cook 3. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
+For the constants, the functions of the same name are called once, with an absolute error of $10^{-D}$ for $D$ decimal places. The first tables were made with Edoxa at commit 741904f, those of section 8.2 with the commit that brings the new integers, those of section 8.3 with the commit after it, and those of section 8.4 with the commit that brings binary splitting, those of section 8.5 with the commit that brings the transform, those of section 8.6 with the commit that changes how `approximate` chooses the bits, those of section 8.8 with the commit that brings Toom-Cook 3, and those of section 8.9 with the commit that brings the loops in assembly. The answer of `precise` is an interval of at most this width; iRRAM and Arb are asked for the corresponding number of bits.
 
 # References {-}

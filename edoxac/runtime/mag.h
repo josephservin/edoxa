@@ -19,7 +19,7 @@ using Wide = unsigned __int128;
 // The limbs of a number, the lowest first, no zero at the end. Used like a std::vector, but up to Own limbs need no
 // malloc, which would take longer than the arithmetic on them
 class Mag {
-  static const size_t Own = 10;
+  static constexpr size_t Own = 10;
   Limb *p = own;
   size_t n = 0, room = Own;
   Limb own[Own];
@@ -109,8 +109,18 @@ public:
   void pop_back() { --n; }
 };
 
-// From so many limbs on the methods for long numbers are faster (measured)
-const size_t KaratsubaFrom = 32, ToomFrom = 50, DivideFrom = 48, TransformFrom = 400;
+// For processors with fast loops below. EDOXA_PLAIN_LIMBS leaves them out, for a test of the others
+#if defined(__aarch64__) && !defined(EDOXA_PLAIN_LIMBS)
+#define EDOXA_FAST_LIMBS
+#endif
+// From so many limbs on the methods for long numbers are faster (measured on an Apple M3, with the fast loops and without)
+#ifdef EDOXA_FAST_LIMBS
+const size_t KaratsubaFrom = 28, SquareFrom = 56, ToomFrom = 90, DivideFrom = 48, TransformFrom = 1500;
+const double TransformFactor = 0.69;
+#else
+const size_t KaratsubaFrom = 28, SquareFrom = 28, ToomFrom = 80, DivideFrom = 48, TransformFrom = 400;
+const double TransformFactor = 0.33;
+#endif
 
 inline void trim(Mag &a) {
   while (!a.empty() && !a.back()) {
@@ -130,23 +140,96 @@ inline int cmpN(const Limb *a, const Limb *b, size_t n) {
   }
   return 0;
 }
+#ifdef EDOXA_FAST_LIMBS
+// Four limbs at a time, for n > 0, a multiple of 4, with the carry of the processor, which C++ cannot name: about 0.8 cycles
+// for a limb of a sum and 1.2 for one of a product (Apple M3), a third of what the loops in C++ take
+
+// r = a + b + c or a - b - c; the carry or borrow in c
+#define EDOXA_FOUR_LIMBS(OP, START, IF)                                                                                       \
+  __asm__(START "\n1:\n"                                                                                                      \
+          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                  \
+          "ldp %[b0], %[b1], [%[b]], #32\n ldp %[b2], %[b3], [%[b], #-16]\n"                                                  \
+          "sub %[n], %[n], #4\n" OP " %[a0], %[a0], %[b0]\n" OP " %[a1], %[a1], %[b1]\n" OP " %[a2], %[a2], %[b2]\n" OP       \
+          " %[a3], %[a3], %[b3]\n"                                                                                            \
+          "stp %[a0], %[a1], [%[r]], #32\n stp %[a2], %[a3], [%[r], #-16]\n"                                                  \
+          "cbnz %[n], 1b\n cset %[c], " IF "\n"                                                                               \
+          : [r] "+r"(r), [a] "+r"(a), [b] "+r"(b), [n] "+r"(n), [c] "+r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2),  \
+            [a3] "=&r"(a3), [b0] "=&r"(b0), [b1] "=&r"(b1), [b2] "=&r"(b2), [b3] "=&r"(b3)                                    \
+          :                                                                                                                   \
+          : "cc", "memory")
+inline Limb addFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
+  Limb a0, a1, a2, a3, b0, b1, b2, b3;
+  EDOXA_FOUR_LIMBS("adcs", "cmp %[c], #1", "cs");
+  return c;
+}
+inline Limb subFours(Limb *r, const Limb *a, const Limb *b, size_t n, Limb c) {
+  Limb a0, a1, a2, a3, b0, b1, b2, b3;
+  EDOXA_FOUR_LIMBS("sbcs", "cmp xzr, %[c]", "cc");
+  return c;
+}
+#undef EDOXA_FOUR_LIMBS
+
+// r += a * x + c or r -= a * x + c; the limb above in c. First the lower halves of the products, then the upper ones and c:
+// so only the second row of additions has to wait for the four limbs before
+#define EDOXA_FOUR_PRODUCTS(FIRST, NEXT, IF)                                                                                  \
+  __asm__("1:\n"                                                                                                              \
+          "ldp %[a0], %[a1], [%[a]], #32\n ldp %[a2], %[a3], [%[a], #-16]\n"                                                  \
+          "ldp %[r0], %[r1], [%[r]]\n ldp %[r2], %[r3], [%[r], #16]\n"                                                        \
+          "mul %[l0], %[a0], %[x]\n mul %[l1], %[a1], %[x]\n mul %[l2], %[a2], %[x]\n mul %[l3], %[a3], %[x]\n"               \
+          "umulh %[a0], %[a0], %[x]\n umulh %[a1], %[a1], %[x]\n umulh %[a2], %[a2], %[x]\n umulh %[a3], %[a3], %[x]\n"       \
+          "sub %[n], %[n], #4\n" FIRST " %[r0], %[r0], %[l0]\n" NEXT " %[r1], %[r1], %[l1]\n" NEXT                           \
+          " %[r2], %[r2], %[l2]\n" NEXT " %[r3], %[r3], %[l3]\n cinc %[a3], %[a3], " IF "\n" FIRST                           \
+          " %[r0], %[r0], %[c]\n" NEXT " %[r1], %[r1], %[a0]\n" NEXT " %[r2], %[r2], %[a1]\n" NEXT                           \
+          " %[r3], %[r3], %[a2]\n cinc %[c], %[a3], " IF "\n"                                                                 \
+          "stp %[r0], %[r1], [%[r]], #32\n stp %[r2], %[r3], [%[r], #-16]\n"                                                  \
+          "cbnz %[n], 1b\n"                                                                                                   \
+          : [r] "+r"(r), [a] "+r"(a), [n] "+r"(n), [c] "+r"(c), [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2),               \
+            [a3] "=&r"(a3), [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3), [r0] "=&r"(r0), [r1] "=&r"(r1),   \
+            [r2] "=&r"(r2), [r3] "=&r"(r3)                                                                                    \
+          : [x] "r"(x)                                                                                                        \
+          : "cc", "memory")
+inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
+  Limb a0, a1, a2, a3, l0, l1, l2, l3, r0, r1, r2, r3;
+  EDOXA_FOUR_PRODUCTS("adds", "adcs", "cs");
+  return c;
+}
+inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
+  Limb a0, a1, a2, a3, l0, l1, l2, l3, r0, r1, r2, r3;
+  EDOXA_FOUR_PRODUCTS("subs", "sbcs", "cc");
+  return c;
+}
+#undef EDOXA_FOUR_PRODUCTS
+const bool Fours = true;
+#else
+// Never called: the loops in C++ do all limbs
+const bool Fours = false;
+inline Limb addFours(Limb *, const Limb *, const Limb *, size_t, Limb c) { return c; }
+inline Limb subFours(Limb *, const Limb *, const Limb *, size_t, Limb c) { return c; }
+inline Limb addMulFours(Limb *, const Limb *, size_t, Limb, Limb c) { return c; }
+inline Limb subMulFours(Limb *, const Limb *, size_t, Limb, Limb c) { return c; }
+#endif
+// So many of n limbs are done one by one, the lowest; the others by the loops above
+inline size_t single(size_t n) { return Fours ? n % 4 : n; }
+
 inline Limb addN(Limb *r, const Limb *a, const Limb *b, size_t n) { // the carry
   Limb c = 0;
-  for (size_t i = 0; i < n; ++i) {
+  size_t m = single(n);
+  for (size_t i = 0; i < m; ++i) {
     Wide s = (Wide)a[i] + b[i] + c;
     r[i] = (Limb)s;
     c = (Limb)(s >> 64);
   }
-  return c;
+  return m < n ? addFours(r + m, a + m, b + m, n - m, c) : c;
 }
 inline Limb subN(Limb *r, const Limb *a, const Limb *b, size_t n) { // the borrow
   Limb c = 0;
-  for (size_t i = 0; i < n; ++i) {
+  size_t m = single(n);
+  for (size_t i = 0; i < m; ++i) {
     Wide s = (Wide)a[i] - b[i] - c;
     r[i] = (Limb)s;
     c = (Limb)(s >> 64) & 1;
   }
-  return c;
+  return m < n ? subFours(r + m, a + m, b + m, n - m, c) : c;
 }
 inline void carryInto(Limb *r, Limb c) { // r has room
   for (; c; ++r) {
@@ -156,22 +239,24 @@ inline void carryInto(Limb *r, Limb c) { // r has room
 }
 inline Limb addMul(Limb *r, const Limb *a, size_t n, Limb x) { // r += a * x; the limb above
   Limb c = 0;
-  for (size_t i = 0; i < n; ++i) {
+  size_t m = single(n);
+  for (size_t i = 0; i < m; ++i) {
     Wide s = (Wide)a[i] * x + r[i] + c;
     r[i] = (Limb)s;
     c = (Limb)(s >> 64);
   }
-  return c;
+  return m < n ? addMulFours(r + m, a + m, n - m, x, c) : c;
 }
 inline Limb subMul(Limb *r, const Limb *a, size_t n, Limb x) { // r -= a * x; what is missing above
   Limb c = 0;
-  for (size_t i = 0; i < n; ++i) {
+  size_t m = single(n);
+  for (size_t i = 0; i < m; ++i) {
     Wide p = (Wide)a[i] * x + c;
     Limb low = (Limb)p;
     c = (Limb)(p >> 64) + (r[i] < low);
     r[i] -= low;
   }
-  return c;
+  return m < n ? subMulFours(r + m, a + m, n - m, x, c) : c;
 }
 
 // r = a * b, of an + bn limbs; r is neither
@@ -199,13 +284,14 @@ inline void squareSchool(Limb *r, const Limb *a, size_t n) { // the products of 
 }
 
 // Is a transform faster than Toom-Cook 3, for an >= bn limbs? Its time grows in steps, with its length N, about as
-// N log N; the other one's as an bn^0.465. The factor is measured, for squares too. For an = bn it is so from about 1200 on
+// N log N; the other one's as an bn^0.465. The factor is measured, for squares too. For an = bn it is so from 5000 to
+// 6000 on, without the fast loops from about 1100
 inline bool transformed(size_t an, size_t bn) {
   if (bn < TransformFrom) {
     return false;
   }
   double n = (double)transform::length(an, bn, transform::digitBits(bn));
-  return n * log2(n) * 0.395 < (double)an * pow((double)bn, 0.465);
+  return n * log2(n) * TransformFactor < (double)an * pow((double)bn, 0.465);
 }
 
 inline size_t roomFor(size_t n) { return 6 * n + 400; }
@@ -218,37 +304,26 @@ inline void mulAny(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn, 
 inline bool toomValues(Limb *p, Limb *top, const Limb *x, size_t k, size_t h) {
   const Limb *x1 = x + k, *x2 = x + 2 * k;
   Limb *m = p + k, *d = p + 2 * k;
-  Limb cs = 0, cp = 0, cm = 0, cd = 0;
-  auto at = [&](size_t i, Limb z) {
-    Limb u = x[i], y = x1[i];
-    Wide s = (Wide)u + z + cs, plus = (Wide)(Limb)s + y + cp, minus = (Wide)(Limb)s - y - cm, two = ((Wide)z << 2) + ((Wide)y << 1) + u + cd;
-    cs = (Limb)(s >> 64);
-    p[i] = (Limb)plus;
-    cp = (Limb)(plus >> 64);
-    m[i] = (Limb)minus;
-    cm = (Limb)(minus >> 64) & 1;
-    d[i] = (Limb)two;
-    cd = (Limb)(two >> 64);
+  auto addTop = [&](Limb *r, const Limb *y) { // r = y + x2, y of k limbs
+    Limb c = addN(r, y, x2, h);
+    for (size_t i = h; i < k; ++i) {
+      r[i] = y[i] + c;
+      c = r[i] < c;
+    }
+    return c;
   };
-  for (size_t i = 0; i < h; ++i) {
-    at(i, x2[i]);
+  Limb cs = addTop(d, x); // x0 + x2
+  bool minus = !cs && cmpN(d, x1, k) < 0;
+  top[1] = minus ? subN(m, x1, d, k) : cs - subN(m, d, x1, k);
+  top[0] = cs + addN(p, d, x1, k);
+  Limb c = top[0] + addTop(d, p); // the value at 2 is 2 (x0 + x1 + 2 x2) - x0
+  c = 2 * c + (d[k - 1] >> 63);
+  for (size_t i = k; --i;) {
+    d[i] = d[i] << 1 | d[i - 1] >> 63;
   }
-  for (size_t i = h; i < k; ++i) {
-    at(i, 0);
-  }
-  top[0] = cs + cp;
-  top[1] = cs - cm;
-  top[2] = cd;
-  if (cs >= cm) {
-    return false;
-  }
-  Limb c = 1;
-  for (size_t i = 0; i < k; ++i) {
-    m[i] = ~m[i] + c;
-    c = c && !m[i];
-  }
-  top[1] = 0;
-  return true;
+  d[0] <<= 1;
+  top[2] = c - subN(d, d, x, k);
+  return minus;
 }
 
 // Toom-Cook 3: the numbers are polynomials with three parts, their product one with five, c0 to c4, found from its values
@@ -275,56 +350,57 @@ inline void mulToom(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn,
   mulN(r, a, b, k, rest);
   mulAny(r + 4 * k, a + 2 * k, ha, b + 2 * k, hb, rest);
   // All modulo B^w: c1 + c3 = (v1 - v-1) / 2, s = c1 + c2 + c3 + c4 = v1 - c0, c3 = ((v2 - v-1) / 3 - s - 4 c4) / 2
-  const Limb *v1 = v, *vm = v + w, *v2 = v + 2 * w, *c0 = r, *c4 = r + 4 * k;
-  Limb *c1 = v, *c3 = v + w, *c2 = r + 2 * k;
-  Limb turn = minus ? 0 : ~(Limb)0; // x - v-1 is x + (vm ^ turn) + (turn & 1)
-  Limb ca = turn & 1, ce = ca, bf = 0, bg = 0, bh = 0, b1 = 0, b2 = 0, third = 0, e0 = 0, g0 = 0, f0 = 0, z0 = 0;
-  auto at = [&](size_t i, Limb x0, Limb z) {
-    Limb m = vm[i] ^ turn;
-    Wide x = (Wide)v2[i] + m + ca;
-    ca = (Limb)(x >> 64);
-    Wide y = (Wide)(Limb)x * 0x5555555555555555; // a third: the inverse of 3 is -(B^w - 1) / 3
-    Limb low = (Limb)y, under = third < low;
-    Limb d = third - low;
-    third = d - (Limb)(y >> 64) - under;
-    Wide e = (Wide)v1[i] + m + ce;
-    ce = (Limb)(e >> 64);
-    Wide f = (Wide)v1[i] - x0 - bf;
-    bf = (Limb)(f >> 64) & 1;
-    Wide g = (Wide)d - (Limb)f - bg;
-    bg = (Limb)(g >> 64) & 1;
-    Wide g2 = (Wide)(Limb)g - (z << 2 | z0 >> 62) - bh;
-    bh = (Limb)(g2 >> 64) & 1;
-    if (i) {
-      Limb odd = e0 >> 1 | (Limb)e << 63, x3 = g0 >> 1 | (Limb)g2 << 63;
-      Wide x1 = (Wide)odd - x3 - b1;
-      b1 = (Limb)(x1 >> 64) & 1;
-      Wide x2 = (Wide)f0 - odd - z0 - b2;
-      b2 = (Limb)0 - (Limb)(x2 >> 64);
-      c1[i - 1] = (Limb)x1;
-      c2[i - 1] = (Limb)x2;
-      c3[i - 1] = x3;
+  Limb *v1 = v, *vm = v + w, *v2 = v + 2 * w, *c2 = r + 2 * k;
+  const Limb *c0 = r, *c4 = r + 4 * k;
+  auto less = [w](Limb *to, const Limb *x, const Limb *y, size_t n) { // to = x - y, y of n limbs
+    Limb c = subN(to, x, y, n);
+    for (size_t i = n; i < w; ++i) {
+      Limb z = x[i];
+      to[i] = z - c;
+      c = z < c;
     }
-    e0 = (Limb)e;
-    f0 = (Limb)f;
-    g0 = (Limb)g2;
-    z0 = z;
   };
-  for (size_t i = 0; i < ha + hb; ++i) {
-    at(i, c0[i], c4[i]);
+  auto half = [w](Limb *x) {
+    for (size_t i = 0; i + 1 < w; ++i) {
+      x[i] = x[i] >> 1 | x[i + 1] << 63;
+    }
+    x[w - 1] >>= 1;
+  };
+  size_t h4 = ha + hb;
+  if (minus) {
+    addN(v2, v2, vm, w);
+    addN(vm, v1, vm, w);
+  } else {
+    subN(v2, v2, vm, w);
+    subN(vm, v1, vm, w);
   }
-  for (size_t i = ha + hb; i < 2 * k; ++i) {
-    at(i, c0[i], 0);
+  half(vm);
+  Limb third = 0; // the inverse of 3 is -(B^w - 1) / 3
+  for (size_t i = 0; i < w; ++i) {
+    Wide y = (Wide)v2[i] * 0x5555555555555555;
+    Limb low = (Limb)y, under = third < low;
+    v2[i] = third - low;
+    third = v2[i] - (Limb)(y >> 64) - under;
   }
-  at(2 * k, 0, 0);
-  Limb odd = e0 >> 1, x3 = g0 >> 1;
-  c1[2 * k] = odd - x3 - b1;
-  c3[2 * k] = x3;
-  Limb top = f0 - odd - z0 - b2;
+  less(v1, v1, c0, 2 * k);
+  subN(v2, v2, v1, w);
+  Limb c = subMul(v2, c4, h4, 4);
+  for (size_t i = h4; c && i < w; ++i) {
+    Limb z = v2[i];
+    v2[i] = z - c;
+    c = z < c;
+  }
+  half(v2);
+  subN(v1, v1, vm, w);
+  less(v1, v1, c4, h4); // c2
+  subN(vm, vm, v2, w); // c1
+  std::copy(v1, v1 + 2 * k, c2);
+  Limb top = v1[2 * k];
+  const Limb *c1 = vm, *c3 = v2;
   carryInto(r + 4 * k, top); // c2 has w limbs too
   carryInto(r + k + w, addN(r + k, r + k, c1, w));
   size_t l = std::min(w, k + ha + hb);
-  Limb c = addN(r + 3 * k, r + 3 * k, c3, l);
+  c = addN(r + 3 * k, r + 3 * k, c3, l);
   if (3 * k + l < an + bn) {
     carryInto(r + 3 * k + w, c);
   }
@@ -333,7 +409,7 @@ inline void mulToom(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn,
 // r = a * b, both of n limbs; r is neither. t has roomFor(n). Karatsuba: with a = a1 B + a0 and b = b1 B + b0,
 // the middle a1 b0 + a0 b1 is a1 b1 + a0 b0 - (a0 - a1) (b0 - b1). If a and b are the same place, all are squares
 inline void mulN(Limb *r, const Limb *a, const Limb *b, size_t n, Limb *t) {
-  if (n < KaratsubaFrom) {
+  if (n < (a == b ? SquareFrom : KaratsubaFrom)) {
     if (a == b) {
       squareSchool(r, a, n);
     } else {
