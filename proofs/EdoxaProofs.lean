@@ -16,3 +16,4 @@ import EdoxaProofs.PrecisePi
 import EdoxaProofs.Fits
 import EdoxaProofs.Gosper
 import EdoxaProofs.Newton
+import EdoxaProofs.Doubles

@@ -19,6 +19,7 @@
 //               product: its numbers are at most 0.9, so four of them are at most 3.6
 //   backward    the numbers going into a step are below 2. Then sums of four of them are below 8, that is 2^53, and
 //               1/2 + 3/16 * 8 = 2
+// These bounds, and `join`, are proved in proofs/EdoxaProofs/Doubles.lean.
 #pragma once
 #if defined(__aarch64__) && !defined(EDOXA_PLAIN_LIMBS)
 #define EDOXA_FP_TRANSFORM

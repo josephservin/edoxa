@@ -44,7 +44,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Debugger: `edoxac -g`, and LLDB with commands that follow clauses and processes | done (`edoxac/debug`; `edoxac/tests/debugger.sh`) |
 | Tracer: `edoxac -g`, then `prog --trace` reports call, exit, redo and fail | done (`edoxac/runtime/tools.cc`; `edoxac/tests/debugger/ports.edoxa`) |
 | Debugger built into the runtime: `prog --debug` stops at those events (step, next, out, continue, breakpoints on predicates, backtrace, arguments) and shows where each call is in the source (`ports.edoxa:15`; `main` and calls from the runtime: where the predicate is declared); LLDB stays for crashes in the runtime | done 2026-12-23 (`edoxac/runtime/tools.cc`, `edoxa_site` set before each call by code compiled with `-g`; `edoxac/tests/debugger/steps.txt`; reference §13.7) |
-| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (96 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
+| Proofs about models of the CPS scheme, the trail, the scheduler and pattern unification | done in Lean 4: [proofs/](proofs/), `sh proofs/check.sh` (106 theorems); `=>`, `pi` scope and cancellation added 2026-12-22, the operations of `precise` 2026-12-28 |
 | `make install`: a toolchain that can be moved, with `edoxa-lldb` | done (`edoxac/tests/install.sh`) |
 | Linux on x86-64 and arm64, besides macOS on arm64 | done; GitHub Actions CI in `.github/workflows/ci.yml` |
 | VS Code extension 0.3.0: highlighting checked against the lexer of `edoxac`, DAP server (`vscode-edoxa/dap.js`), baseline LSP server (`vscode-edoxa/lsp.js`) | done 2026-12-24 (`vscode-edoxa/test/dap.js`, `vscode-edoxa/test/lsp.js`) |
@@ -174,6 +174,13 @@ The previous version of Edoxa is archived in
   process) and cancellation (the claim protocol): done (2026-12-22),
   `proofs/Assume.lean`, `Scope.lean`, `Cancel.lean`. Remaining: relate the
   models to the generated LLVM code; `after`, buffered and closed channels.
+- **A proved compiler, as CompCert is for C** (noted 2026-12-29, decided by the user: not now, for it is a very large project).
+  Edoxa has its small common language in the middle already, LLVM IR; what is missing is the proof that a program and its translation
+  mean the same: a formal meaning of the language after type checking and of the part of LLVM IR that `codegen.cc` uses, and a
+  simulation between the two, for each step of the compiler. Then the way from LLVM IR to each processor stays trusted, or is proved once
+  for each. The models in `proofs/` (CPS scheme, trail, scheduler, unification, scope) are its pieces so far. A cheaper step on the
+  way would be to check each translation instead of proving the translator (translation validation, as Alive2 does for LLVM).
+  On independence, which is another goal, see "Independence" below.
 
 ## To decide
 
@@ -534,7 +541,10 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    the quotient in two or three blocks. Used from 1,000 to 1,300 limbs (65,000 to 80,000 bits) on, for any shape as an estimate says (`newtonBlock`). 1.1 million bits: 4.4 ms
    instead of 9.5, GMP 5.3; from about 2,000 limbs on faster than GMP (paper, section 8.11). The loops in assembly are now raw strings, one instruction in a line.
    *Done 2026-12-29:* its proof in Lean (`proofs/EdoxaProofs/Newton.lean`), from Newton's step to the quotient in blocks, with all that is cut off and with the products modulo B^L - 1; the transforms
-   are not part of it. *Idea for other processors (tried on the M3, not built):* the four inner loops with `unsigned _BitInt(256)`, one text for all processors: 0.39 and 0.44 ns for a limb of a
+   are not part of it.
+   *Done 2026-12-29:* the proof in Lean that the transform with doubles makes no error of rounding (`proofs/EdoxaProofs/Doubles.lean`): the bounds of all steps, and `join`. The model gives the same
+   doubles as the C++ code. *Remaining:* that the same program with whole numbers gives the coefficients of the product (roots of unity).
+   *Idea for other processors (tried on the M3, not built):* the four inner loops with `unsigned _BitInt(256)`, one text for all processors: 0.39 and 0.44 ns for a limb of a
    sum and a product, in assembly 0.19 and 0.31. Needs `-Xclang -fexperimental-max-bitint-width` and LLVM's clang on ARM64, and g++ was not tried.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
    10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
@@ -1276,6 +1286,146 @@ To look at in step 4:
 - how it fits with the determinism of higher-order calls (see "Later"): a
   declared `semidet` on a predicate argument could let `map` loops do without
   `once`.
+
+### Independence: Edoxa without other people's libraries
+
+*Status: a proposal, noted 2026-12-29 at the user's wish from a text of theirs, which calls the language Doxa and speaks of one begun
+from scratch; Edoxa is meant. How far Edoxa is already stands at the end. Nothing of the rest is built. The figures and the times are those of
+that text and are not checked here.*
+
+The question: how difficult is it to do for Edoxa what CompCert does for C, or is there another way? The point is a language
+that is as independent as possible, without having to rely on other people's libraries.
+
+The answer: a proved compiler is years of work; a small, independent compiler without proofs is realistic for one person. These are two
+goals: **proofs give correctness, not independence.** So build the independent compiler first, designed so that parts of it can be proved
+later.
+
+**What the way of CompCert costs.** Its first version had about 35,000 lines of Coq, of which 13% were the compiler itself and the rest
+specifications and proofs; one source puts it at six person-years, for some 100,000 lines of proof, by a team of experts. What it gives:
+random tests with Csmith found 79 bugs in GCC and 202 in LLVM, but none in the proved parts of CompCert. If proof is essential, CakeML is
+the closer model: its proofs reach the machine code of five architectures, and its garbage collector and its long integers are proved too.
+
+| Way | Independence | Effort, for one experienced person and a small language |
+|---|---|---|
+| Generate C | needs a C compiler | weeks |
+| LLVM | a large dependency | 1–3 months |
+| QBE | one small C program, which can be included | 1–2 months |
+| A simple backend of one's own | full | 6–12 months |
+| The same, fully proved | full, but needs a proof assistant | more than 5 years |
+
+QBE is a good first step: it aims at 70% of the speed of industrial compilers with 10% of their code.
+
+**Steps**
+
+1. A very small core language with a precise written meaning; everything else is translated into it.
+2. A reference interpreter of the core, as short and plain as possible: it is the definition of "correct".
+3. Generate code for QBE, so that the language is soon of use.
+4. Write the compiler in the language itself.
+5. Replace QBE by a backend of one's own: first x86-64 or ARM64, with a simple allocation of registers, and writing the executable file
+   itself, so that neither assembler nor linker is needed.
+6. Test by comparison: random programs, for which interpreter and compiled code must agree. This finds most bugs for a small part of the
+   cost of a proof.
+7. Prove chosen parts later, first the meaning of the core and its types. For the allocation of registers, a small checker of each result
+   is much easier than a proof of the allocator.
+
+**Without other libraries**
+
+- Linux: system calls directly, without libc; that interface is stable.
+- macOS and Windows: the library of the system must be linked, for the system calls themselves may change between versions. Full
+  independence is not practical there.
+- To write oneself: allocation of memory, strings, input and output, printing of numbers, long integers (schoolbook and Karatsuba are
+  enough at first).
+- Not to write oneself: cryptography. Include audited code.
+- To begin from nothing: keep a small interpreter in C, or an old binary of the compiler, so that the language can always be rebuilt.
+
+**Memory: reference counting with immutable values**, as in Koka and Lean 4. It is to be decided first, for it affects the core, the
+runtime and every later proof more than anything else.
+
+| | Garbage collection | Ownership | Reference counting, immutable values |
+|---|---|---|---|
+| Runtime to write | large | almost none | small |
+| Difficulty of the compiler | medium: must know the pointers in registers | high: needs a borrow checker | low to medium |
+| Ease for the programmer | high | lower | high |
+| Memory is freed | at times that cannot be foreseen | at once | at once |
+| Ease of proof | hard | hard | probably the easiest |
+
+- Cycles, the usual weakness of reference counting, mostly disappear: with immutable values and strict evaluation a new value can only
+  point to older ones. Recursive functions need care: compile them as named code, not as closures that point to themselves.
+- Updates can still be fast: a value whose count is 1 is seen by nobody else, so it can be changed in place.
+- It suits exact mathematics: long integers, fractions, continued fractions and Levi-Civita numbers are immutable by nature.
+- The costs: changing the counts takes time, values shared between threads need slower atomic counts, and a very long list must be freed
+  by a loop, not by recursion.
+
+**A first core**
+
+```text
+program  ::= def*
+def      ::= def name(x1, ..., xn) = e
+e        ::= x | integer | string
+           | let x = e in e
+           | f(e, ..., e)
+           | Con(e, ..., e)            -- build data
+           | match e { Con(x, ...) => e ; ... }
+           | fun(x, ...) => e
+```
+
+Booleans, lists, fractions and `if` can be defined from this. Each `def` could be a doxeme and a complete program a doxa. Three rules
+from the start:
+
+1. Integers are exact and grow as needed; small ones take a single word.
+2. Division of integers gives a fraction, never a float. Floats are a type of their own, so `0.1 + 0.2 == 0.3` is true by default.
+3. Input and output are explicit in the type of a function; everything else is a pure function.
+
+**First milestone:** a parser and a reference interpreter for this core that run factorial, exact fractions and an example with continued
+fractions. Every later compiler is tested against it.
+
+**What of this Edoxa has, and what it would mean for it** (added from the sources):
+
+| Point | Edoxa now |
+|---|---|
+| Backend | LLVM, in `edoxac` only: `src/codegen/codegen.cc` (3,600 of the compiler's 17,000 lines) is the part to replace |
+| Runtime | its own, 13,000 lines of C++: collector, scheduler, long integers, SHA-256, sockets |
+| What compiled programs need | the C and C++ libraries of the system; OpenSSL, loaded only for TLS; SQLite and zlib only for the modules `sqlite` and `zlib` |
+| Compiler in the language itself | no, it is C++; the package manager and the tools of `edoxa` are written in Edoxa |
+| Assembler and linker | LLVM writes the object file; the C++ compiler of the system links |
+| Core with a written meaning | in part: the models in `proofs/` (CPS scheme, trail, scheduler, unification, scope) |
+| Reference interpreter | no |
+| Exact integers and fractions | the types `bigint`, `rational` and `exact`, with literals; `int` has 64 bits, and an overflow is an error |
+
+**What leaving LLVM would cost** (measured 2026-12-29 on the M3, best of three runs). With `-O0` LLVM translates nearly directly, about as a
+simple backend of our own would:
+
+| Program | `-O0` | `-O2` | Factor |
+|---|---|---|---|
+| `n_queens`, 10 queens | 38 ms | 40 ms | 1.0 |
+| `ackermann`, n = 9 | 125 ms | 71 ms | 1.7 |
+| `binary_trees`, depth 17 | 391 ms | 183 ms | 2.1 |
+| naive reversal of 1,000 numbers, 300 times | 2,527 ms | 1,210 ms | 2.1 |
+| `sieve_buffer` | 183 ms | 77 ms | 2.4 |
+
+So up to about 2.5 times slower, on these five small programs; the runtime (long integers, `precise`, collector, scheduler) keeps its speed. To
+be built again: guaranteed tail calls, each processor and system, the debug information for `edoxa-lldb`, and the trust that LLVM has from
+its many users. To gain: a small compiler that can be read, and one day proved, and no work with new versions of LLVM. Building Edoxa would
+still need a C++ compiler for the runtime. Recommended: LLVM stays the default, and a second backend is built beside it.
+
+Three points of the text do not fit Edoxa as it is:
+
+- **Reference counting.** Logic variables are bound after they are made, and the trail undoes bindings: values do change, and cycles are
+  possible. The collector is built and works; keep it.
+- **The core.** The one above is that of a functional language. The core of Edoxa must also have clauses, unification, choice and
+  processes; the form after type checking (`src/hlds`) is where to begin.
+- **The rules on numbers** would change what programs mean today: `int` that grows, and `/` of integers as a fraction. The exact types
+  give both to those who ask for them.
+
+Order proposed for Edoxa:
+
+1. A reference interpreter for the checked form of a program, written in Edoxa, and random programs that must give the same with it and
+   with `edoxac`. It is of use at once, whatever becomes of the rest, and is the meaning that a proof needs.
+2. A border in the compiler between the checked program and LLVM, so that a second backend can stand beside the first.
+3. A second backend: QBE, or one of our own for ARM64. To find out first: whether QBE has the guaranteed tail calls that the generated
+   code relies on. LLVM stays for speed until the other one is good enough.
+4. The compiler in Edoxa itself, part by part.
+5. The C++ library out of the runtime, then on Linux the C library too.
 
 ### Becoming a practical general-purpose agent logic language
 

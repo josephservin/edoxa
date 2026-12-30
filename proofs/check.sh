@@ -104,6 +104,16 @@ open Edoxa
 #print axioms Newton.divide_right
 #print axioms Newton.division_right
 #print axioms Newton.limbs
+#print axioms Doubles.reduce_is
+#print axioms Doubles.mul_is
+#print axioms Doubles.forward_is
+#print axioms Doubles.backward_is
+#print axioms Doubles.coefficients_is
+#print axioms Doubles.digits_right
+#print axioms Doubles.carryStep_right
+#print axioms Doubles.joined_right
+#print axioms Doubles.coefficient_small
+#print axioms Doubles.product_right
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

@@ -640,7 +640,9 @@ The code agrees with GMP on 194,000 rounds, 13,000 of them with the loops in C++
 
 The transform of section 8.5 multiplies whole numbers of 64 bits, of which this processor starts two in a cycle; its vector units start eight products of doubles, each with an addition. The library FLINT [@FLINT] shows how to use them, and we follow its idea: the transform is done modulo three primes just below $2^{50}$, and the coefficients of
 the product are found from the three remainders. A digit is then a whole limb of 64 bits. Doubles are used here as whole numbers, and **nothing is rounded in the result**: fused multiply-add gives the error of a product exactly, and a remainder is exact as long as no number reaches $2^{53}$. That none does follows from bounds for each step, which are written down in the
-program (`runtime/transform_fp.h`). They are checked by hand, not by machine.
+program (`runtime/transform_fp.h`).
+
+The bounds are proved in Lean (`proofs/EdoxaProofs/Doubles.lean`), from what the processor promises: a relative error of $2^{-53}$, no error for whole numbers up to $2^{53}$, and one rounding for a fused multiply-add. In units of the prime $p$, no number is above 4.6 on the way forward, and none above 8 on the way back. So the program with doubles gives, modulo $p$, what the same program gives with whole numbers of any size, without rounding or reducing; and the limbs made of the three remainders, with their carries, are those of the product. One step is still a hypothesis there: that the program with whole numbers gives the coefficients of the product, which is the algebra of the transform. The model and the C++ code gave the same 4,032 doubles, for lengths of 16 to 192.
 
 | Bits | product, before | now | GMP | square, before | now | GMP |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -674,7 +676,7 @@ error of about the square of the former. Two properties of the transform make th
 length of these transforms. And $x_1$, the inverse and the divisor each occur in several products, but are transformed only once. The quotient is computed in blocks, whose number, mostly two or three, is chosen by an estimate of the time; then the inverse needs only the length of a block.
 
 Each block of the quotient is wrong by less than 7 at first. The remainder shows how much is missing, so that **quotient and remainder are exact**. This is proved in Lean (`proofs/EdoxaProofs/Newton.lean`), for a model with all that the program cuts off and with products of which only the rest modulo $B^L-1$ is known: the inverse $x$ of a number $d$ of $k$ limbs satisfies $|dx-B^{2k}|\le2B^k$, the lengths $L$ are large enough to
-see each error with its sign, and after the correction of the last block the result is that of the division. The model and the C++ code gave the same limbs for 120 random inverses and blocks of up to 4,000 limbs. The transforms and the arithmetic on limbs are not proved but tested.
+see each error with its sign, and after the correction of the last block the result is that of the division. The model and the C++ code gave the same limbs for 120 random inverses and blocks of up to 4,000 limbs. The arithmetic on limbs is not proved but tested, and so is the algebra of the transforms.
 
 | Bits | quotient, before | now | GMP |
 |---:|---:|---:|---:|
