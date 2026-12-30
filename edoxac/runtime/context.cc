@@ -109,6 +109,10 @@ size_t guardSize() {
 static std::mutex PoolMu;
 static std::vector<Stack> Pool;
 static const size_t PoolMax = 256;
+// To ask whether a stack has pages to give back is a system call, and takes as long as many a process. So the last ones in the pool, which
+// are taken again first, are not looked at until there are more of them, or the program has nothing to do
+static const size_t UncheckedMax = 4;
+static size_t Unchecked = 0; // so many at the end of Pool
 
 Stack allocStack(size_t size) {
   {
@@ -116,6 +120,7 @@ Stack allocStack(size_t size) {
     if (!Pool.empty() && (size_t)(Pool.back().hi - Pool.back().lo) == size) {
       Stack s = Pool.back();
       Pool.pop_back();
+      Unchecked -= Unchecked > 0;
       return s;
     }
   }
@@ -141,14 +146,28 @@ static bool usedBelow(char *p, char *low) {
   return !known || std::any_of(in, in + n, [](unsigned char c) { return c & 1; });
 }
 
+// Keeps the pages near the top, which the next process needs anyway
+static void giveBack(Stack s) {
+  size_t keep = (size_t)256 << 10;
+  if ((size_t)(s.hi - s.lo) > keep + guardSize() && usedBelow(s.hi - keep, s.lo + guardSize())) {
+    madvise(s.lo + guardSize(), (size_t)(s.hi - s.lo) - keep - guardSize(), MADV_DONTNEED);
+  }
+}
+void trimStacks() {
+  std::lock_guard<std::mutex> L(PoolMu);
+  for (; Unchecked > 0; --Unchecked) {
+    giveBack(Pool[Pool.size() - Unchecked]);
+  }
+}
+
 void freeStack(Stack s) {
   {
     std::lock_guard<std::mutex> L(PoolMu);
     if (Pool.size() < PoolMax && (Pool.empty() || Pool.back().hi - Pool.back().lo == s.hi - s.lo)) {
-      // keep the pages near the top, which the next process needs anyway
-      size_t keep = (size_t)256 << 10;
-      if ((size_t)(s.hi - s.lo) > keep + guardSize() && usedBelow(s.hi - keep, s.lo + guardSize())) {
-        madvise(s.lo + guardSize(), (size_t)(s.hi - s.lo) - keep - guardSize(), MADV_DONTNEED);
+      if (Unchecked == UncheckedMax) {
+        giveBack(Pool[Pool.size() - Unchecked]);
+      } else {
+        ++Unchecked;
       }
       Pool.push_back(s);
       return;

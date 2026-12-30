@@ -491,16 +491,19 @@ void roundTo(Ball &b, int64_t bits) {
   }
 }
 
-// The ball of a[0] gives its constructor to the result
-int32_t retRounded(edoxaTerm **a, int out, Ball b, int64_t bits) {
-  roundTo(b, bits);
+// Another ball gives its constructor
+edoxaTerm *termOf(Ball b, edoxaTerm *like) {
   Big r;
   r.m = std::move(b.r);
   edoxaTerm *x[3];
   x[0] = termOf(b.m);
   x[1] = termOf(r);
   x[2] = edoxa_int(checkedExponent(b.e));
-  return edoxa_unify(a[out], structOf(ballOf(a[0])->cid, 3, x));
+  return structOf(ballOf(like)->cid, 3, x);
+}
+edoxaTerm *roundedTerm(Ball b, int64_t bits, edoxaTerm *like) {
+  roundTo(b, bits);
+  return termOf(std::move(b), like);
 }
 
 void moveTo(Ball &b, int64_t e) { // the same with the exponent e, or a little wider
@@ -512,9 +515,8 @@ void moveTo(Ball &b, int64_t e) { // the same with the exponent e, or a little w
   b.e = e;
 }
 
-int32_t addBalls(edoxaTerm **a, bool minus) {
-  Ball x = getBall(a[0]), y = getBall(a[1]);
-  int64_t bits = edoxa_int_value(deref(a[2]));
+edoxaTerm *addBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits, bool minus) {
+  Ball x = getBall(a), y = getBall(b);
   y.m.neg = y.m.neg != minus && !y.m.m.empty();
   // Digits far below the last one of the result are cut off
   int64_t e = x.isZero()   ? y.e
@@ -522,35 +524,27 @@ int32_t addBalls(edoxaTerm **a, bool minus) {
                            : std::max(std::min(x.e, y.e), std::max(x.e + lengthOf(x.m.m), y.e + lengthOf(y.m.m)) - std::abs(bits) - 2);
   moveTo(x, e);
   moveTo(y, e);
-  return retRounded(a, 3, {add(x.m, y.m, false), addMag(x.r, y.r), e}, bits);
+  return roundedTerm({add(x.m, y.m, false), addMag(x.r, y.r), e}, bits, a);
 }
-
-} // namespace
-
-EDOXA_FN edoxa_ball_round(edoxaTerm **a) { return retRounded(a, 2, getBall(a[0]), edoxa_int_value(deref(a[1]))); }
-EDOXA_FN edoxa_ball_add(edoxaTerm **a) { return addBalls(a, false); }
-EDOXA_FN edoxa_ball_sub(edoxaTerm **a) { return addBalls(a, true); }
-EDOXA_FN edoxa_ball_mul(edoxaTerm **a) {
-  Ball x = getBall(a[0]), z;
-  int64_t bits = edoxa_int_value(deref(a[2]));
-  if (deref(a[0]) == deref(a[1])) { // a square takes less time
+edoxaTerm *mulBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits) {
+  Ball x = getBall(a), z;
+  if (deref(a) == deref(b)) { // a square takes less time
     z.m = mul(x.m, x.m);
     z.r = mulMag(addMag(x.m.m, x.m.m), x.r);
     z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, x.r));
     z.e = plus(x.e, x.e);
   } else {
-    Ball y = getBall(a[1]);
+    Ball y = getBall(b);
     z.m = mul(x.m, y.m);
     z.r = addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r));
     z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, y.r));
     z.e = plus(x.e, y.e);
   }
-  return retRounded(a, 3, std::move(z), bits);
+  return roundedTerm(std::move(z), bits, a);
 }
 // The distance of (M +- R) / (N +- S) to M / N is at most (|M| S + |N| R) / (|N| (|N| - S))
-EDOXA_FN edoxa_ball_div(edoxaTerm **a) {
-  Ball x = getBall(a[0]), y = getBall(a[1]), z;
-  int64_t bits = edoxa_int_value(deref(a[2]));
+edoxaTerm *divBalls(const Ball &x, const Ball &y, int64_t bits, edoxaTerm *like) {
+  Ball z;
   if (y.isZero() && bits > 0) {
     edoxa_fatal("division by zero");
   }
@@ -573,7 +567,40 @@ EDOXA_FN edoxa_ball_div(edoxaTerm **a) {
     z.r = addMag(z.r, {1});
   }
   z.e = plus(plus(x.e, -y.e), -k);
-  return retRounded(a, 3, std::move(z), bits);
+  return roundedTerm(std::move(z), bits, like);
+}
+
+} // namespace
+
+EDOXA_FN edoxa_ball_round(edoxaTerm **a) { return edoxa_unify(a[2], roundedTerm(getBall(a[0]), edoxa_int_value(deref(a[1])), a[0])); }
+EDOXA_FN edoxa_ball_add(edoxaTerm **a) { return edoxa_unify(a[3], addBalls(a[0], a[1], edoxa_int_value(deref(a[2])), false)); }
+EDOXA_FN edoxa_ball_sub(edoxaTerm **a) { return edoxa_unify(a[3], addBalls(a[0], a[1], edoxa_int_value(deref(a[2])), true)); }
+EDOXA_FN edoxa_ball_mul(edoxaTerm **a) { return edoxa_unify(a[3], mulBalls(a[0], a[1], edoxa_int_value(deref(a[2])))); }
+EDOXA_FN edoxa_ball_div(edoxaTerm **a) { return edoxa_unify(a[3], divBalls(getBall(a[0]), getBall(a[1]), edoxa_int_value(deref(a[2])), a[0])); }
+
+// The same for runtime/nodes.cc: the operation op (see rt.h) with bits
+edoxaTerm *ballOperation(char op, edoxaTerm *x, edoxaTerm *y, int64_t bits, edoxaTerm *like) {
+  switch (op) {
+  case '+': return addBalls(x, y, bits, false);
+  case '-': return addBalls(x, y, bits, true);
+  case '*': return mulBalls(x, y, bits);
+  case '/': return divBalls(getBall(x), getBall(y), bits, like);
+  case 'q': { // the fraction x
+    x = deref(x);
+    return divBalls({get(x->args()[0]), {}, 0}, {get(x->args()[1]), {}, 0}, bits, like);
+  }
+  case 'i': return termOf(Ball{ofInt(edoxa_int_value(deref(x))), {}, 0}, like); // the int x
+  case '~': case '|': {
+    Ball b = getBall(x);
+    b.m.neg = op == '~' && !b.m.neg && !b.m.m.empty();
+    return termOf(std::move(b), like);
+  }
+  }
+  edoxa_fatal("no operation of balls");
+}
+int64_t ballErrorBits(edoxaTerm *t) { // the error is below 2^this; INT64_MIN for a point
+  Ball b = getBall(t);
+  return b.r.empty() ? INT64_MIN : lengthOf(b.r) + b.e;
 }
 
 // ---------------------------------------------------------------------------

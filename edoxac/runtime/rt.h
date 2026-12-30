@@ -270,6 +270,10 @@ bool isRat(const edoxaTerm *t);
 std::string showRat(edoxaTerm *t);
 std::string showInterval(edoxaTerm *t); // "" if it is none
 std::string showCreal(edoxaTerm *t);    // "" if it is none
+// Balls of lib/precise_reals.edoxa: x op y with so many bits, for + - * /; -x for ~, the absolute value for |; the fraction x for q, the
+// int x, exactly, for i. like: any ball
+edoxaTerm *ballOperation(char op, edoxaTerm *x, edoxaTerm *y, int64_t bits, edoxaTerm *like);
+int64_t ballErrorBits(edoxaTerm *t); // the error is below 2^this; INT64_MIN if there is none
 std::string showArg(edoxaTerm *t);      // in parentheses, if it needs them as an argument
 int compareRat(edoxaTerm *a, edoxaTerm *b);
 

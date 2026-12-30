@@ -11,6 +11,9 @@
 // remembers which answers each test has offered, by its place in the run, and every later run offers the same ones. The first run
 // to decide a test settles it for all processes. As a run depends on nothing but these answers, all of them compute one number.
 // proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
+//
+// The arithmetic nodes are computed here (node_advance), all others in Edoxa. So a formula with one of the names in simpleOperation
+// has to mean what it says, whichever module it is from.
 #include "rt.h"
 
 #include <algorithm>
@@ -39,6 +42,7 @@ struct Node {
   std::atomic<struct Choices *> choices; // the first of them; never dropped
   int64_t careful;                       // 1: there is a construct of LRT in it, see asksItself; 2: and one is an rcons
   std::atomic<bool> inside;              // of an rtail: nothing is cut off, see tailWaits
+  char simple;                           // the operation, if the runtime can compute it, see simpleOperation; else 0
   std::atomic<bool> settled;             // the goal of each rcons in it has run, and gave a number without one: all bits will come
 
   std::atomic<Known *> &slot(int64_t bits) { return bits > 0 ? proven : trial; }
@@ -97,6 +101,21 @@ int64_t bitsArg(edoxaTerm *t) {
     edoxa_fatal("node: the number of bits is 0");
   }
   return bits;
+}
+
+// The operations of ballOperation, by the names that lib/creals.edoxa has for them
+char simpleOperation(edoxaTerm *formula) {
+  static constexpr struct { const char *name; int32_t arity; char op; } Simple[] = {
+      {"plus", 2, '+'}, {"minus", 2, '-'}, {"times", 2, '*'}, {"over", 2, '/'}, {"negated", 1, '~'}, {"absolute", 1, '|'}, {"fraction", 1, 'q'}, {"whole", 1, 'i'}};
+  edoxaTerm *t = deref(formula);
+  if (t->tag == T_STRUCT) {
+    for (auto &S : Simple) {
+      if (t->arity == S.arity && !strcmp(t->name(), S.name)) {
+        return S.op;
+      }
+    }
+  }
+  return 0;
 }
 
 // A set of nodes, at most half full. std::unordered_set takes an allocation for each one
@@ -197,6 +216,7 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   N->formula = copyTerm(a[0]);                 // backtracking may undo what the term has bound
   N->careful = isFormula(N, "consed") ? 2 : asksItself(N) ? 1 : 0;
   operands(N, [&](edoxaTerm *x) { N->careful = std::max(N->careful, nodeArg(x)->careful); });
+  N->simple = simpleOperation(N->formula);
   return edoxa_unify(a[1], newHandle(HD_NODE, ++Counter, N));
 }
 EDOXA_FN edoxa_node_formula(edoxaTerm **a) { return edoxa_unify(a[1], nodeArg(a[0])->formula); }
@@ -257,27 +277,72 @@ EDOXA_FN edoxa_node_known(edoxaTerm **a) {
   return K && edoxa_unify(a[2], K->ball);
 }
 
-// node_keep N P B: B was computed with P bits. One with more bits stays
-EDOXA_FN edoxa_node_keep(edoxaTerm **a) {
-  Node *N = nodeArg(a[0]);
-  int64_t bits = bitsArg(a[1]);
-  if (!isGround(a[2])) {
-    edoxa_fatal("node: the ball contains an unbound variable: " + showTerm(a[2]));
-  }
+// ball was computed for N with so many bits, and contains no variable, bound or not. One with more bits stays
+static void keep(Node *N, int64_t bits, edoxaTerm *ball) {
   std::atomic<Known *> &slot = N->slot(bits);
   Known *old = slot.load(std::memory_order_acquire);
   if (N->known(bits)) { // so also a point in a trial
-    return 1;
+    return;
   }
   Known *K = (Known *)edoxa_alloc(sizeof(Known));
   K->bits = bits;
-  K->ball = copyTerm(a[2]);
+  K->ball = ball;
   while (!slot.compare_exchange_weak(old, K, std::memory_order_acq_rel)) {
     if (bits > 0 && old && old->bits >= bits) {
-      return 1;
+      return;
     }
   }
+}
+// node_keep N P B: B was computed with P bits
+EDOXA_FN edoxa_node_keep(edoxaTerm **a) {
+  if (!isGround(a[2])) {
+    edoxa_fatal("node: the ball contains an unbound variable: " + showTerm(a[2]));
+  }
+  keep(nodeArg(a[0]), bitsArg(a[1]), copyTerm(a[2]));
   return 1;
+}
+
+// node_advance Ns Ps P B L Rest X: computes the first ones of Ns, which come from node_pending or node_asked, as compute_one of
+// lib/precise_reals.edoxa does it, up to the first one that is not simple or whose operands somebody has emptied. Rest: that one and all
+// after it, with their numbers of bits, and X is L; or X is the ball of the last one. Each is asked for with its number in Ps, or all with P if
+// Ps is []; the run has B bits. L is any ball. Now and then it stops for other processes
+EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
+  edoxaTerm *nodes = deref(a[0]), *asked = deref(a[1]), *last = deref(a[4]);
+  const int64_t all = bitsArg(a[2]), run = bitsArg(a[3]);
+  const bool each = asked->tag == T_STRUCT && asked->arity == 2;
+  for (int n = 0; n < 1000 && nodes->tag == T_STRUCT && nodes->arity == 2; ++n) {
+    Node *N = nodeArg(nodes->args()[0]);
+    int64_t P = each ? edoxa_int_value(deref(asked->args()[0])) : all;
+    if (!N->simple) {
+      break;
+    }
+    int64_t bits = P > all && P + 16 > run ? P + 16 : run; // graph_bits
+    edoxaTerm *t = deref(N->formula), *x = deref(t->args()[0]), *y = nullptr, *ball;
+    if (N->simple == 'i') {
+      ball = ballOperation('i', x, nullptr, bits, last);
+      keep(N, Exact, ball);
+    } else {
+      if (N->simple != 'q') {
+        Known *K = nodeArg(x)->known(P), *L = t->arity == 2 ? nodeArg(t->args()[1])->known(P) : K;
+        if (!K || !L) {
+          break;
+        }
+        x = K->ball;
+        y = L->ball;
+      }
+      ball = ballOperation(N->simple, x, y, bits, last);
+      int64_t good = P; // worth
+      if (P > 0 && P < bits) {
+        int64_t e = ballErrorBits(ball);
+        good = e == INT64_MIN ? bits : std::max(P, std::min(bits, -e));
+      }
+      keep(N, good, ball);
+    }
+    last = ball;
+    nodes = deref(nodes->args()[1]);
+    asked = each ? deref(asked->args()[1]) : asked;
+  }
+  return edoxa_unify(a[5], nodes) && edoxa_unify(a[6], asked) && edoxa_unify(a[7], last);
 }
 
 EDOXA_FN edoxa_node_bits(edoxaTerm **a) {

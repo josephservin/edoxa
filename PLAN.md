@@ -854,6 +854,32 @@ takes for granted that a node has one value, and this program breaks that. `appr
      with real numbers. (`_cons_` cannot be a name: a word that begins with `_` is a variable.) Step 2 uses these names already; the module `lrt` keeps the old ones;
    - *types, decided by the user on 2026-12-29:* **`real` stays the type of the floating-point numbers, and `creal` is the type of the exact ones.** So the type `real` of the grammar above is `creal` in Edoxa.
 
+### The speed of `creal` with many short numbers
+
+*Status: measured 2026-12-30; steps 1 and 2 done. It comes before step 6 of the section above, LRT in the language itself.*
+
+A `creal` keeps a node for each operation, so it can never be as fast as `precise`. But it took 5 to 9 times as long, and the arithmetic itself was only 10 to 20% of that. The rest: 37% garbage collection, and calls, lists, copies and
+the search for the number of bits, for each node, in Edoxa.
+
+1. *Done 2026-12-30:* the runtime computes + - * / ~ abs, fractions and whole numbers itself, one node after the other (`node_advance` in `edoxac/runtime/nodes.cc`), and leaves all others to `edoxac/lib/creals.edoxa`. `edoxac/tests/creals_simple_test.edoxa`; of eleven deliberate mistakes seven are noticed, the
+   other four only cost time.
+2. *Done 2026-12-30:* each finished process asked the system whether its stack had pages to give back (`mincore`), which was half of the time of small requests, for each one is a process. Now the last four in the pool are asked about only when more come or the program has nothing to do (`edoxac/runtime/context.cc`).
+   To start and to end a process takes 0.9 microseconds instead of 5.1, in every program.
+
+| ms, whole programs, best of 7, M3 Max | before | now | `precise` |
+|---|---:|---:|---:|
+| 1/1 + ... + 1/100,000, 15 places | 684 | 243 | 144 |
+| 60 linear equations | 407 | 166 | 48 |
+| 10,000 numbers, 15 places of each | 214 | 99 | |
+| 10,000 `rtest` | 100 | 43 | |
+| logistic map, 1,000 steps | 10.8 | 6.9 | 6.3 |
+| logistic map, 10,000 steps | 113 | 74 | |
+| the same with `rtail`, 10,000 steps | 103 | 96 | |
+| `limit` of the papers, 40 bits | 118 | 121 | |
+
+3. *Next:* the programs of LRT gained nothing. `limit` spends nearly half of its time on fractions, the ends of the intervals of `rcons` and `rtail`, and a fifth on working out middle and half width of the same interval again. So: work them out once, when the node is made; and compute `rtail` and `mapped` in the runtime too, with
+   numbers M * 2^E in place of fractions, where they are of that form, as they mostly are.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*

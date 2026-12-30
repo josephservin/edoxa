@@ -1616,6 +1616,7 @@ static Proc *nextProc(Machine *M) {
       }
     }
     leaveHeap();
+    trimStacks();
     {
       std::unique_lock<std::mutex> L(IdleMu);
       ++Sleepers;

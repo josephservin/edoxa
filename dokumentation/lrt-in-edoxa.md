@@ -233,7 +233,8 @@ sharp comparison, `below`, exists as well; on equal numbers it ends with `unknow
 - `limit F`, for a function with $|F(n)-x| \le 2^{-n}$. The programmer answers for this bound;
 - `from_exact`, a bridge from the third type of the library, `exact`. Its numbers are continued fractions, computed on demand by Gosper's arithmetic
   [@Gosper1972; see also @Vuillemin1990], for which a program of Hsin-Hao Yu [@Yu] was the model, with the outward rounding of bounds taken from Edalat and Potts [-@EdalatPotts1997] and the
-  expansions of the functions from Jones and Thron [-@JonesThron1980]. That addition is hard in this representation is known since Ko [-@Ko1986].
+  expansions of the functions from Jones and Thron [-@JonesThron1980]. Ko [-@Ko1986] proved that the numbers with
+  polynomial-time principal convergents are not closed under addition, and conjectured that addition on the continued fractions themselves is not computable in polynomial time either.
 
 The three types compare as follows on the same map, to 7 decimal places (a single run each for `lrt` and `exact`, made with the first version of the integers; `precise` as in section 8.3):
 

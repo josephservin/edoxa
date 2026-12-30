@@ -17,6 +17,7 @@ struct Stack {
 };
 Stack allocStack(size_t size); // address space; pages are used when touched
 void freeStack(Stack s);
+void trimStacks(); // before the program waits: gives back the pages of finished processes that freeStack has left
 size_t guardSize();
 
 #endif

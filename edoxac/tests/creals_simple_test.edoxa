@@ -1,0 +1,46 @@
+-- The arithmetic nodes are computed by the runtime (node_advance in runtime/nodes.cc), all others in lib/creals.edoxa. Compared with
+-- exact fractions, alone and among nodes of the other kind
+module creals_simple_test.
+accumulate creals, exact_reals, lists, processes.
+
+type near_to  string -> creal -> rational -> o.
+near_to Name X Q :-
+    forall (member N [3, 200, 40])
+        ( E = ratio 1 10 ^ N, ( approximation X E = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< E -> true ; printf "%s: WRONG with %d places\n" [s Name, i N] ) ).
+
+-- One step after the other, the same for a creal and for a fraction. The last kind goes by way of nodes that are computed in Edoxa
+type step  int -> int -> creal -> rational -> creal -> rational -> o.
+step K N X Q Y R :-
+    A = ratio (N * 37 mod 41 - 20) (N mod 7 + 1), B = creal_ratio A,
+    ( K = 0 -> Y = X + B, R = Q + A
+    ; K = 1 -> Y = X - B, R = Q - A
+    ; K = 2 -> Y = X * B - X, R = Q * A - Q
+    ; K = 3 -> Y = X / creal 3, R = Q / ratio 3 1
+    ; K = 4 -> Y = ~ X, R = ~ Q
+    ; K = 5 -> Y = abs X, R = ( if Q < ratio 0 1 then ~ Q else Q )
+    ; K = 6 -> Y = B - X * creal (N mod 5), R = A - Q * ratio (N mod 5) 1
+    ; Y = max X (min X B), R = Q ).
+type steps  int -> int -> creal -> rational -> creal -> rational -> o.
+steps N Seed X Q Y R :- ( N = 0 -> Y = X, R = Q ; step ((N * N + Seed * N div 3) mod 8) (N + Seed) X Q X1 Q1, steps (N - 1) Seed X1 Q1 Y R ).
+type programs  int -> o.
+programs I :- ( I = 0 -> true ; steps (I div 2 + 3) I (creal_ratio (ratio I 9)) (ratio I 9) X Q, near_to "steps" X Q, programs (I - 1) ).
+
+type sum  int -> creal -> creal -> o.
+sum N A R :- ( N = 0 -> R = A ; sum (N - 1) (A + creal 1 / (creal N * creal (N + 1))) R ).
+type asks  creal -> int -> o.
+asks W K :- near_to "processes" (W * creal K) (ratio (3000 * K) 3001).
+type wrong  o -> o.
+wrong G :- start G H, await H Z, ( Z = failed Why -> print Why, nl ; print "no error", nl ).
+
+type main  o.
+main :-
+    programs 60,
+    sum 5000 (creal 0) S, near_to "more nodes than are computed at once" S (ratio 5000 5001),
+    T = creal_ratio (ratio 2 7), U = T * T, near_to "a node used twice" (U - U * U) (ratio 180 2401), near_to "zero" (~ (creal 0) * T + abs (~ (creal 0))) (ratio 0 1),
+    Big = creal_ratio (ratio 10 1 ^ 60), near_to "digits that cancel" ((Big + T) - Big) (ratio 2 7),
+    -- as parts of the constructs of LRT, where each node is asked for a number of bits of its own
+    rcons [ratio 0 1, ratio 1 1] (y\ y = (T - creal_ratio (ratio 1 7)) * creal 3) V, near_to "rcons" (V / creal 5 + T) (ratio 3 7),
+    near_to "rtail" (rtail [ratio 0 1, ratio 1 1] (V * V) + V) (ratio 50 49 - ratio 1 1 + ratio 5 7),
+    -- several processes ask for one graph
+    sum 3000 (creal 0) W, start (asks W 1) H1, start (asks W 2) H2, start (asks W 3) H3, asks W 4, await H1 finished, await H2 finished, await H3 finished,
+    wrong (sigma s\ (s = digits (creal 1 / (T - T)) 5, print s)), print "done", nl.

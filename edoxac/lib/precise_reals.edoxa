@@ -344,6 +344,8 @@ extern runtime {
     private type node_keep     creal_node -> int -> precise -> o = "edoxa_node_keep".
     private func node_pending  creal_node -> int -> list creal_node = "edoxa_node_pending".  -- what is not known, operands first
     private type node_asked    creal_node -> int -> int -> list creal_node -> list int -> o = "edoxa_node_asked".  -- the same, and with how many bits
+    -- the same as compute_one, for all up to the first that is not + - * / and the like: it and those after it are left, or the last ball is given
+    private type node_advance  list creal_node -> list int -> int -> int -> precise -> list creal_node -> list int -> precise -> o = "edoxa_node_advance".
     func graph_node_bits     creal_node -> int = "edoxa_node_bits".  -- 0 if nothing is known
     private type node_careful  creal_node -> o = "edoxa_node_careful".  -- there is an rcons or rtail in it
     type graph_tail_waits  creal_node -> o = "edoxa_node_tail_waits".  -- an rtail with an rcons in it, where something may be cut off
@@ -359,12 +361,19 @@ graph_known F P N = X :-
     ; compute_nodes F (node_pending N P) P X ).
 -- P: the number of bits that the last one is asked for; the run has enough for that. For more it needs more itself
 private type compute_asked  (int -> creal_node -> precise) -> list creal_node -> list int -> int -> precise -> o.
-compute_asked F [N | Ns] [K | Ks] P X :-
-    ( K > P -> graph_bits K (compute_one F K N Y) ; compute_one F K N Y ), ( Ns = [] -> X = Y ; compute_asked F Ns Ks P X ).
+compute_asked F Ns0 Ks0 P X :-
+    node_advance Ns0 Ks0 P bits_or_trial any_ball Ns1 Ks1 Z,
+    ( Ns1 = [N | Ns], Ks1 = [K | Ks] ->
+        ( K > P -> graph_bits K (compute_one F K N Y) ; compute_one F K N Y ), ( Ns = [] -> X = Y ; compute_asked F Ns Ks P X )
+    ; X = Z ).
+private func any_ball  precise.
+any_ball = ball zero zero 0.
 private type compute_one  (int -> creal_node -> precise) -> int -> creal_node -> precise -> o.
 compute_one F P N Y :- Y = F P N, node_keep N (worth P Y) Y.
 private type compute_nodes  (int -> creal_node -> precise) -> list creal_node -> int -> precise -> o.
-compute_nodes F [N | Ns] P X :- compute_one F P N Y, ( Ns = [] -> X = Y ; compute_nodes F Ns P X ).
+compute_nodes F Ns0 P X :-
+    node_advance Ns0 [] P bits_or_trial any_ball Ns1 _ Z,
+    ( Ns1 = [N | Ns] -> compute_one F P N Y, ( Ns = [] -> X = Y ; compute_nodes F Ns P X ) ; X = Z ).
 -- P may be lower than the number of bits of the run: LRT asks for a number only as exactly as it needs it. If more is known then, up
 -- to that number, the next one who asks need not compute again
 private func worth  int -> precise -> int.
