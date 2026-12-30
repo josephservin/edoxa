@@ -1207,7 +1207,8 @@ loops many times faster. This changes no result: an unbound variable in an
 expression is an instantiation error, and a result of `int` that does not fit 64 bits
 is the error "integer overflow" (integers of any size: §14.13). Where wrapping around is meant, as for a hash, use
 `wrap_add`, `wrap_sub` and `wrap_mul`; `edoxac --wrap-ints` lets all arithmetic of a
-program wrap around. A literal that does not fit is an error of the compiler where an `int` is meant (for longer ones see §13.11), and
+program wrap around. `2 ^ ~ 1` is 1/2 where a `rational` is expected and 0.5 where a `creal` is; an `int` cannot be that, so there a negative
+exponent is an error. A literal that does not fit is an error of the compiler where an `int` is meant (for longer ones see §13.11), and
 `string_to_int` fails for such a text.
 
 The 64 bits of an `int` can be used one by one, each operation as one or two machine instructions:

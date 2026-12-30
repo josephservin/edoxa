@@ -31,6 +31,7 @@ main :-
     try "mul" (x\ x is big 0 * 2),
     try "mul least" (x\ x is least 0 * ~ 1),
     try "neg" (x\ x is ~ (least 0)),
+    try "pow neg" (x\ x is big 0 ^ ~ 1),
     try "abs" (x\ x is abs (least 0)),
     try "abs fits" (x\ x is abs (least 0 + 1)),
     try "div" (x\ x is least 0 div ~ 1),

@@ -5,6 +5,7 @@
  mul failed "integer overflow"
  mul least failed "integer overflow"
  neg failed "integer overflow"
+ pow neg failed "the exponent of an int is negative; a rational or a creal can have one"
  abs failed "integer overflow"
 9223372036854775807 abs fits finished
  div failed "integer overflow"

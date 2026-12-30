@@ -5,6 +5,7 @@
 -2 mul finished
 -9223372036854775808 mul least finished
 -9223372036854775808 neg finished
+ pow neg failed "the exponent of an int is negative; a rational or a creal can have one"
 -9223372036854775808 abs finished
 9223372036854775807 abs fits finished
 -9223372036854775808 div finished

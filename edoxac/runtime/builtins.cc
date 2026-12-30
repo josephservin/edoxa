@@ -217,6 +217,9 @@ EDOXA_FN edoxa_int_min(edoxaTerm **a) { return retI(a[2], std::min(I(a[0]), I(a[
 EDOXA_FN edoxa_int_max(edoxaTerm **a) { return retI(a[2], std::max(I(a[0]), I(a[1]))); }
 EDOXA_FN edoxa_int_pow(edoxaTerm **a) {
   int64_t b = I(a[0]), e = I(a[1]), r = 1;
+  if (e < 0) {
+    edoxa_fatal("the exponent of an int is negative; a rational or a creal can have one");
+  }
   while (e > 0) { // by squaring; the last square is always used
     if (e & 1) {
       r = mulI(r, b);
