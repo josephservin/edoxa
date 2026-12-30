@@ -6,6 +6,10 @@
 // The slot holds a ball and the number of bits it was computed with. It never holds a wrong one, so it does not matter which
 // process stores or in which order, and backtracking undoes nothing. A trial run (a negative number of bits, see
 // lib/precise_reals.edoxa) proves nothing: its balls have a slot of their own, which only a trial with the same number reads.
+//
+// A goal with rtest (number G) may give several numbers, and a run with more bits may decide a test otherwise. So a node also
+// remembers which answers each test has offered, by its place in the run, and every later run offers the same ones. The first run
+// to decide a test settles it for all processes. As a run depends on nothing but these answers, all of them compute one number.
 // proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
 #include "rt.h"
 
@@ -30,6 +34,7 @@ struct Node {
   edoxaTerm *formula;
   std::atomic<Known *> proven, trial;
   std::atomic<uint64_t> asked; // somebody wanted this number: its ball is kept
+  std::atomic<struct Choices *> choices; // the first of them; never dropped
 
   std::atomic<Known *> &slot(int64_t bits) { return bits > 0 ? proven : trial; }
   Known *known(int64_t bits) {
@@ -49,6 +54,28 @@ struct Node {
   }
 };
 static_assert(sizeof(std::atomic<Known *>) == sizeof(void *) && std::atomic<Known *>::is_always_lock_free);
+
+// What the tests of a number have offered, 0 for one that is not decided yet: side by side, and then a pointer to the next ones
+struct Choices {
+  static constexpr size_t Many = 56;
+  std::atomic<Choices *> next;
+  std::atomic<uint8_t> offered[Many];
+};
+// One run of the goal of a number. Backtracking does not take a test back, so its place is the same in every run
+struct Run {
+  Node *node;
+  std::atomic<Choices *> *part; // where the part with the next test is, or will be
+  uint64_t place;               // of the next test, in this part
+  int64_t process;              // whose run it is
+};
+
+Run *runArg(edoxaTerm *t) {
+  t = deref(t);
+  if (t->tag != T_HANDLE || t->ctor() != HD_CHOICES) {
+    edoxa_fatal("expected the run of a number, found " + showTerm(t));
+  }
+  return (Run *)const_cast<char *>(t->cname);
+}
 
 Node *nodeArg(edoxaTerm *t) {
   t = deref(t);
@@ -123,6 +150,48 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   return edoxa_unify(a[1], newHandle(HD_NODE, ++Counter, N));
 }
 EDOXA_FN edoxa_node_formula(edoxaTerm **a) { return edoxa_unify(a[1], nodeArg(a[0])->formula); }
+
+// node_run N R: a new run R of the goal of N
+EDOXA_FN edoxa_node_run(edoxaTerm **a) {
+  Run *R = (Run *)edoxa_alloc(sizeof(Run));
+  R->node = nodeArg(a[0]);
+  R->part = &R->node->choices;
+  R->place = 0;
+  R->process = currentProcess();
+  return edoxa_unify(a[1], newHandle(HD_CHOICES, 0, R));
+}
+// node_test R A: the next test of the run has offered the answers A before, 1 left, 2 right, 3 both; or 0, if no run has decided it.
+// -1 in another process: it knows R from the one that has started it, but its tests come in no fixed order, and in those that limit
+// and approximate start, there are more or fewer of them in each run
+EDOXA_FN edoxa_node_test(edoxaTerm **a) {
+  Run *R = runArg(a[0]);
+  if (R->process != currentProcess()) {
+    return edoxa_unify(a[1], edoxa_int(-1));
+  }
+  Choices *C = R->part->load(std::memory_order_acquire);
+  if (R->place == Choices::Many) { // full, so it exists
+    R->part = &C->next;
+    R->place = 0;
+    C = C->next.load(std::memory_order_acquire);
+  }
+  return edoxa_unify(a[1], edoxa_int(C ? C->offered[R->place++].load(std::memory_order_acquire) : (R->place++, 0)));
+}
+// node_settle R A B: this test offers A, or what another process has settled in the meantime: B
+EDOXA_FN edoxa_node_settle(edoxaTerm **a) {
+  Run *R = runArg(a[0]);
+  Choices *C = R->part->load(std::memory_order_acquire);
+  if (!C) {
+    Choices *fresh = (Choices *)edoxa_alloc(sizeof(Choices)); // all zero
+    if (R->part->compare_exchange_strong(C, fresh, std::memory_order_acq_rel)) {
+      C = fresh;
+    }
+  }
+  uint8_t stands = 0, mine = (uint8_t)edoxa_int_value(deref(a[1]));
+  if (C->offered[R->place - 1].compare_exchange_strong(stands, mine, std::memory_order_acq_rel)) {
+    stands = mine;
+  }
+  return edoxa_unify(a[2], edoxa_int(stands));
+}
 
 // node_known N P B: B was computed with P bits or more; in a trial, with exactly as many
 EDOXA_FN edoxa_node_known(edoxaTerm **a) {

@@ -264,6 +264,7 @@ Worker *currentWorker() { return Here; }
 std::string &ioError() { return self()->ioError; }
 uint64_t nextBarrier() { return ++self()->barrier; }
 Trail &currentTrail() { return self()->trail; }
+int64_t currentProcess() { return self()->id; }
 
 // ---------------------------------------------------------------------------
 // The end of the program, and errors

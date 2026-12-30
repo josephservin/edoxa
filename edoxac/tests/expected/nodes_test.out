@@ -27,3 +27,7 @@ a number cannot contain an unbound variable: start _2403
 node: the ball contains an unbound variable: _2406
 node: the number of bits is 0
 done
+[0, 0, 2, 2][0, 1, 1]
+200 tests
+[2, 0]
+-1

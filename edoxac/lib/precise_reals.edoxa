@@ -270,13 +270,31 @@ moved M R K M1 R1 :-
 type below  precise -> precise -> o.
 below X Y :- bits > 0, X - Y = ball M R _, ( M + R < zero -> true ; M >= R -> fail ; error too_few ).
 
--- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L
+-- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L. Inside of a number that is kept, every run must
+-- offer the same answers, or it could become another number with more bits (runtime/nodes.cc)
 type rtest  rational -> rational -> precise -> side -> o.
 rtest L R X S :-
     ( L >= R -> error "rtest: the first bound must be below the second" ; true ),
-    bits > 0, X - precise_ratio R = ball M1 R1 _, X - precise_ratio L = ball M2 R2 _,
-    ( M1 + R1 >= zero, M2 - R2 =< zero -> error too_few ; true ),
-    ( M1 + R1 < zero, S = left ; M2 - R2 > zero, S = right ).
+    bits > 0,
+    ( once (choices Run), node_test Run A0, A0 >= 0 -> ( A0 > 0 -> A = A0 ; node_settle Run (offered L R X) A ) ; A = offered L R X ),
+    ( A mod 2 = 1, S = left ; A >= 2, S = right ).
+private func offered  rational -> rational -> precise -> int.   -- 1 left, 2 right, 3 both
+offered L R X = A :-
+    X - precise_ratio R = ball M1 R1 _, X - precise_ratio L = ball M2 R2 _,
+    A = ( if M1 + R1 < zero then 1 else 0 ) + ( if M2 - R2 > zero then 2 else 0 ),
+    ( A = 0 -> error too_few ; true ).
+-- The run of a number that is computed here. The tests of other processes do not count, so neither those inside of limit, whose F is
+-- asked for different n in each run: there the bound that the caller answers for must hold whatever the tests say
+private type choices  node_run -> o.
+private kind node_run  type.
+extern runtime {
+    private func new_run      creal_node -> node_run = "edoxa_node_run".
+    private type node_test    node_run -> int -> o = "edoxa_node_test".
+    private type node_settle  node_run -> int -> int -> o = "edoxa_node_settle".
+}
+-- The number of a node that is given by a goal
+func graph_solution  creal_node -> (precise -> o) -> precise.
+graph_solution N G = X :- Run = new_run N, choices Run => ( G Y -> X = Y ; error "number: the goal has no solution" ).
 
 -- approximate G Eps: a number for which G holds is in this interval, no wider than Eps.
 -- G is run several times and must only compute. That the answer is right, and the loop ends: proofs/EdoxaProofs/Loop.lean

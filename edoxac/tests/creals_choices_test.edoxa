@@ -1,0 +1,61 @@
+-- A number whose goal uses rtest: the answers are chosen once, and more digits do not change them (PLAN.md, "LRT as the language
+-- of real numbers").
+module creals_choices_test.
+accumulate creals, precise_reals, exact_reals, lists, processes.
+
+func root  int -> precise.
+root N = sqrt (precise N).
+-- 1/4, but never exactly known
+func quarter  precise.
+quarter = sqrt (precise_ratio (ratio 1 16) + precise_ratio (ratio 1 3) - precise_ratio (ratio 1 3)).
+-- left is a right answer, but to see it takes more than K bits; right is one too
+type close  int -> side -> o.
+close K S :- rtest (ratio 0 1) (ratio 1 4 + (ratio 1 2 ^ K)) quarter S.
+
+type either  int -> precise -> o.
+either K Y :- once (close K S), ( S = left -> Y = root 2 ; Y = root 3 ).
+
+-- N tests, with bounds nearer and nearer: more bits would decide more of them otherwise
+type walk  int -> int -> precise -> precise -> o.
+walk I N X Y :-
+    ( I = N -> Y = X
+    ; once (close (40 + I) S), ( S = left -> Z = X / 2 ; Z = (X + root 2) / 2 ), walk (I + 1) N Z Y ).
+
+-- The goal goes back into its tests: the first two answers that differ
+type back  precise -> o.
+back Y :- close 80 S, rtest (ratio 0 1) (ratio 1 2) quarter T, not (S = T), ( S = left -> Y = root 5 ; Y = root 7 ).
+type all_of_them  precise -> o.
+all_of_them Y :- findall (close 80) Ss, length Ss N, once (close 90 S), ( S = left -> Y = sqrt (precise N) ; Y = - (sqrt (precise N)) ).
+
+-- a test inside of limit does not count, for how often it is asked depends on the bits; the one after it does
+type with_limit  precise -> o.
+with_limit Y :-
+    Z = limit (n\ settled n), once (close 80 S), ( S = left -> Y = Z ; Y = Z + root 3 ).
+func settled  int -> precise.                          -- asks n tests, whose first answer is left
+settled N = X :-
+    ( N > 0 -> once (rtest (ratio 0 1) (ratio 1 2) quarter S), Y = settled (N - 1), ( S = left -> X = Y ; X = - Y )
+    ; X = root 2 ).
+
+-- the same number for few and for many digits, whichever is asked for first
+type same  string -> creal -> list int -> o.
+same Name X Ns :- map (N\ S\ S = digits X N) Ns Ss, map (S\ T\ T = substring S 0 5) Ss Ts, printf "%s: " [s Name], print Ts, nl.
+
+type main  o.
+main :-
+    same "few first" (number (either 80)) [5, 40, 200, 5],
+    same "many first" (number (either 80)) [200, 40, 5, 200],
+    X = number (either 80), print (digits (X - X) 60), nl,
+    Y = number (either 80), print (digits Y 5), nl, print (digits (X * X + Y) 40), nl, print (digits (X * X) 5), nl,
+    W = number (walk 0 300 (precise 0)), A = digits W 8, B = digits W 200, A9 = substring A 0 9, B9 = substring B 0 9,
+    ( A9 = B9 -> print "300 tests, one number" ; print A, print B ), nl,
+    same "back" (number back) [5, 60], same "findall" (number all_of_them) [5, 60],
+    same "limit" (number with_limit) [5, 60],
+    -- two numbers, one inside of the other: each has its own answers
+    I = number (either 80), O = number (y\ sigma u\ (either 80 u, y = u + precise_of I)), same "inner" O [5, 60], same "inner alone" I [60, 5],
+    -- processes that ask for the same number at once
+    forall (member K [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+      ( P = number (walk 0 100 (precise 0)), buffered 4 C,
+        forall (member N [6, 100, 40, 200]) (start (sigma d\ (d = digits P N, C ! d)) _),
+        C ? D1, C ? D2, C ? D3, C ? D4, map (D\ E\ E = substring D 0 7) [D1, D2, D3, D4] [E1, E2, E3, E4],
+        ( E1 = E2, E2 = E3, E3 = E4 -> true ; print "different numbers: ", print [E1, E2, E3, E4], nl ) ),
+    print "side by side", nl.

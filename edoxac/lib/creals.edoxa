@@ -70,16 +70,17 @@ func limit  (int -> creal) -> creal.
 repeats limit.
 limit F = made (new_node (limited F)).
 -- number G: the number for which G holds. The numbers inside of G are not kept, so this is for long loops. Like the goal of
--- approximate, G is run several times
+-- approximate, G is run several times. The answers of rtest are remembered, so it stays one number
 func number  (precise -> o) -> creal.
 repeats number.
 number G = made (new_node (solution G)).
 
 -- The number of one node from those of its operands, which are known by then
 private func compute  int -> creal_node -> precise.
-compute P N = X :- F = formula_of N, ( F = whole I -> X = precise I, graph_exact N X ; X = by_formula P F ).
+compute P N = X :- F = formula_of N, 
+    ( F = whole I -> X = precise I, graph_exact N X ; F = solution G -> X = graph_solution N G ; X = by_formula P F ).
 private func by_formula  int -> formula -> precise.
-by_formula _ (whole N) = precise N.                  -- (compute has done these)
+by_formula _ (whole N) = precise N.                  -- (compute has done these, and solution)
 by_formula _ (fraction Q) = precise_ratio Q.
 by_formula P (plus X Y) = value P X + value P Y.
 by_formula P (minus X Y) = value P X - value P Y.
@@ -98,7 +99,6 @@ by_formula P (arc X) = arctan (value P X).
 by_formula _ pi = precise_pi.
 by_formula _ (continued X) = from_exact X.
 by_formula _ (limited F) = limit (n\ precise_of (F n)).
-by_formula _ (solution G) = X :- ( G Y -> X = Y ; error "number: the goal has no solution" ).
 private func value  int -> creal_node -> precise.
 value P N = graph_known compute P N.
 

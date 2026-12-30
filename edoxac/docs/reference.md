@@ -2907,6 +2907,9 @@ main :-
   X = number (x\ orbit 1000 (precise_ratio (ratio 43 64)) x), print (digits X 7), nl          -- 0.5097670; needs precise_reals too
   ```
 - **`number` and `limit` run G and F several times**, so these must only compute (§14.17). The compiler refuses others. If G has no solution, the request is an error.
+- **Choices are made once.** If G uses `rtest`, several numbers may be right answers. The first run that decides a test settles which answers it offers, and all later runs offer the same ones, so
+  `number G` is one number, however many digits are asked for. This holds for the tests in the process that runs G. It does not hold for tests in processes that G starts, nor for a G that goes by how narrow
+  an `approximation` happened to be: such a number may change. In `limit F` the bound must hold for every answer that a test in F may give.
 
 ## 15. Diagnostics
 

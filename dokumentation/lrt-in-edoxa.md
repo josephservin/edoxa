@@ -727,7 +727,7 @@ existing programs and add no expressive power.
 **What LRT is for, then.** It keeps two tasks. It is the *specification*: a native `precise` has to give, for each program written with `rtest`, only answers that the relational reading of the program allows. And it is the *reference implementation*: slow, close to the papers, and usable to
 test the fast one. The adequacy theorem would then be proved for `lrt`, and `precise` related to it by an argument about intervals, instead of being proved from nothing.
 
-**An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. It is a larger change to the runtime than all the others.
+**An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. Section 9.3 proposes it, as a change of LRT itself.
 
 ## Numbers that can be kept
 
@@ -747,9 +747,69 @@ only the numbers that were asked for keep their ball.
 
 This is an old idea, as in the numbers of Boehm and others (section 10). What it adds here is the trial run with its own slots, processes that share a number safely, and the proof (section 7.1). The price is memory for each operation, as long as the number is kept; a long loop can be made one node with `number G`. This also answers a part of the open choice above: numbers that are computed on demand and remembered exist now, but not for LRT.
 
+A goal inside of such a number may use `rtest`, and then several numbers are right answers. The first version made these choices anew in each run, so that one and the same number was $1.73205$ when asked for 5 digits, and $1.41421\ldots$ when asked for 40. The proof did not
+show this, for it assumes that a node has one value. Now the first run that decides a test settles which answers it offers, and every later run offers the same ones.
+
 ## When to stop
 
 We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 0.7 to 3.3 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal`, for `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$, and for `from_exact` of numbers made from rationals and square roots. What is left are the gaps named in section 7.1, above all that a model is compared with the code, and not proved equal to it.
+
+## A language in which the two meet
+
+LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation exists, and the memory for choices is part of the library; the theorems at the end are aims, and we have not yet searched the literature for each of the four changes.
+
+**The grammar.** With rational numbers $q,a,b,l,r$, $-1\le a\le b\le1$ (for `tail`, $a<b$) and $l<r$:
+$$\begin{array}{rcll}
+t &::=& \mathtt{nat} \mid \mathtt{bool} \mid \mathtt{real} \mid t \to t & \text{new: } \mathtt{real} \text{ for } \mathtt I\\[4pt]
+P &::=& x \mid \lambda x{:}t.P \mid P\,P \mid \mathrm Y P & \text{as in PCF}\\
+  &\mid& n \mid \mathtt{true} \mid \mathtt{false} \mid (+1)(P) \mid (-1)(P) \mid (=0)(P) & \text{as in PCF}\\
+  &\mid& \mathtt{if}\ P\ \mathtt{then}\ P\ \mathtt{else}\ P & \text{as in PCF}\\
+  &\mid& \mathrm{cons}_{[a,b]}(P) \mid \mathrm{tail}_{[a,b]}(P) \mid \mathrm{rtest}_{l,r}(P) & \text{as in LRT}\\[4pt]
+  &\mid& q & \text{new: a rational number}\\
+  &\mid& f(P,\dots,P) & \text{new: an operation}\\
+  &\mid& \mathtt{let}\ x=P\ \mathtt{in}\ P & \text{new: } x \text{ is one number}\\
+  &\mid& \mathrm{limit}(P) & \text{new}\\[4pt]
+f &::=& + \mid - \mid \times \mid / \mid \min \mid \max \mid \mathrm{abs} \mid \mathrm{sqrt}\\
+  &\mid& \exp \mid \log \mid \sin \mid \cos \mid \arctan \mid \pi
+\end{array}$$
+
+The constructs that work on real numbers have the types
+$$\begin{array}{ll}
+\mathrm{cons}_{[a,b]},\ \mathrm{tail}_{[a,b]} : \mathtt{real}\to\mathtt{real}, & \mathrm{rtest}_{l,r} : \mathtt{real}\to\mathtt{bool},\\
+f : \mathtt{real}\to\dots\to\mathtt{real}\to\mathtt{real}, & \mathrm{limit} : (\mathtt{nat}\to\mathtt{real})\to\mathtt{real},
+\end{array}$$
+and in $\mathtt{let}\ x=M\ \mathtt{in}\ N$, $M$ and $x$ have the type `real` and $N$ any type. Since `real` is the whole line, $\mathrm{cons}$ first cuts its argument to $[-1,1]$. So $\mathrm{cons}_{[a,b]}(M)$ is in $[a,b]$ whatever $M$ is. For $\mathrm{limit}(M)$ the programmer answers for $|M\,n-x|\le2^{-n}$.
+
+In Edoxa all this can be written without new syntax: `let` is `X = ...`, and $2z^2-1$ is `tail [ratio 0 1, ratio 1 1] (Z * Z)` in the prototype. In the language itself the constructs are to be called `rcons`, `rtail`, `rtest` and `rlimit`, with r for *real*, since `tail` and `limit` are common names.
+
+**What changes in the meaning.**
+
+1. *Operations are constants.* Each $f$ comes with a function $F$ on intervals, where $x\in J$ implies $f(x)\in F(J)$. In LRT a product is a program that gains a bit with each step.
+2. *The number of bits is part of the evaluation.* Instead of small steps there is $M\Downarrow_nJ$: $M$ is in $J$, and $J$ is no wider than $2^{-n}$. Each rule says how many bits it asks of its parts. If $b-a\le2^{-n}$, then $\mathrm{cons}_{[a,b]}(M)\Downarrow_n[a,b]$, and $M$ is not run; else, with $h=(b-a)/2$, $M$ is asked for $n+\log_2h$ bits. The test asks for $0,1,2,\dots$ bits, and never for more than it needs.
+3. *Sharing, with remembered choices.* LRT is call by name. A variable that is used twice is computed twice, and with a test in it, it may be two different numbers. After `let` it is one. A computation may be repeated with more bits, but its tests keep their answers: **the choices are remembered, not the precision.** This is sound, since the answer of a test says something true about a number that does not change either.
+4. *`limit`* asks $M\,(n+1)$ for $n+1$ bits. An endless nesting of `cons` is a special case.
+
+**What we hope to prove.** Write $\lBrack M \rBrack_\sigma$ for the number that $M$ is when its tests answer as $\sigma$ says.
+
+- *Soundness.* If $M\Downarrow_nJ$ with the choices $\sigma$, then $\lBrack M \rBrack_\sigma\in J$, and it is one of the values that LRT allows.
+- *Coherence.* All answers that one number ever gives hold the same real number.
+- *Completeness.* If $M$ converges strongly, there is an answer for each $n$. The budget of section 7 is gone, and with it the condition on it.
+- *Conservativity.* A program without the new constructs has the same values as in LRT.
+
+The operations in the first of these are proved already (section 7.1). The adequacy proof of LRT, made for small steps and call by name, has to be done again.
+
+**The prototype** is a module of 145 lines in Edoxa (`dokumentation/prototypes/native_lrt`). The counterexample $M$ of section 7, to which `lrt` gave no answer within 25 s, is decided at once. Of 240 random programs of LRT, each asked for 6 and for 24 bits, all 480 answers held the exact rational number. For the logistic map in the form $z\mapsto2z^2-1$, to 20 bits:
+
+| Steps | `lrt` | product as a program of LRT | product as a constant | `creal` alone |
+|---:|---:|---:|---:|---:|
+| 1 | 83 ms | 16 ms | 4 ms | – |
+| 10 | 5.5 s | 2.0 s | 4 ms | 4 ms |
+| 1,000 | – | – | 51 ms | 10 ms |
+| 3,000 | – | – | 165 ms | 24 ms |
+
+: Times of whole programs (best of up to three runs). A dash means "not measured".
+
+Demand and memory alone make LRT about three to six times faster. Only the operations as constants bring it near to `creal`.
 
 # Related work
 

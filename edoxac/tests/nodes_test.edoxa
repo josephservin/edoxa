@@ -3,6 +3,7 @@ module nodes_test.
 accumulate lists, processes.
 
 kind node  type.
+kind run  type.
 kind formula ::= start int | twice node node.
 extern runtime {
     func node  formula -> node = "edoxa_node_new".
@@ -12,6 +13,9 @@ extern runtime {
     func node_bits  node -> int = "edoxa_node_bits".
     func node_pending  node -> int -> list node = "edoxa_node_pending".
     type node_clean  node -> o = "edoxa_node_clean".
+    func node_run  node -> run = "edoxa_node_run".
+    type node_test  run -> int -> o = "edoxa_node_test".
+    type node_settle  run -> int -> int -> o = "edoxa_node_settle".
 }
 
 type look  node -> list int -> o.                       -- what is known for these numbers of bits
@@ -34,6 +38,21 @@ show_pending Names N P :- forall (member M (node_pending N P)) ( member (pr M S)
 
 type bits_of  list node -> o.
 bits_of Ns :- forall (member N Ns) (printf "%d " [i (node_bits N)]).
+
+-- What the tests of a goal have offered: the first run to settle one does so for all, also if another run has looked already
+type tests  run -> list int -> list int -> o.
+tests _ [] [].
+tests R (A :: As) (B :: Bs) :- node_test R A0, ( A0 > 0 -> B = A0 ; node_settle R A B ), tests R As Bs.
+type choices  o.
+choices :-
+    N = node (start 1), P = node_run N, Q = node_run N,
+    node_test P A, node_test Q B, node_settle P 2 C, node_settle Q 1 D, print [A, B, C, D],
+    node_test P E, node_settle P 1 F, node_test Q G, print [E, F, G], nl,
+    map (I\ X\ X = 1 + I mod 3) (numbers 1 200) Many, M = node (start 2),
+    tests (node_run M) Many As, tests (node_run M) (map_ones Many) Bs, ( As = Many, Bs = Many -> print "200 tests" ; print As, print Bs ), nl,
+    node_test (node_run N) H, node_test (node_run (node (start 1))) I, print [H, I], nl.
+func map_ones  list int -> list int.
+map_ones Xs = Ys :- map (_\ Y\ Y = 1) Xs Ys.
 
 type main  o.
 main :-
@@ -73,7 +92,8 @@ main :-
     findall (n\ sigma k\ (member k (numbers 1 300), n = node (start k))) Ns,
     garbage_collect, garbage_collect, fill Ns 1, waste 20000 "", garbage_collect, waste 20000 "", check_all Ns 1,
     print N, nl, try (t\ sigma x\ (node (start x) = _)), try (t\ sigma x\ (node_keep N 200 x)), try (t\ node_known N 0 _),
-    print "done", nl.
+    print "done", nl,
+    choices, R = node_run (node (start 3)), start (sigma a\ (node_test R a, print a, nl)) H7, await H7 _.
 
 type size_of  list node -> int -> o.
 size_of L N :- length L N.

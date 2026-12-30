@@ -701,6 +701,24 @@ The types, λ, recursion, `cons`, `tail` and `rtest` stay. Four things are added
    For fixed choices σ, a program is one number, ⟦M⟧σ; the set of values that LRT gives it is made of these.
 4. **`limit` and the whole line.** `limit F`, where F n is wrong by at most 2⁻ⁿ, asks F (n + 1) for n + 1 bits. An endless chain of `cons` is a special case of it. The type is the whole line; [-1, 1] is a part.
 
+**The grammar** (`+` marks what is new)
+
+```text
+  Types       s, t ::= nat | bool | real | s -> t        + real, the whole line, for I
+  Programs    M, N, P ::=
+        x | \x:s. M | M N | Y M
+      | n | true | false | (+1) M | (-1) M | (=0) M | if P then M else N
+      | cons[a,b] (M) | tail[a,b] (M) | rtest l,r (M)
++     | q                     a rational number
++     | f (M1, ..., Mk)       f one of + - * / min max abs sqrt exp log sin cos arctan pi
++     | let x = M in N        x is one number, with its choices; M : real
++     | limit (M)             M : nat -> real
+  a, b, l, r, q are rational; -1 =< a =< b =< 1, a < b for tail, l < r
+```
+
+`cons` cuts its argument to [-1, 1] first, for `real` is the whole line: only so is `cons[a,b] (M)` in [a, b] whatever M is, and may be answered without running M. The grammar of Edoxa does not change: these are names,
+and `let` is `X = ...`.
+
 **Theorems to aim at**
 
 - *Soundness.* If M ⇓ₙ J with the choices σ, then ⟦M⟧σ is in J, and is one of the values that LRT allows for M.
@@ -741,7 +759,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
 #### Decisions proposed
 
-1. *One type.* `cons`, `tail` and `rtest` work on `creal`; no type `unit` beside it. `cons [A, B] P X` with P a goal `creal -> o`. The module `lrt` stays as it is, as the reference to test against.
+1. *One type.* `rcons`, `rtail` and `rtest` work on `creal`; no type `unit` beside it. `rcons [A, B] P X` with P a goal `creal -> o`. The module `lrt` stays as it is, as the reference to test against.
 2. *A node remembers three things:* the best interval, as now; for a goal, the number that it gave; for `number G`, the choices of its tests. The first stored result of a goal or a test stays, also when two processes come
    at the same time. For intervals the order does not matter, but here it does.
 3. *`number G`:* the answers of `rtest` in a run are written down in order; a later run reads them in the same order. This works only if the order depends on nothing but these answers. So tests inside of library functions, whose
@@ -752,11 +770,24 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
 #### Steps
 
-1. `number G` remembers its choices; a test like `changing.edoxa`, and a sentence in reference §14.19. This repairs the mistake, and is the heart of the theory.
-2. `cons`, `tail` and `rtest` on `creal`, with the rules of ⇓ₙ. Goal: programs with constants at most twice as slow as `creal` alone.
+1. *Done 2026-12-29:* `number G` remembers its choices (`edoxac/runtime/nodes.cc`: `node_run`, `node_test`, `node_settle`; `rtest` in `edoxac/lib/precise_reals.edoxa`), reference §14.19, `edoxac/tests/creals_choices_test.edoxa`. What is
+   remembered of a test is *which answers it offered*, left, right or both, for the goal may go back into it. Tests count only in the process that runs G: `limit` and `approximate` start others, with more or fewer tests in each run.
+   Three deliberate mistakes are noticed: nothing remembered, tests of other processes counted, a second process that does not take what the first has settled. Not covered: tests in processes that G starts itself.
+2. `rcons`, `rtail` and `rtest` on `creal`, with the rules of ⇓ₙ. Goal: programs with constants at most twice as slow as `creal` alone.
 3. The programs of the papers (`average`, `product`, `quotient`, `limit`), taken from `lrt` unchanged and compared with it and with exact rationals.
 4. Lean: the language, ⟦M⟧σ and ⇓ₙ; soundness and coherence. Then completeness, the hardest, for which strong convergence has to be defined first.
-5. The paper: section 7 with the new theorems in place of the draft, and a section on the amended language.
+5. The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
+   *Speed, before step 6* (measured 2026-12-29): long numbers are ready, many short ones are not. The logistic map with `creal` takes 1.3 to 1.7 times as long as with `precise`, which is between 0.7 and 3.3 times iRRAM. But a sum of
+   1,000,000 terms 1/n to 10 places takes 2.55 s and 1.7 GB, for every operation stays as a node. To do: smaller nodes, and nodes computed in C++ without going through Edoxa for each; giving up the graph below a number that nobody else
+   holds; doubles as a first try, with intervals, for short numbers.
+6. **Into the language itself, as the π-calculus is** (asked by the user on 2026-12-29). The π-calculus needs no `accumulate`: `!`, `?`, `|`, `+` and `nu` are read by the parser, checked by the compiler and run by the runtime.
+   The same for LRT, after step 2, when the rules have proved themselves in a library:
+   - *always there:* the type of the real numbers, its operations, its literals, and `rcons`, `rtail`, `rtest`, `rlimit`;
+   - *what a library cannot do:* in `rcons [a, b] M`, M is written as an expression and the compiler makes the goal that runs later, as LRT's call by name wants it, so `one = rcons [0, 1] one` is a program; an interval with
+     a > b, or `rtest` with l >= r, is an error of the compiler if the bounds are written out; `rtest l r X` may stand as a condition;
+   - *names, decided by the user on 2026-12-29:* **`rcons`, `rtail`, `rtest`, `rlimit`**, with r for real, for `cons`, `tail`, `rtest` and `limit` of LRT. `tail` and `limit` are common words in programs that have nothing to do
+     with real numbers. (`_cons_` cannot be a name: a word that begins with `_` is a variable.) Step 2 uses these names already; the module `lrt` keeps the old ones;
+   - *to decide:* whether `real`, now the type of the floating-point numbers, should one day mean the exact ones, and the others be called `float`.
 
 ### Buffers: numbers that are changed in place
 

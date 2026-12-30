@@ -27,7 +27,7 @@ enum edoxaTag : int32_t {
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
-enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE };
+enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE, HD_CHOICES };
 
 struct Channel;
 struct Env;
@@ -244,6 +244,7 @@ struct Trail {
   void push(edoxaTerm *v) { entries.push_back({top++, v}); }
 };
 Trail &currentTrail();
+int64_t currentProcess(); // its number, which no other one ever has
 
 void bindRaw(edoxaTerm *v, edoxaTerm *t); // bind and trail, without a scope check
 int32_t resumeDelayed();                // try the delayed equations again whose variables are bound
