@@ -550,7 +550,20 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    POWER, s390x, LoongArch and WebAssembly. On the M3, ns for a limb: product 0.38 (assembly 0.31, C++ 0.73), sum 0.27 (0.18, 0.73); 4,000,000 random cases right. llvm-mca for x86-64: 2.0 cycles for a limb of a product on Skylake, 4.0 on Zen 4
    (our assembly 1.8, and 2.6 to 3.0). On the other processors nothing was run. So: assembly stays for ARM64 and x86-64, and this would be the loops for all others, in place of C++. Whoever builds the runtime needs `llc` of LLVM, which `edoxac` needs anyway.
    *Where LLVM IR loses time (2026-12-30, M3):* at the edge of the block. IR has no carry flag, so LLVM moves the carry into a register and back each time round, and with 320-bit numbers it adds twice, once for the carry and once for the number. Written as one chain of
-   `llvm.uadd.with.overflow.i64`, a sum of 48 limbs takes, in ns for a limb: 0.36 with 320 bits, 0.29 with blocks of 4, 0.23 with 8, 0.19 with 16; assembly 0.18. So: longer blocks, not another language. Not tried for the product, nor on other processors.
+   `llvm.uadd.with.overflow.i64`, a sum of 48 limbs takes, in ns for a limb: 0.36 with 320 bits, 0.29 with blocks of 4, 0.23 with 8, 0.19 with 16; assembly 0.18. So: longer blocks, not another language.
+   *The product (2026-12-30;* [chains.py, chains.cc](dokumentation/prototypes/limbs_ir/)*):* a chain for the lower halves, one for the upper halves with the limb carried in, blocks of 4. M3, ns for a limb of 16 / 48 / 192: 0.35 / 0.31 / 0.32, assembly 0.30 / 0.30 / 0.32, 320 bits 0.39 / 0.37 / 0.37.
+   Blocks of 8 are as fast if `clang` compiles them, and up to twice as slow if `llc` does: the order of the instructions is LLVM's choice. 2,400,000 cases right. Other processors, not run: cycles for a limb by llvm-mca, instructions where it was not used:
+
+   | | product, C++ | 320 bits | chains of 4 | sum, C++ | 320 bits | chains of 8 |
+   |---|---:|---:|---:|---:|---:|---:|
+   | Skylake, cycles | 8.0 | 2.0 | 2.0 | 8.0 | 1.3 | 1.9 |
+   | Zen 4, cycles | 3.0 | 4.0 | 2.7 | 2.6 | 2.2 | 1.8 |
+   | RISC-V, instructions | 14.0 | 18.3 | 15.5 | 12.0 | 13.3 | 8.8 |
+   | POWER9, instructions | 10.0 | 9.5 | 9.8 | 8.0 | 5.8 | 4.6 |
+   | s390x z15, instructions | 13.0 | wrong | 11.3 | 12.0 | wrong | 13.8 |
+
+   So the product with chains of 4 is the best or near it nearly everywhere; on RISC-V, which has no carry flag, it brings nothing. For the sum no form is best everywhere: LLVM does not find the carry of s390x in a chain. The form with 320 bits is *wrong* on big-endian processors such as s390x: it loads four limbs as one number, and there the first limb would be the upper one. The chains load limb by limb and are right.
+   What keeps Edoxa itself from other processors is not the loops, which have a C++ version, but the switch between processes in `edoxac/runtime/context.cc`: assembly for ARM64 and x86-64, and an `#error` for all others. Assembly stays for ARM64 and x86-64. To be built when there is a processor of another kind to run it on.
    *Against GMP 6.3.0 on the M3, 2026-12-30* (time / time of GMP; random numbers of n limbs of 64 bits, quotient of 2n by n, root of 2n):
 
    | Limbs | product | square | quotient | gcd | root |
