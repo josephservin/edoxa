@@ -841,7 +841,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
      *Still open:* steps are whole bits. An `rcons` a hair wider than 2^-n, with nothing below it, is asked for the next bit and does not answer; so with `rtest`.
    - *What it does not say:* an answer exists, but not every order of asking finds it. If a part of a program does not converge, one that asks it for too much waits for ever. That `Known` is what the small steps of LRT reach is not proved either.
    - *Not proved:* that the numbers are those of LRT's powerdomain; conservativity; that the library follows the rules. It knows a test by its place in the run of a goal and not by an address.
-5. The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
+5. *Done 2026-12-30.* The paper: section 7 with the new theorems in place of the draft. (The amended language is in section 9.3 since 2026-12-29.)
    *Speed, before step 6* (measured 2026-12-29): long numbers are ready, many short ones are not. The logistic map with `creal` takes 1.3 to 1.7 times as long as with `precise`, which is between 0.7 and 3.3 times iRRAM. But a sum of
    1,000,000 terms 1/n to 10 places takes 2.55 s and 1.7 GB, for every operation stays as a node. To do: smaller nodes, and nodes computed in C++ without going through Edoxa for each; giving up the graph below a number that nobody else
    holds; doubles as a first try, with intervals, for short numbers.

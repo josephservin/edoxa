@@ -6,6 +6,8 @@ fontsize: 11pt
 colorlinks: true
 ---
 
+*This is about the module `lrt`. For the amended language, soundness, coherence and completeness are proved in Lean since 2026-12-30: section 7.1 of `lrt-in-edoxa.pdf`.*
+
 *Status: a draft to be discussed. The proofs are sketches; nothing is checked in Lean. Of section 6, examples 1 and 2 were run.*
 
 ## 1. The question

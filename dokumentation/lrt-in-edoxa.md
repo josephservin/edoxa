@@ -18,8 +18,8 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, and the innermost loops written in assembly, the factor is 0.04 to 3.3, for the logistic map and for constants with 1,000 and 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We state which part of the adequacy theorem should carry over, as a draft without complete proofs, and propose how the real numbers can become a native part of
-  the language.
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, and the innermost loops written in assembly, the factor is 0.04 to 3.3, for the logistic map and for constants with 1,000 and 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We amend LRT by operations as constants, sharing and limits; soundness, coherence and completeness of the amended language are proved in Lean, for a model, and its constructs are now a part of
+  Edoxa itself.
 ---
 
 # Introduction
@@ -39,11 +39,11 @@ should look like [@MarcialRomeroEscardo2004; @MarcialRomero2004; @MarcialRomeroE
 3. **The reference and the fast type should be two types with one test.** `lrt` follows the papers and is slow. `precise` is
    fast enough to be used, and its programs are still written with the test of LRT (section 6).
 
-Section 7 says what we believe can be proved. Section 8 compares with iRRAM and Arb. Section 9 proposes how the real numbers
+Section 7 says what is proved, and what is not. Section 8 compares with iRRAM and Arb. Section 9 shows how the real numbers
 can become native to the language.
 
-What is described in sections 4 to 6 is implemented and tested, unless the text says otherwise. Section 7 is, except for its last part, a draft with proof
-sketches, and section 9 is a proposal.
+What is described in sections 4 to 6 is implemented and tested, unless the text says otherwise. The proofs of section 7 are checked by machine, except for those of section 7.3, which are
+sketches. Section 9 began as a proposal; it says what has been built since.
 
 # LRT
 
@@ -251,29 +251,63 @@ The three types compare as follows on the same map, to 7 decimal places (a singl
 
 A dash means "not measured here". In `exact` a number that is used twice is computed twice, so its time doubles with each step. The time of `lrt` rises in jumps, as the depth does.
 
-# What remains of the adequacy theorem
+# What is proved
 
-The library does not perform the reductions of the LRT paper; it runs a program with a budget and starts again. What can be said about its answers? We have a draft
-of the statement, for programs in which numbers are passed as goals, that is, by name. Write $M \Downarrow_N v$ if the evaluation of $M$ with $N$ nested `cons` can give $v$. Call $M$
-*budgeted* if for each $N$ all evaluations with budget $N$ end.
+The adequacy theorem of LRT says that the operational and the denotational meaning of a program agree [@MarcialRomeroEscardo2007, theorem 5.10]. No implementation described here performs the reductions of that paper, so the theorem does not simply carry over. Three things can be
+asked instead: whether the answers of the language are right and complete, whether the arithmetic below it is right, and what can be said of the older module `lrt`. The first two have proofs checked by Lean (sections 7.1 and 7.2), for models. The third is a draft (section 7.3).
 
-- **Soundness.** If $M \Downarrow_N v$, then $v \in \lBrack M \rBrack$. No condition is needed. So an answer `between Lo Hi` is always one that LRT allows.
-- **Completeness.** If $M$ is budgeted, every approximation of a value of $M$ is reached with some $N$. The proof should go through theorem 5.10 of Marcial-Romero and Escardó [-@MarcialRomeroEscardo2007].
-- **`evaluate`** follows one path only. For it to succeed at every precision, $M$ must also be strongly convergent, and there must be no largest budget.
+## The language, checked by machine
 
-**These three are proof sketches, not proofs, and none of them is checked by machine.** The weakest is the third.
+The language is LRT as section 9.3 amends it: PCF with rational numbers, $\mathrm{cons}$, $\mathrm{tail}$ and $\mathrm{rtest}$, and in addition operations as constants, $\mathtt{let}$, and $\mathrm{limit}$. A program is evaluated in an environment and at an *address*, its path through the evaluation. A function $\sigma$ gives the answer of each test at its address: these are the remembered choices.
+A variable of a $\lambda$ is computed at a new address wherever it is used, a variable of a $\mathtt{let}$ always at that of its $\mathtt{let}$. So the two ways of passing a number differ in nothing but the address.
 
-The condition in the second is not an artefact. Let $\Omega$ be a term that never ends and
-$$M = \mathtt{if}\ \mathrm{rtest}_{0,1/2}(\mathrm{cons}_{[-1,-1/2]}\,\Omega)\ \mathtt{then}\ \mathsf{one}\ \mathtt{else}\ \mathsf{one}.$$
-In LRT the test is true at once, since $-\frac12<\frac12$, and $M$ converges to 1. Edoxa runs $\Omega$ inside of the `cons` first, and gave no answer within 25 s.
+Write $M\Downarrow_\varepsilon J$ if $M$, asked for within $\varepsilon$, may answer with the interval $J$, for given $\sigma$. With $h=(b-a)/2$ and $m=(a+b)/2$, and with $\mathrm{cut}$ for cutting off at $-1$ and $1$, the rules for numbers are these:
+$$\begin{array}{ll}
+q\Downarrow_\varepsilon[q,q] & \\
+\mathrm{cons}_{[a,b]}(M)\Downarrow_\varepsilon[a,b] & \text{if } b-a\le\varepsilon;\ M \text{ is not run}\\
+\mathrm{cons}_{[a,b]}(M)\Downarrow_\varepsilon h\,\mathrm{cut}(J)+m & \text{if } M\Downarrow_\delta J \text{ and the result is no wider than } \varepsilon\\
+\mathrm{tail}_{[a,b]}(M)\Downarrow_\varepsilon \mathrm{cut}\bigl((J-m)/h\bigr) & \text{if } M\Downarrow_\delta J \text{ and the result is no wider than } \varepsilon\\
+f(M,N)\Downarrow_\varepsilon H & \text{if } M\Downarrow_\delta I,\ N\Downarrow_{\delta'}J,\ f(I,J)\subseteq H,\ H \text{ no wider than } \varepsilon\\
+\mathrm{limit}(M)\Downarrow_\varepsilon J\pm2^{-n} & \text{if } M\,n\Downarrow_\delta J \text{ and } \delta+2\cdot2^{-n}\le\varepsilon
+\end{array}$$
+An answer that was more exact than asked for may be used again. The test $\mathrm{rtest}_{l,r}(M)$ is true if $M\Downarrow_\delta J$ for some $\delta$ with $J$ below $r$, and $\sigma$ says true; it is false if $J$ is above $l$, and $\sigma$ says false. The rest is PCF, call by name. All of this holds over any ordered field.
 
-The programs of the library pass numbers *by value*, which is faster. Soundness should still hold. For completeness we only have a conjecture. The
-LRT paper itself leaves call by value open, since there are no canonical forms for partial real numbers; a budget may offer a partial
-answer, because with a fixed budget every evaluation that ends gives either an interval or "too little is known".
+**Soundness** (`Lrt.lean`). Suppose numbers can be given to a program and its parts so that all constructs mean what they should.
+
+- If $M\Downarrow_\varepsilon J$, the number of $M$ is in $J$, and $J$ is no wider than $\varepsilon$.
+- If a test $\mathrm{rtest}_{l,r}(M)$ is true, the number of $M$ is below $r$; if it is false, above $l$.
+
+For $\mathrm{limit}$, the supposition contains the bound for which the programmer answers. Not every program has such numbers: $\mathrm Y(\lambda x.\,x+1)$ has none.
+
+**Coherence** (`Lrt.lean`). For programs without $\mathrm{limit}$ nothing has to be supposed.
+
+- Any finitely many answers of one program, however exactly each was asked for, have a number in common. If the field is complete, as $\mathbb R$ is, one number lies in all answers; and if there is an answer for each $\varepsilon>0$, only one.
+- Truth values and natural numbers depend on $\sigma$ alone, not on how exactly any number was asked for. (This holds with $\mathrm{limit}$ too.)
+- $\mathtt{let}\ x=M\ \mathtt{in}\ x-x$ never excludes 0, whatever $M$ is; with $\lambda$ in place of $\mathtt{let}$ there are an $M$ and a $\sigma$ for which the answer is $[1,1]$.
+
+**Completeness** (`LrtComplete.lean`). Here strong convergence has to be defined for this model. In LRT, $M$ converges strongly if every strategy brings it to intervals as narrow as one likes [@MarcialRomeroEscardo2007, definition 6.5]. We let $M$ run as LRT does: nothing is asked for, there is no $\varepsilon$, and every part is run that can be run. Call $\sigma$ *honest* if it never insists on an answer that is not seen to be right while the other one is. These are the choices that a strategy can make, and $M$ *converges strongly* if for every honest $\sigma$ and every $\varepsilon>0$ an interval no wider than $\varepsilon$ becomes known. Then:
+
+- $M$ converges strongly if and only if for every honest $\sigma$ and every $\varepsilon>0$ there is an answer. For given $\sigma$, the answers within $\varepsilon$ are exactly the intervals that become known and are no wider than $\varepsilon$: asking loses nothing and invents nothing.
+- There are honest $\sigma$, one for each preference among right answers. So a program that converges strongly has *one* set of choices with an answer for every $\varepsilon$: a remembered choice never has to be taken back because more is asked for.
+- A test $\mathrm{rtest}_{l,r}$ ends once its number is known more narrowly than $r-l$, whichever interval was found. $\mathrm{cons}$ and $\mathrm{tail}$ of a convergent number converge, and so do, without $\mathrm{limit}$, continuous operations, among them sum and product.
+- One good strategy is not enough: there is a program with answers for one honest $\sigma$ that does not converge strongly.
+
+**The proof corrected a rule.** We first let $\mathrm{tail}_{[a,b]}(M)$ ask $M$ for a fixed precision, $\delta=h\,\varepsilon$, which is always enough. But let $\Omega$ be a term that never ends. Then $\mathrm{tail}_{[0,1]}(\mathrm{cons}_{[-1,-1/2]}(\Omega))$ is $-1$ in LRT, since all of $[-1,-\frac12]$ is cut off, and $\Omega$ never gives another bit. With that rule there is no answer for $\varepsilon<1$. Now it counts how narrow the result is, not how narrow $M$ is. The library had the old rule, and its `rtail` ran for ever on this program. Now it asks bit by bit where an `rcons` may have no more to give, and answers $-1$.
+
+**A rule that saves time** (`LrtTails.lean`). If $[c,d]\subseteq[-1,1]$ and $c<d$, then $\mathrm{tail}_{[c,d]}(\mathrm{tail}_{[a,b]}(M))$ is $\mathrm{tail}_K(M)$, where $K$ is that part of $[a,b]$ that $[c,d]$ is of $[-1,1]$, and the one asks $M$ for no more than the two. So the library keeps a chain of them as one node.
+
+**What is not proved.**
+
+- *An answer exists; that is not to say that every order of asking finds it.* If a part does not converge, whoever asks it for more than it can give waits for ever.
+- That our run is what the small steps of LRT reach, and that the numbers are values which its powerdomain allows. The adequacy proof of LRT, made for small steps and call by name, has to be done again for this.
+- Conservativity: that a program without the new constructs has the same values as in LRT.
+- That the library follows these rules. It knows a test by its place in the run of a goal and not by an address. Random programs are compared with exact fractions instead (section 9.3).
+
+How much do the proofs depend on the exact form of the rules? Twenty-three deliberate mistakes in the rules and definitions each broke a proof.
 
 ## The operations of `precise`, checked by machine
 
-For `precise` the first part is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean`, `Loop.lean`, `Graph.lean`, `Exp.lean`, `Log.lean`, `Trig.lean`, `Arctan.lean`, `PrecisePi.lean` and `Gosper.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
+For `precise`, soundness is proved in Lean 4 [@Lean4] (`proofs/EdoxaProofs/Ball.lean`, `Loop.lean`, `Graph.lean`, `Exp.lean`, `Log.lean`, `Trig.lean`, `Arctan.lean`, `PrecisePi.lean` and `Gosper.lean`). Let $\lBrack (m,r,e) \rBrack$ be the numbers between $(m-r)2^e$ and $(m+r)2^e$. For any number of bits $p$:
 
 - *Operations.* If $x\in\lBrack a \rBrack$, $y\in\lBrack b \rBrack$, and the operation $\circ\in\{+,-,\cdot,/\}$ on $a$ and $b$ gives a ball $c$, then $x\circ y\in\lBrack c \rBrack$; for the quotient also $y\neq0$. The same holds for rounding, for $-x$, $|x|$, $\min(x,y)$ and $\max(x,y)$.
 - *Square root.* If $x\in\lBrack a \rBrack$, $y\ge0$, $y^2=x$, and `sqrt` of $a$ gives a ball, then $y$ is in it. If $x<0$ and the ball reaches above 0, the result holds 0, which is what the library promises for numbers that are not known to be negative.
@@ -306,6 +340,24 @@ The functions `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$ are written in Edox
 Of `exp`, mistakes in the inner steps are often too small to show in the result; so its product over the pieces is compared by itself, too. Six deliberate mistakes in the model of `exp` each broke the proof, and were each found by the comparison. For `sin` and `cos`, whose pieces are compared by themselves as well, ten deliberate mistakes each broke the proof. The comparison found eight of them; the other two leave out the tiny error from cutting off the angle, which the rounding hides. So only the proof shows that this error must be counted. For `arctan` ten deliberate mistakes broke the proof, and the comparison found all but two: to leave out the test of $y$ or that of the divisor changes no result, since the first guess is good in practice. The same holds for $\pi$: six unsafe mistakes broke the proof, four of them, in the tests of $y$, without a change of any result.
 
 So all functions of `precise` are proved, on the assumption that the functions exist with the properties named. For `from_exact` it is not proved that the continued fractions which the library uses for $\mathrm e$, $\pi$, `arctan`, `log` and `exp` in the type `exact` have these values; this is taken from the literature. Nor is it proved that a machine ever gives a step that says something; if it does not, `from_exact` stops at its limit, and no ball is given. For numbers that are kept, the correctness of the functions is an assumption of the theorem, as is that loading and storing a slot are atomic. That a goal only computes, and so means the same in each run, is an assumption of the theorem on the loop; the compiler checks it (section 5). For the series, section 8.4 has a proof of the bound on paper. The rest is tested against independent computations with more digits, which is evidence and not a proof.
+
+## The budget of `lrt`: a draft
+
+The older module `lrt` runs a program with a budget and starts again. Here we have only a draft of a statement, for programs in which numbers are passed as goals, that is, by name. Write $M \Downarrow_N v$ if the evaluation of $M$ with $N$ nested `cons` can give $v$. Call $M$
+*budgeted* if for each $N$ all evaluations with budget $N$ end.
+
+- **Soundness.** If $M \Downarrow_N v$, then $v \in \lBrack M \rBrack$. No condition is needed. So an answer `between Lo Hi` is always one that LRT allows.
+- **Completeness.** If $M$ is budgeted, every approximation of a value of $M$ is reached with some $N$. The proof should go through theorem 5.10 of Marcial-Romero and Escardó [-@MarcialRomeroEscardo2007].
+- **`evaluate`** follows one path only. For it to succeed at every precision, $M$ must also be strongly convergent, and there must be no largest budget.
+
+**These three are proof sketches, not proofs, and none of them is checked by machine.** The weakest is the third.
+
+The condition in the second is not an artefact. Let
+$$M = \mathtt{if}\ \mathrm{rtest}_{0,1/2}(\mathrm{cons}_{[-1,-1/2]}\,\Omega)\ \mathtt{then}\ \mathsf{one}\ \mathtt{else}\ \mathsf{one}.$$
+In LRT the test is true at once, since $-\frac12<\frac12$, and $M$ converges to 1. `lrt` runs $\Omega$ inside of the `cons` first, and gave no answer within 25 s. In the language of section 7.1 there is no budget, and no such condition: $\mathrm{cons}_{[-1,-1/2]}\,\Omega$ answers with $[-1,-\frac12]$ if it is asked for within $\frac12$, and $\Omega$ is not run.
+
+The programs of `lrt` pass numbers *by value*, which is faster. Soundness should still hold. For completeness we only have a conjecture. The
+LRT paper itself leaves call by value open, since there are no canonical forms for partial real numbers. Sharing by $\mathtt{let}$ is another way out: a number is computed once, and still only when it is asked for.
 
 # Measurements
 
@@ -579,7 +631,7 @@ Another growth factor does not help. We calculated the total time for factors fr
 What helps is to find out how many bits get lost, without the bits. When the run with 64 bits has stopped, the same computation runs once more with 64 bits, in a mode where the error may grow larger than the number. A ball $m \pm r$ is then no longer a statement about a number. But the errors still grow about
 as they do in a run with enough bits, if they are added to first order only: for a product $|x|r_y+|y|r_x$, without $r_xr_y$, which would square an error once it is large. At the end the ball is about $2^w$ wide. If $2^t$ is asked for, the next run has $64+(w-t)$ bits and 3% to spare.
 
-The trial proves nothing, and its result is thrown away; that it cannot make an answer wrong is proved in section 7.1. It only proposes a number of bits. The run after it is an ordinary one, with all its checks, and if it stops, the bits are doubled as before. This was tested with wrong proposals, 65 and 40,000 bits: the answers stay right. A trial must not follow a
+The trial proves nothing, and its result is thrown away; that it cannot make an answer wrong is proved in section 7.2. It only proposes a number of bits. The run after it is an ordinary one, with all its checks, and if it stops, the bits are doubled as before. This was tested with wrong proposals, 65 and 40,000 bits: the answers stay right. A trial must not follow a
 decision that depends on the numbers, for these are meaningless. So it gives up at `below` and `rtest`, and also at `exp`, `log`, `sin`, `arctan` and `limit`, whose steps depend on the size of the argument. It covers `+`, `-`, `*`, `/`, `sqrt`, `min`, `max` and exact numbers.
 
 | Steps | before | with trial | iRRAM | with trial / iRRAM |
@@ -663,7 +715,7 @@ With faster loops the simple methods last longer: Karatsuba's method starts at 1
 | | 10,000 | 10.7 | 7.00 | 4.23 | 1.7 |
 | | 100,000 | 255 | 171 | 112 | 1.5 |
 
-: Times in milliseconds, measured in turn in one session (median of 11 processes, of 5 for 100,000 places). $\pi$ is computed in the proven way here (section 7.1).
+: Times in milliseconds, measured in turn in one session (median of 11 processes, of 5 for 100,000 places). $\pi$ is computed in the proven way here (section 7.2).
 
 On 10,000 steps of the logistic map `precise` is ahead of iRRAM for the first time, with integers that are about as fast at this length as those of GMP, which iRRAM uses. On short numbers the work around the arithmetic remains. The large differences for $\mathrm e$, $\log 2$ and $\sin 1$ are due to binary splitting, as in section 8.5.
 The code agrees with GMP on 194,000 rounds, 13,000 of them with the loops in C++, for processors without loops in assembly. Those for x86-64 were written later; they are tested in the same way, under emulation, but their speed has not been measured.
@@ -759,7 +811,7 @@ existing programs. Section 9.3 shows what the compiler does instead.
 **What LRT is for, then.** It keeps two tasks. It is the *specification*: a native `precise` has to give, for each program written with `rtest`, only answers that the relational reading of the program allows. And it is the *reference implementation*: slow, close to the papers, and usable to
 test the fast one. The adequacy theorem would then be proved for `lrt`, and `precise` related to it by an argument about intervals, instead of being proved from nothing.
 
-**An open choice.** Counterexample $M$ of section 7 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. Section 9.3 proposes it, as a change of LRT itself.
+**A choice.** Counterexample $M$ of section 7.3 would disappear if `cons` ran its goal only when more than $[a,b]$ is asked for. This needs numbers that are computed on demand *and* remembered. It would bring Edoxa closer to LRT, and might make a by-value semantics unnecessary. Section 9.3 does this, as a change of LRT itself.
 
 ## Numbers that can be kept
 
@@ -777,18 +829,18 @@ only the numbers that were asked for keep their ball.
 
 : Times in milliseconds, with the making of the graph (median of 7 runs).
 
-This is an old idea, as in the numbers of Boehm and others (section 10). What it adds here is the trial run with its own slots, processes that share a number safely, and the proof (section 7.1). The price is memory for each operation, as long as the number is kept; a long loop can be made one node with `number G`. This also answers a part of the open choice above: numbers that are computed on demand and remembered exist now, but not for LRT.
+This is an old idea, as in the numbers of Boehm and others (section 10). What it adds here is the trial run with its own slots, processes that share a number safely, and the proof (section 7.2). The price is memory for each operation, as long as the number is kept; a long loop can be made one node with `number G`. This also answers a part of the open choice above: numbers that are computed on demand and remembered exist now, but not for LRT.
 
 A goal inside of such a number may use `rtest`, and then several numbers are right answers. The first version made these choices anew in each run, so that one and the same number was $1.73205$ when asked for 5 digits, and $1.41421\ldots$ when asked for 40. The proof did not
 show this, for it assumes that a node has one value. Now the first run that decides a test settles which answers it offers, and every later run offers the same ones.
 
 ## When to stop
 
-We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 0.7 to 3.3 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal`, for `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$, and for `from_exact` of numbers made from rationals and square roots. What is left are the gaps named in section 7.1, above all that a model is compared with the code, and not proved equal to it.
+We would call the type native in earnest when the logistic map is within a small factor of iRRAM, and when the soundness statement has a complete proof. With a factor of 0.7 to 3.3 the first condition is met. The second is met for the four operations, `min`, `max`, `sqrt`, the comparisons, `limit` and the loop of `approximate` (section 7), for the graphs of `creal`, for `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$, and for `from_exact` of numbers made from rationals and square roots. What is left are the gaps named in section 7.2, above all that a model is compared with the code, and not proved equal to it.
 
 ## A language in which the two meet
 
-LRT and `precise` can become one language. This section is a proposal. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library; soundness, coherence and completeness are proved in Lean for a model, and we have not yet searched the literature for each of the four changes.
+LRT and `precise` can become one language. A prototype of the evaluation came first; since then the constructs, and the memory for choices, have become part of the library and then of the language; soundness, coherence and completeness are proved in Lean for a model (section 7.1), and we have not yet searched the literature for each of the four changes.
 
 **The grammar.** With rational numbers $q,a,b,l,r$, $-1\le a\le b\le1$ (for `tail`, $a<b$) and $l<r$:
 $$\begin{array}{rcll}
@@ -821,34 +873,9 @@ In Edoxa all this can be written without new syntax: `let` is `X = ...`, and $2z
 3. *Sharing, with remembered choices.* LRT is call by name. A variable that is used twice is computed twice, and with a test in it, it may be two different numbers. After `let` it is one. A computation may be repeated with more bits, but its tests keep their answers: **the choices are remembered, not the precision.** This is sound, since the answer of a test says something true about a number that does not change either.
 4. *`limit`* asks $M\,(n+1)$ for $n+1$ bits. An endless nesting of `cons` is a special case.
 
-**What we hope to prove.** Write $\lBrack M \rBrack_\sigma$ for the number that $M$ is when its tests answer as $\sigma$ says.
+**What is proved** of this language, soundness, coherence and completeness, is in section 7.1.
 
-- *Soundness.* If $M\Downarrow_nJ$ with the choices $\sigma$, then $\lBrack M \rBrack_\sigma\in J$, and it is one of the values that LRT allows.
-- *Coherence.* All answers that one number ever gives hold the same real number.
-- *Completeness.* If $M$ converges strongly [@MarcialRomeroEscardo2007, definition 6.5], there is an answer for each $n$. The budget of section 7 is gone, and with it the condition on it.
-- *Conservativity.* A program without the new constructs has the same values as in LRT.
-
-**Proved in Lean** are the first half of soundness, coherence (`proofs/EdoxaProofs/Lrt.lean`) and completeness (`LrtComplete.lean`), for the whole grammar above, over any ordered field. A program is evaluated in an environment and at an *address*, its path through the evaluation, and $\sigma$ gives the answer of each test at its address. A variable of a $\lambda$ is computed at a new address wherever it is used; a variable of a `let` always at that of its `let`. So the two ways of passing a number differ in nothing but the address.
-
-- If numbers can be given to a program and its parts so that all constructs mean what they should, each answer $J$ holds the number of its program, and each answer of a test is a right one.
-- Any finitely many answers of one program without `limit`, however exactly each was asked for, have a number in common. Here it is not assumed that the program has a number. If the field is complete, as $\mathbb R$ is, one number lies in all answers; and if there is an answer for each $\varepsilon>0$, only one.
-- Truth values and natural numbers depend on $\sigma$ alone, not on how exactly any number was asked for.
-- $\mathtt{let}\ x=M\ \mathtt{in}\ x-x$ never excludes 0, whatever $M$ is; with $\lambda$ in place of `let` there are an $M$ and a $\sigma$ for which the answer is $[1,1]$.
-
-For *completeness* strong convergence has to be defined for this model. In LRT, $M$ converges strongly if every strategy brings it to intervals as narrow as one likes. We let $M$ run as LRT does: nothing is asked for, there is no $\varepsilon$, and every part is run that can be run. Call $\sigma$ *honest* if it never insists on an answer that is not seen to be right while the other one is. These are the choices that a strategy can make, and $M$ *converges strongly* if for every honest $\sigma$ and every $\varepsilon>0$ an interval no wider than $\varepsilon$ becomes known. Then:
-
-- $M$ converges strongly if and only if for every honest $\sigma$ and every $\varepsilon>0$ there is an answer. For given $\sigma$, the answers within $\varepsilon$ are exactly the intervals that become known and are no wider than $\varepsilon$: asking loses nothing and invents nothing.
-- There are honest $\sigma$, one for each preference among right answers. So a program that converges strongly has *one* set of choices with an answer for every $\varepsilon$: a remembered choice never has to be taken back because more is asked for.
-- A test $\mathrm{rtest}_{l,r}$ ends once its number is known more narrowly than $r-l$, whichever interval was found. $\mathrm{cons}$ and $\mathrm{tail}$ of a convergent number converge, and so do continuous operations, among them sum and product.
-- One good strategy is not enough: there is a program with answers for one honest $\sigma$ that does not converge strongly.
-
-**The proof corrected a rule.** We first let $\mathrm{tail}_{[a,b]}(M)$ ask $M$ for $n-\log_2h$ bits, which are always enough. But $\mathrm{tail}_{[0,1]}(\mathrm{cons}_{[-1,-1/2]}(\Omega))$ is $-1$ in LRT, since all of $[-1,-\frac12]$ is cut off, and $\Omega$ never gives another bit. With that rule there is no answer for $\varepsilon<1$. Now it counts how narrow the result is, not how narrow $M$ is. The library had the old rule, and its `rtail` ran for ever on this program. Now it asks bit by bit where an `rcons` may have no more to give, and answers $-1$.
-
-An answer *exists*; that is not to say that every order of asking finds it. If a part does not converge, whoever asks it for more than it can give waits for ever.
-
-Twenty-three deliberate mistakes in the rules and definitions each broke a proof. Not proved are that our run is what the small steps of LRT reach, that the numbers are values which LRT allows, conservativity, and that the library follows these rules: it knows a test by its place in the run of a goal and not by an address. The adequacy proof of LRT, made for small steps and call by name, has to be done again for these.
-
-**The prototype** is a module of 145 lines in Edoxa (`dokumentation/prototypes/native_lrt`). The counterexample $M$ of section 7, to which `lrt` gave no answer within 25 s, is decided at once. Of 240 random programs of LRT, each asked for 6 and for 24 bits, all 480 answers held the exact rational number. For the logistic map in the form $z\mapsto2z^2-1$, to 20 bits:
+**The prototype** is a module of 145 lines in Edoxa (`dokumentation/prototypes/native_lrt`). The counterexample $M$ of section 7.3, to which `lrt` gave no answer within 25 s, is decided at once. Of 240 random programs of LRT, each asked for 6 and for 24 bits, all 480 answers held the exact rational number. For the logistic map in the form $z\mapsto2z^2-1$, to 20 bits:
 
 | Steps | `lrt` | product as a program of LRT | product as a constant | `creal` alone |
 |---:|---:|---:|---:|---:|
@@ -863,7 +890,7 @@ Demand and memory alone make LRT about three to six times faster. Only the opera
 
 **In the library.** The four constructs now work on `creal` itself, under the names `rcons`, `rtail`, `rtest` and `rlimit`, and mix with its operations. Of 640 more random programs, now with the operations mixed in, each asked for 6, 30 and 12 bits, all 1,920 answers held the exact number. The map with its product as a constant, to 40 bits, takes 10 ms for 1,000 steps (`creal` alone: 10 ms), 27 ms for 3,000 (29 ms) and 177 ms for 10,000 (111 ms); with the product as a program of LRT, 10 steps to 20 bits take 3.4 s. The programs of the papers, `average`, `product`, `quotient` and `limit`, run on it with nothing changed but the names of the constructs: 384 random programs made of them, one inside of the other, gave 1,152 answers that all held the exact
 number, and each of the 22 paths that the tests of four examples allow led to the right one. For a single such program the gain over `lrt` is small: a factor of 1.5 to 2 at 40 bits. The practical difficulty was to ask for *no bit too many*: a program that calls itself in the goal of an `rcons`
-may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. Completeness above says that an answer exists,
+may have an answer for $n$ bits and none for $n+1$. So `rtest` asks for 1, 2, 3, ... bits, and a constant that loses precision asks its operands for more only after it has delivered less than was wanted. Completeness (section 7.1) says that an answer exists,
 not that this way of asking finds it. It goes by whole bits: an interval a hair wider than $2^{-n}$, below which nothing more comes, may be overlooked.
 
 **In the language.** A library cannot do everything. LRT passes arguments by name, and Edoxa by value, so in the library the argument of `rcons` has to be written as a goal. Since then the compiler knows the constructs, and no module has to be named:
@@ -916,7 +943,7 @@ Each step keeps $\frac58$ of the interval. The choices of the tests are remember
 
 A test between two *real* bounds $u\ne v$ is a program too: $\mathrm{rtest}_{1/4,3/4}\bigl((x-u)/(v-u)\bigr)$. With it, the inverse of a function $f$ that always rises, or always falls, is the cut whose test for $P<Q$ is this one, applied to $y$ with the bounds $f(P)$ and $f(Q)$. No derivative is needed.
 
-**Proved in Lean** (`LrtCut.lean`), from the rules of the section before, for programs without `limit` and for every honest $\sigma$:
+**Proved in Lean** (`LrtCut.lean`), from the rules of section 7.1, for programs without `limit` and for every honest $\sigma$:
 
 - If $s$ always ends and is right about $x\in[-1,1]$, $\mathrm{cut}(s)$ is $x$: there is an answer for every $\varepsilon>0$, and all answers hold $x$.
 - The test with real bounds $u\ne v$ ends, and is right.
@@ -955,7 +982,7 @@ What we have not found elsewhere, without having searched systematically, is the
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3.3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.9).
 
-The weak points are plain. The adequacy statement is a draft. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And the speed of its integers on processors of the x86-64 family has not been measured.
+The weak points are plain. Soundness, coherence and completeness are proved for a model of the amended language, not for the library, and its relation to the powerdomain semantics of LRT is open. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And the speed of its integers on processors of the x86-64 family has not been measured.
 
 # Appendix: how to repeat the measurements {-}
 
