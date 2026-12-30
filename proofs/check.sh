@@ -143,6 +143,15 @@ open Edoxa
 #print axioms Lrt.risky_answers
 #print axioms Lrt.risky_fails
 #print axioms Lrt.top_converges
+#print axioms Lrt.is_all
+#print axioms Lrt.num_op
+#print axioms Lrt.num_test
+#print axioms Lrt.cut_right
+#print axioms Lrt.div_continuous
+#print axioms Lrt.between_right
+#print axioms Lrt.inverse_right
+#print axioms Lrt.small_rat
+#print axioms Lrt.cube_root
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

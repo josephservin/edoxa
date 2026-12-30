@@ -549,6 +549,8 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    *The same directly in LLVM IR (tried 2026-12-30, not built;* [limbs.ll](dokumentation/prototypes/limbs_ir/limbs.ll)*):* numbers of 256 and 320 bits, so the carries need not be named, and neither a flag of clang nor g++ matters. One text of 60 lines gives code for ARM64, x86-64, RISC-V,
    POWER, s390x, LoongArch and WebAssembly. On the M3, ns for a limb: product 0.38 (assembly 0.31, C++ 0.73), sum 0.27 (0.18, 0.73); 4,000,000 random cases right. llvm-mca for x86-64: 2.0 cycles for a limb of a product on Skylake, 4.0 on Zen 4
    (our assembly 1.8, and 2.6 to 3.0). On the other processors nothing was run. So: assembly stays for ARM64 and x86-64, and this would be the loops for all others, in place of C++. Whoever builds the runtime needs `llc` of LLVM, which `edoxac` needs anyway.
+   *Where LLVM IR loses time (2026-12-30, M3):* at the edge of the block. IR has no carry flag, so LLVM moves the carry into a register and back each time round, and with 320-bit numbers it adds twice, once for the carry and once for the number. Written as one chain of
+   `llvm.uadd.with.overflow.i64`, a sum of 48 limbs takes, in ns for a limb: 0.36 with 320 bits, 0.29 with blocks of 4, 0.23 with 8, 0.19 with 16; assembly 0.18. So: longer blocks, not another language. Not tried for the product, nor on other processors.
    *Against GMP 6.3.0 on the M3, 2026-12-30* (time / time of GMP; random numbers of n limbs of 64 bits, quotient of 2n by n, root of 2n):
 
    | Limbs | product | square | quotient | gcd | root |
@@ -841,7 +843,7 @@ takes for granted that a node has one value, and this program breaks that. `appr
 
 ### Numbers given by a cut
 
-*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); step 1 done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
+*Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); steps 1 and 2 done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
 
 **Why.** Today a number comes from operations, from `limit`, or digit by digit from `rcons`. A root of an equation or the inverse of a function needs an algorithm of its own each time. In Marshall (A. Bauer, P. Taylor) a number is given
 by what lies below and above it: √a is the x with x² < a on one side and x² > a on the other. That suits a logic language, which says what is wanted.
@@ -892,7 +894,8 @@ operands known with 64 and used them again, until it gave up. Now it asks them f
 
 1. *Done 2026-12-30:* `cut`, `inverse` and `rtest_between` in `edoxac/lib/creals.edoxa`; `edoxac/tests/creals_cut_test.edoxa` (40 cubic polynomials with rational roots; falling, flat, steep, with a corner, at the ends, an inverse of an inverse, five errors; eight deliberate mistakes,
    of which one, a guess that never helps, costs only time); reference §14.19. The ends are checked when X is asked for, by `rtest (-1/1024) 0`, whose `left` proves that Y lies outside, so a Y at an end is never called an error.
-2. Lean: `cut` converges if `Side` always ends, and X lies on the side that each answer says. From `Lrt.lean` and `LrtComplete.lean`, without new rules.
+2. *Done 2026-12-30:* Lean, `proofs/EdoxaProofs/LrtCut.lean`, from `Lrt.lean` and `LrtComplete.lean` without new rules. `cutP s` is x if the test s always ends and is right about x (`cut_right`); `rtest` with real bounds ends and is right (`between_right`);
+   `inverseP F y` is the x with f x = y, for a program F of a rising or falling f (`inverse_right`); the cube root of 1/8 as an example. Eleven deliberate mistakes each broke a proof. Not shown: that such an x exists, the error for a Y outside, and the fast version of the library, which chooses other bounds for the same tests.
 3. Paper: the example, and Marshall in the related work.
 
 ### Buffers: numbers that are changed in place

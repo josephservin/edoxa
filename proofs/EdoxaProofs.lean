@@ -19,3 +19,4 @@ import EdoxaProofs.Newton
 import EdoxaProofs.Doubles
 import EdoxaProofs.Lrt
 import EdoxaProofs.LrtComplete
+import EdoxaProofs.LrtCut
