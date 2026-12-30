@@ -154,6 +154,17 @@ open Edoxa
 #print axioms Lrt.cube_root
 #print axioms Lrt.tail_tail
 #print axioms Lrt.tail_tail_ask
+#print axioms Lrt.tail_part
+#print axioms Lrt.tail_inside
+#print axioms Lrt.big_back
+#print axioms Lrt.big_reach
+#print axioms Lrt.big_found
+#print axioms Lrt.known_mem
+#print axioms Lrt.same_bool
+#print axioms Lrt.same_nat
+#print axioms Lrt.reached
+#print axioms Lrt.answered
+#print axioms Lrt.point
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

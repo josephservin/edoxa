@@ -23,7 +23,7 @@ and shown is
                       fixed number of bits, as it did at first, this program would have no answer (`fixed_bits_fail`)
 
 An answer exists: that is not to say that any order of asking finds it. If a part does not converge, one that asks it for more than it can
-give waits for ever. Not shown: that `Known` is what the small steps of LRT reach.
+give waits for ever. That `Known` is what the small steps of LRT reach is shown in LrtOld.lean, for programs without the new constructs.
 -/
 import EdoxaProofs.Lrt
 namespace Edoxa.Lrt

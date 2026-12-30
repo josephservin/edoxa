@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` was at first 2 to 725 times slower, depending on the task. Most of what we could trace lay in the integers below it; after these
-  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, and the innermost loops written in assembly, the factor is 0.04 to 3.3, for the logistic map and for constants with 1,000 and 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We amend LRT by operations as constants, sharing and limits; soundness, coherence and completeness of the amended language are proved in Lean, for a model, and its constructs are now a part of
+  were rewritten, the operations on balls moved into the runtime, the series summed by binary splitting and the bits needed estimated instead of doubled, and the innermost loops written in assembly, the factor is 0.04 to 3.3, for the logistic map and for constants with 1,000 and 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We amend LRT by operations as constants, sharing and limits; soundness, coherence and completeness of the amended language are proved in Lean, for a model, as is that programs of LRT keep their values in it. Its constructs are now a part of
   Edoxa itself.
 ---
 
@@ -296,14 +296,24 @@ For $\mathrm{limit}$, the supposition contains the bound for which the programme
 
 **A rule that saves time** (`LrtTails.lean`). If $[c,d]\subseteq[-1,1]$ and $c<d$, then $\mathrm{tail}_{[c,d]}(\mathrm{tail}_{[a,b]}(M))$ is $\mathrm{tail}_K(M)$, where $K$ is that part of $[a,b]$ that $[c,d]$ is of $[-1,1]$, and the one asks $M$ for no more than the two. So the library keeps a chain of them as one node.
 
+**Conservativity** (`LrtOld.lean`). A *plain* program is one of LRT: it has no rational numbers, operations, $\mathtt{let}$ or $\mathrm{limit}$. For these LRT has its own rules, small steps on terms with substitution, and each test may answer anew. Write $M\to^*N$ for them. For every closed plain program $M$:
+
+- $M\to^*\mathtt{true}$ if and only if $M$ gives $\mathtt{true}$ in the amended language for some $\sigma$; and so for $\mathtt{false}$ and the natural numbers.
+- If $M\to^*\mathrm{cons}_{[a,b]}(N)$, there is a $\sigma$ for which $M$, asked for within $b-a$, has an answer inside $[a,b]$.
+- If $M\Downarrow_\varepsilon J$ for some $\sigma$, then for every $\delta>0$ there is a $\mathrm{cons}_{[a,b]}(N)$ with $M\to^*\mathrm{cons}_{[a,b]}(N)$ and $[a,b]\subseteq J\pm\delta$.
+
+So the new constructs add something and change nothing. That choices are remembered makes no difference here: without $\mathtt{let}$, no address is met twice in a run. The $\delta$ cannot be left out. $\mathrm{tail}_{[0,1]}(\mathrm{cons}_{[-1,0]}(N))$ is $\mathrm Y\,\mathrm{cons}_{[-1,0]}$ in LRT, which comes as near to $-1$ as one likes and never says $[-1,-1]$; our rule says it at once. For the way back from the amended language to LRT we assume that $2^{-n}$ becomes as small as one likes in the field.
+
+One of LRT's rules has to be supplied. If $[a,b]$ and $[c,d]$ overlap and neither contains the other, $\mathrm{tail}_{[a,b]}(\mathrm{cons}_{[c,d]}(N))$ becomes a $\mathrm{cons}$ of a $\mathrm{tail}$, both made from the common part. The lists of rules in [@MarcialRomero2009; @MarcialRomero2012; @MarcialRomero2014] do not contain this case, but the program printed in the first of them does, as does Real PCF [@Escardo1996]. Without it, $\mathrm{tail}_{[0,1]}(M)$ says nothing if $M$ is 0 and its intervals always lie on both sides of 0. The theorems are for LRT with this rule.
+
 **What is not proved.**
 
 - *An answer exists; that is not to say that every order of asking finds it.* If a part does not converge, whoever asks it for more than it can give waits for ever.
-- That our run is what the small steps of LRT reach, and that the numbers are values which its powerdomain allows. The adequacy proof of LRT, made for small steps and call by name, has to be done again for this.
-- Conservativity: that a program without the new constructs has the same values as in LRT.
+- Anything about LRT's powerdomain. For plain programs of ground type, conservativity together with the adequacy theorem of LRT [@MarcialRomeroEscardo2007, theorem 5.10] says that the values are the same, provided that its rules are those above; this last step is not in Lean. For the new constructs the powerdomain semantics has yet to be written down.
+- That LRT's strong convergence, defined by strategies for small steps, is the same as ours, defined by honest $\sigma$.
 - That the library follows these rules. It knows a test by its place in the run of a goal and not by an address. Random programs are compared with exact fractions instead (section 9.3).
 
-How much do the proofs depend on the exact form of the rules? Twenty-three deliberate mistakes in the rules and definitions each broke a proof.
+How much do the proofs depend on the exact form of the rules? Thirty-seven deliberate mistakes in the rules and definitions each broke a proof.
 
 ## The operations of `precise`, checked by machine
 
@@ -982,7 +992,7 @@ What we have not found elsewhere, without having searched systematically, is the
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3.3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.9).
 
-The weak points are plain. Soundness, coherence and completeness are proved for a model of the amended language, not for the library, and its relation to the powerdomain semantics of LRT is open. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And the speed of its integers on processors of the x86-64 family has not been measured.
+The weak points are plain. Soundness, coherence, completeness and conservativity over LRT are proved for a model of the amended language, not for the library, and a powerdomain semantics of the new constructs is missing. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, not for LRT. And the speed of its integers on processors of the x86-64 family has not been measured.
 
 # Appendix: how to repeat the measurements {-}
 
