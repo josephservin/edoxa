@@ -2,17 +2,9 @@
 title: "Edoxa: a logic programming language for agents, based on the π-calculus"
 subtitle: "Technical report on the formalism and the implementation"
 date: "2026-12-16"
-mainfont: STIXGeneral
-mathfont: STIX Two Math
-monofont: DejaVu Sans Mono
-monofontoptions: "Scale=0.8"
 geometry: margin=2.2cm
 fontsize: 11pt
 colorlinks: true
-header-includes:
-  - \usepackage{fvextra}
-  - \RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere}
-  - \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,commandchars=\\\{\}}
 ---
 
 *Edoxa project, December 2026. Language reference:

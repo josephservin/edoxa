@@ -65,7 +65,7 @@ make test-debugger  # a session in LLDB
 make test-install   # an installed and moved toolchain works on its own
 make install        # to ~/.local, or PREFIX=<dir>
 make dist           # a package for other computers (below)
-make docs           # the PDFs of the manual, the reference and the grammar; needs pandoc and LuaLaTeX
+make docs           # the PDFs of the manual, the reference, the grammar, the report and the papers; needs pandoc and LuaLaTeX
 make test-dist      # the package works with neither LLVM nor the source
 ```
 

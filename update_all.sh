@@ -92,7 +92,7 @@ if [ $do_docs = 1 ]; then
     logof() { echo "$LOG/$(echo "$1" | tr '/' '_').log"; }
 
     # the documents of make docs: edoxac/Makefile says how, and from what
-    for name in dokumentation/edoxalang.pdf edoxac/docs/reference.pdf edoxagrammar.pdf; do
+    for name in dokumentation/edoxalang.pdf edoxac/docs/reference.pdf edoxagrammar.pdf docs/Edoxa-Technical-Report.pdf dokumentation/lrt-adequacy.pdf dokumentation/lrt-in-edoxa.pdf; do
       case $name in edoxac/*) target=${name#edoxac/} ;; *) target=../$name ;; esac
       if [ $force = 0 ] && make -C edoxac -q "$target" > /dev/null 2>&1; then
         skip "$name"
@@ -102,13 +102,6 @@ if [ $do_docs = 1 ]; then
         built "$name" "$(logof "$name")" make -C edoxac "$target"
       fi
     done
-
-    name=docs/Edoxa-Technical-Report.pdf; src=${name%.pdf}.md
-    if [ $force = 0 ] && [ -f "$name" ] && [ ! "$src" -nt "$name" ]; then
-      skip "$name"
-    else # inside of docs, so that relative links resolve
-      built "$name" "$(logof "$name")" sh -c 'cd docs && pandoc "$1.md" --pdf-engine=xelatex -o "$1.pdf"' sh Edoxa-Technical-Report
-    fi
   fi
 fi
 

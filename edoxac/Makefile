@@ -94,11 +94,13 @@ install: all
 # xcharter-math, fira, noto and dejavu of TeX Live
 DOCS   := ../dokumentation
 PANDOC := pandoc -f markdown+gfm_auto_identifiers --pdf-engine=lualatex -H $(DOCS)/preamble.tex -L $(DOCS)/tables.lua
-docs: $(DOCS)/edoxalang.pdf docs/reference.pdf ../edoxagrammar.pdf
+docs: $(DOCS)/edoxalang.pdf docs/reference.pdf ../edoxagrammar.pdf ../docs/Edoxa-Technical-Report.pdf $(DOCS)/lrt-adequacy.pdf $(DOCS)/lrt-in-edoxa.pdf
 $(DOCS)/edoxalang.pdf: $(DOCS)/edoxalang.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
 	$(PANDOC) --top-level-division=chapter --shift-heading-level-by=-1 $< -o $@
-docs/reference.pdf ../edoxagrammar.pdf: %.pdf: %.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
+docs/reference.pdf ../edoxagrammar.pdf ../docs/Edoxa-Technical-Report.pdf $(DOCS)/lrt-adequacy.pdf: %.pdf: %.md $(DOCS)/preamble.tex $(DOCS)/tables.lua
 	$(PANDOC) $< -o $@
+$(DOCS)/lrt-in-edoxa.pdf: %.pdf: %.md %.bib $(DOCS)/preamble.tex $(DOCS)/tables.lua
+	$(PANDOC) --citeproc --bibliography $(DOCS)/lrt-in-edoxa.bib $< -o $@
 
 # A package for other computers of the same system and processor:
 # build/edoxa-<version>-<system>-<processor>.tar.gz. Unpacked anywhere, its bin
