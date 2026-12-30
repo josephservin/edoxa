@@ -1019,12 +1019,16 @@ The compiler infers, for each predicate:
 
 - **Procedures.** A predicate is compiled once per call pattern: the set of
   its arguments that are ground at the call. Procedures are created on
-  demand, starting from `main`. Closures, and predicates that `=>` can
-  extend, use the generic procedure, in which no argument is assumed ground.
+  demand, starting from `main`. For a closure, what it captures is ground if it
+  was so where the closure was made; the arguments that it is called with are not
+  assumed to be. Predicates that `=>` can extend use the generic procedure, in
+  which no argument is assumed ground.
 - **Groundness.** Which arguments are ground on success. This is a greatest
   fixpoint, so a recursive predicate such as `append` is found to bind its result.
   The results of `findall` count as ground only if the goal binds its solutions
-  completely.
+  completely. The results of `map` and `foldl` with a lambda do not count as ground;
+  where long lists go through what follows, a recursion of one's own needs less stack.
+  `error` and `halt` never return, so after `( C -> X = 1 ; error "..." )` X is ground.
 - **At most one solution.** A procedure has at most one solution when two
   conditions hold:
   - its clauses are mutually exclusive: on a ground input, where they have
@@ -1637,6 +1641,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `polynomials` | polynomials in several variables with fractions as coefficients: `variable`, `constant`, `coefficients`, `degree`, `derivative`, `substitute`, `polynomial_to_string` (§14.20) |
 | `real_roots` | `real_roots P`: the real roots of a polynomial, as `creal` numbers (§14.20) |
 | `singular` | Gröbner bases by the program Singular: `groebner`, `eliminate`, `normal_form`, `same_ideal` (§14.21) |
+| `real_solutions` | the real solutions of systems of polynomial equations, as `creal` numbers: `real_solutions`, `proved_real_solutions` (§14.22) |
 | `meta` | the rules of a program as data: read, compare and change them, and prove goals with them (§14.8) |
 | `agents` | Atkinson's agents ⟨W, A, D, V⟩ with an audience. Parts: `agent_name`, `world`, `actions`, `desires`, `values`, `audience`, `intentions`. Satisfaction: `cert`, `known`, `assumable`, `sat_s`, `sat_a`, `true_in`, `possible_in`. Change: `after`, `perform`, `adopt`. BDI cycle: `plan`, `options`, `deliberate`, `execute`, `pursue`, `intend`, `drop`, `achieved`. Process: `serve_agent` |
 | `karo` | the KARO logic: B, K, D, [α], ⟨α⟩, ability, opportunity, Can, goals, commit, uncommit (`karo_step`) |
@@ -3015,10 +3020,11 @@ main :-
 | `terms P Ss`, `from_terms Ss Ts` | the terms as a list of `pr Q Es`: a coefficient, and the exponents of the variables Ss; and back, in any order |
 | `is_constant P Q` | P is the number Q; fails if there is a variable |
 | `derivative P S`, `substitute P S Q` | the derivative for S; P with the polynomial Q for S |
+| `remainder P Q S` | what remains of P after division by Q, both in the variable S alone |
 
 `real_roots P` (module `real_roots`, which has `polynomials` and `creals` in it) gives all real roots of a polynomial in one variable, each once, the least first. They are `creal` numbers and can be asked for any number of digits (§14.19).
 No root is missed and none is invented, for nothing is estimated: the roots are counted by Sturm's theorem, and the sign of a polynomial at a fraction is computed exactly. 10,000 places of a root of `x^6 + x^2 - 1` take about 5 ms.
-The polynomial 0, and one with two variables, are errors.
+The polynomial 0, and one with two variables, are errors. `squarefree P` is the polynomial with the same zeros, also the complex ones, each once.
 
 A root that is a fraction is a `creal` too. Whether two roots of *different* polynomials are equal cannot be asked, as for all `creal` numbers.
 
@@ -3053,6 +3059,8 @@ main :-                                                          -- where does t
 | `same_ideal R Xs Ps Qs` | Ps and Qs generate the same ideal, *proved by Edoxa* |
 | `contains R Xs Ps Qs` | each of Qs is in the ideal of Ps, proved by Edoxa |
 | `in_ring R P` | P with its coefficients in R |
+| `lexicographic_basis R Xs Ps` | the same as `groebner R lexicographic Xs Ps`, mostly much faster; only for finitely many common zeros |
+| `one_variable_each R Xs Ps` | for each of Xs a polynomial of the ideal in this variable alone; `[1]` if there is no common zero; only for finitely many |
 
 - **The coefficients R:** `rationals`; `modulo P` for a prime below 2^31, where the coefficients of an answer are 0 to P - 1; `with_parameters ["a", "b"]`, where a and b stand for numbers that are not known.
 - **The order O:** `lexicographic`, for solving, where the first of Xs is the greatest; `by_degree` (Singular's `dp`), mostly much faster.
@@ -3064,6 +3072,39 @@ main :-                                                          -- where does t
 - A question takes about 10 ms more than the computation, for Singular is started each time. A Gröbner basis can take very long, or all memory; there is no limit of time yet.
 
 The program is started with `run_cmd_input Input Program Args Code Output`, which is `run_cmd` for a program that reads its standard input. It is of use for other programs too.
+
+### 14.22 Systems of polynomial equations: real solutions as exact numbers
+
+The module `real_solutions` gives all real solutions of a system of polynomial equations with fractions as coefficients. The values are `creal` numbers (§14.19), so they can be asked for any number of digits. It needs the program Singular (§14.21).
+
+```prolog
+module meet_again.
+accumulate real_solutions, lists.
+
+func x  polynomial.
+x = variable "x".
+func y  polynomial.
+y = variable "y".
+
+type main  o.
+main :-                                                          -- the circle and the curve y = x^3
+    forall (member [A, B] (real_solutions ["x", "y"] [x^2 + y^2 - 1, y - x^3]))
+        (print (digits A 20), print " ", print (digits B 20), nl).
+```
+
+This prints `-0.82603135765418695597 -0.56362416216125854857` and the same two numbers without the signs.
+
+| Name | Meaning |
+|---|---|
+| `real_solutions Xs Ps` | the list of all solutions of P = 0 for all P in Ps, each once. A solution is the list of the values of the variables Xs, in this order |
+| `proved_real_solutions Xs Ps` | the same, and Edoxa also proves that none is missing; it may take much longer |
+
+- **How.** All solutions, also the complex ones, are described by one number t, a sum of multiples of the variables that is different for each: t is a root of one polynomial, and each variable is a polynomial in t. The real solutions are those with a real t, and
+  `real_roots` finds these without any estimate.
+- **What has to be believed.** Edoxa itself puts the description into the equations, by exact computation: each answer *is* a solution. That none is missing is believed of Singular by `real_solutions`. For `proved_real_solutions` Singular finds factors, and Edoxa
+  multiplies them itself (`contains`, §14.21); it is an error if that does not succeed.
+- **Errors:** infinitely many solutions, also if only the complex ones are infinitely many; a variable that is not in Xs; the errors of §14.21.
+- As for all `creal` numbers, `=` between two values is refused. Whether a value is 0 is a question for the equations: add it to the system.
 
 ## 15. Diagnostics
 

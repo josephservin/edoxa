@@ -20,15 +20,34 @@ real_roots P = Rs :-
     separate Ss Qs (~ K) (~ 1) A M Us, separate Ss Qs (~ K) 0 M B Vs,
     append Us Vs Rs.
 
+-- the polynomial that has the same zeros, each once; also the complex ones. Its coefficients are whole and have no common factor
+func squarefree  polynomial -> polynomial.
+squarefree P = Q :-
+    Xs = variables P, ( Xs = [_, _ | _] -> error ("squarefree: more than one variable in " ^ polynomial_to_string P) ; true ),
+    ( Xs = [X] ->
+        simple_roots (whole_coefficients (rational_coefficients P X)) Cs, Q = with_coefficients Cs (variable X) (constant (ratio 0 1))
+    ; Q = (if is_constant P (ratio 0 1) then P else constant (ratio 1 1)) ).
+private func with_coefficients  list bigint -> polynomial -> polynomial -> polynomial.
+with_coefficients [] _ S = S.
+with_coefficients [C | Cs] X S = with_coefficients Cs X (S * X + constant (ratio C (big 1))).
+
 -- times the common denominator, and without a common factor; the signs stay
 private func whole_coefficients  list rational -> list bigint.
-whole_coefficients Qs = primitive Cs :-
-    foldl (Q\ In\ Out\ Out = In * (denominator Q div gcd In (denominator Q))) Qs (big 1) D,
-    map (Q\ C\ C = numerator Q * (D div denominator Q)) Qs Cs.
+whole_coefficients Qs = primitive (times Qs (common_denominator Qs (big 1))).
+private func common_denominator  list rational -> bigint -> bigint.
+common_denominator [] D = D.
+common_denominator [Q | Qs] D = common_denominator Qs (D * (denominator Q div gcd D (denominator Q))).
+private func times  list rational -> bigint -> list bigint.
+times [] _ = [].
+times [Q | Qs] D = [numerator Q * (D div denominator Q) | times Qs D].
 private func primitive  list bigint -> list bigint.
-primitive Cs = Ds :-
-    foldl (C\ In\ Out\ Out = gcd In C) Cs (big 0) G,
-    ( G =< big 1 -> Ds = Cs ; map (C\ D\ D = C div G) Cs Ds ).
+primitive Cs = (if G =< big 1 then Cs else divided Cs G) :- G = common_divisor Cs (big 0).
+private func common_divisor  list bigint -> bigint -> bigint.
+common_divisor [] G = G.
+common_divisor [C | Cs] G = common_divisor Cs (gcd G C).
+private func divided  list bigint -> bigint -> list bigint.
+divided [] _ = [].
+divided [C | Cs] G = [C div G | divided Cs G].
 private func derived  list bigint -> list bigint.
 derived Cs = Ds :- length Cs N, derived_from Cs (N - 1) Ds.
 private type derived_from  list bigint -> int -> list bigint -> o.
@@ -69,13 +88,15 @@ private type sturm  list bigint -> list (list bigint) -> o.
 sturm Ps [Ps | Ss] :- sturm_from Ps (derived Ps) Ss.
 private type sturm_from  list bigint -> list bigint -> list (list bigint) -> o.
 sturm_from As Bs Ss :-
-    ( Bs = [] -> Ss = [] ; map (C\ D\ D = ~ C) (remainder As Bs) Rs, Ss = [Bs | Ts], sturm_from Bs Rs Ts ).
+    ( Bs = [] -> Ss = [] ; Ss = [Bs | Ts], sturm_from Bs (negatives (remainder As Bs)) Ts ).
+private func negatives  list bigint -> list bigint.
+negatives [] = [].
+negatives [C | Cs] = [~ C | negatives Cs].
 -- the value at L / 2^K, times a power of 2 that depends on K and the degree only
 private func value_at  list bigint -> int -> bigint -> bigint.
 value_at Cs K L = (if K > 0 then scaled_value Cs K L 0 (big 0) else scaled_value Cs 0 (shift L (~ K)) 0 (big 0)).
 private func scaled_value  list bigint -> int -> bigint -> int -> bigint -> bigint.
-scaled_value [] _ _ _ S = S.
-scaled_value [C | Cs] K L J S = scaled_value Cs K L (J + K) (S * L + shift C J).
+scaled_value Cs K L J S = R :- ( Cs = [] -> R = S ; Cs = [D | Ds], R = scaled_value Ds K L (J + K) (S * L + shift D J) ).
 -- how often the sign changes in the sequence at a point. The number of roots in (a, b] is the difference
 private func changes  list (list bigint) -> int -> bigint -> int.
 changes Ss K L = N :- count_changes Ss K L 0 0 N.
@@ -90,8 +111,10 @@ private func sign  bigint -> int.
 sign B = (if B > big 0 then 1 else (if B < big 0 then ~ 1 else 0)).
 -- all roots are below 2^K: below 1 + the greatest quotient of a coefficient and the first (Cauchy)
 private type bound  list bigint -> int -> o.
-bound [C | Cs] K :-
-    foldl (D\ In\ Out\ Out = max In (abs D)) Cs (big 0) M, K = max 0 (bit_length M - bit_length C + 1) + 1.
+bound [C | Cs] K :- K = max 0 (bit_length (greatest Cs (big 0)) - bit_length C + 1) + 1.
+private func greatest  list bigint -> bigint -> bigint.
+greatest [] M = M.
+greatest [C | Cs] M = greatest Cs (max M (abs C)).
 
 -- The roots in the cell K L, without its left end; A and B are the changes at its ends
 private type separate  list (list bigint) -> list bigint -> int -> bigint -> int -> int -> list creal -> o.

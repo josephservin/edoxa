@@ -30,7 +30,7 @@ for f in tests/*.k tests/*.edoxa examples/*.k examples/*.edoxa; do
   n=$(basename "$f"); n=${n%.k}; n=${n%.edoxa}
   case $n in tls | ffi) continue ;; esac # below; ffi.sh
   # the program Singular is not needed for Edoxa
-  [ "$n" = singular_test ] && ! command -v Singular > /dev/null && { echo "skipped $n: Singular is not installed"; continue; }
+  case $n in singular_test | real_solutions_test) ! command -v Singular > /dev/null && { echo "skipped $n: Singular is not installed"; continue; } ;; esac
   if $EDOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
     case $n in
     memory) args="--heap-mb 128" ;;  # needs gigabytes without a collector

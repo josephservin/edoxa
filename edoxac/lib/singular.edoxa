@@ -18,6 +18,21 @@ groebner R O Xs Ps = Gs :- ask R (order_text O) Xs [Ps] basis_text [Gs].
 private func basis_text  string.
 basis_text = "ideal a1=std(q1);\na1=simplify(a1,1+2);\nif(size(a1)>0){a1=a1[sortvec(a1)];}\n".
 
+-- For finitely many solutions (complex ones too). lexicographic_basis R Xs Ps: the same as groebner R lexicographic Xs Ps, but by way
+-- of a basis by_degree (FGLM), mostly much faster. one_variable_each R Xs Ps: for each of Xs a polynomial of the ideal in this
+-- variable alone, in this order; [1] if there is no solution. Both are errors for infinitely many
+func lexicographic_basis  ring -> list string -> list polynomial -> list polynomial.
+lexicographic_basis R Xs Ps = Gs :-
+    ask R "lp" Xs [Ps] "ideal a1=stdfglm(q1);\na1=simplify(a1,1+2);\na1=a1[sortvec(a1)];\n" [Gs].
+func one_variable_each  ring -> list string -> list polynomial -> list polynomial.
+one_variable_each R Xs Ps = Gs :-
+    ask R "dp" Xs [Ps] "ideal a1=std(q1);\nif(dim(a1)==0){a1=finduni(a1);}else{if(dim(a1)>0){a1=0;}}\n" [Hs],
+    ( Hs = [] -> error "singular: the polynomials have infinitely many common zeros" ; true ),
+    ( Hs = [H], is_constant H _ -> Gs = Hs ; in_order Xs Hs Gs ).
+private type in_order  list string -> list polynomial -> list polynomial -> o.
+in_order [] _ [].
+in_order [X | Xs] Hs [H | Gs] :- once (member H Hs, variables H = [X]), in_order Xs Hs Gs.
+
 -- eliminate R Us Xs Ps: what follows from Ps for the variables Xs alone, without the variables Us: a basis, by_degree
 func eliminate  ring -> list string -> list string -> list polynomial -> list polynomial.
 eliminate R Us Xs Ps = Gs :-
@@ -39,7 +54,7 @@ same_ideal R Xs Ps Qs :- contains R Xs Ps Qs, contains R Xs Qs Ps.
 type contains  ring -> list string -> list polynomial -> list polynomial -> o.
 contains R Xs Ps0 Qs0 :-
     ( R = with_parameters _ -> error "contains, same_ideal: not for coefficients with parameters" ; true ),
-    map (P\ Q\ Q = in_ring R P) Ps0 Ps, map (P\ Q\ Q = in_ring R P) Qs0 Qs,
+    Ps = all_in_ring R Ps0, Qs = all_in_ring R Qs0,
     length Ps N, length Qs M,
     ask R "dp" Xs [Ps, Qs] ("ideal a1;\nif(size(reduce(q2,std(q1)))==0){matrix t=lift(q1,q2);a1[" ^ int_to_string (N * M + 1) ^
         "]=1;int i;int j;for(j=1;j<=" ^ int_to_string M ^ ";j++){for(i=1;i<=" ^ int_to_string N ^ ";i++){a1[(j-1)*" ^ int_to_string N ^
@@ -55,8 +70,14 @@ sum_products Ps Ts S0 S Rest :- ( Ps = [] -> S = S0, Rest = Ts ; Ps = [P | Ps1],
 -- in_ring R P: P with its coefficients in R; modulo a prime these are 0, 1, ..., p - 1
 func in_ring  ring -> polynomial -> polynomial.
 in_ring R P = Q :-
-    ( R = modulo N -> Xs = variables P, map (T\ U\ sigma C\ sigma Es\ (T = pr C Es, U = pr (ratio (residue C (big N)) (big 1)) Es)) (terms P Xs) Ts, Q = from_terms Xs Ts
+    ( R = modulo N -> Xs = variables P, Q = from_terms Xs (residues (terms P Xs) (big N))
     ; Q = P ).
+private func all_in_ring  ring -> list polynomial -> list polynomial.
+all_in_ring _ [] = [].
+all_in_ring R [P | Ps] = [in_ring R P | all_in_ring R Ps].
+private func residues  list (pair rational (list int)) -> bigint -> list (pair rational (list int)).
+residues [] _ = [].
+residues [pr C Es | Ts] N = [pr (ratio (residue C N) (big 1)) Es | residues Ts N].
 private func residue  rational -> bigint -> bigint.
 residue Q P = R :-
     D = denominator Q mod P, ( D = big 0 -> error ("modulo " ^ big_to_string P ^ ": it divides the denominator of " ^ rational_to_string Q) ; true ),
@@ -90,7 +111,7 @@ ask R O Xs Qss Commands [As] :-
     ( Code = 127 -> error "singular: the program Singular was not found" ; true ),
     Lines = split "\n" (trim Answer),
     ( once (after_start Lines Ls, read_answer Ls Zs As0) -> true ; error ("singular: no answer, but: " ^ message Lines) ),
-    ( As0 = [Z], Z = whole 0 -> As = [] ; map (P\ Q\ Q = in_ring R P) As0 As ).
+    ( As0 = [Z], Z = whole 0 -> As = [] ; As = all_in_ring R As0 ).
 private func whole  int -> polynomial.
 whole N = constant (ratio N 1).
 private type names  int -> int -> list string -> o.
@@ -108,13 +129,18 @@ no_divisor P D :- ( D * D > P -> true ; not (P mod D = 0), no_divisor P (D + 1) 
 private type lists_text  ring -> list string -> list (list polynomial) -> int -> string -> o.
 lists_text R Zs Qss I T :-
     ( Qss = [] -> T = ""
-    ; Qss = [Qs | Rest], length Qs N, map (Q\ S\ S = polynomial_text (in_ring R Q) Zs) Qs Ss,
-      lists_text R Zs Rest (I + 1) U, V = "q" ^ int_to_string I,
-      elements_text V Ss 1 Es, T = join "" ["ideal ", V, ";\n", V, "[", int_to_string (max N 1), "]=0;\n", join "" Es, U] ).
+    ; Qss = [Qs | Rest], length Qs N, lists_text R Zs Rest (I + 1) U, V = "q" ^ int_to_string I,
+      elements_text V (polynomial_texts (all_in_ring R Qs) Zs) 1 Es, T = join "" ["ideal ", V, ";\n", V, "[", int_to_string (max N 1), "]=0;\n", join "" Es, U] ).
 private type elements_text  string -> list string -> int -> list string -> o.
 elements_text V Ss I Ts :- ( Ss = [] -> Ts = [] ; Ss = [S | Rest], Ts = [join "" [V, "[", int_to_string I, "]=", S, ";\n"] | Us], elements_text V Rest (I + 1) Us ).
 private func polynomial_text  polynomial -> list string -> string.
-polynomial_text P Zs = S :- map (T\ U\ sigma Q\ sigma Es\ (T = pr Q Es, U = join "" ["(", rational_to_string Q, ")", powers_text Es 1])) (terms P Zs) Ss, S = (if Ss = [] then "0" else join "\n+" Ss).
+polynomial_text P Zs = (if Ss = [] then "0" else join "\n+" Ss) :- Ss = term_texts (terms P Zs).
+private func polynomial_texts  list polynomial -> list string -> list string.
+polynomial_texts [] _ = [].
+polynomial_texts [P | Ps] Zs = [polynomial_text P Zs | polynomial_texts Ps Zs].
+private func term_texts  list (pair rational (list int)) -> list string.
+term_texts [] = [].
+term_texts [pr Q Es | Ts] = [join "" ["(", rational_to_string Q, ")", powers_text Es 1] | term_texts Ts].
 private func powers_text  list int -> int -> string.
 powers_text [] _ = "".
 powers_text [E | Es] I = (if E = 0 then "" else join "" ["*v", int_to_string I, "^", int_to_string E]) ^ powers_text Es (I + 1).
@@ -127,7 +153,10 @@ read_answer ["p" | Ls] Xs [P | Ps] :- read_terms Ls Ts Rest, P = from_terms Xs T
 private type read_terms  list string -> list (pair rational (list int)) -> list string -> o.
 read_terms [L | Ls] Ts Rest :-
     ( ( L = "p" ; L = "done" ) -> Ts = [], Rest = [L | Ls]
-    ; split "," L = [C | Es], string_to_rational C Q, map (E\ N\ string_to_int (trim E) N) Es Ns, Ts = [pr Q Ns | Us], read_terms Ls Us Rest ).
+    ; split "," L = [C | Es], string_to_rational C Q, whole_numbers Es Ns, Ts = [pr Q Ns | Us], read_terms Ls Us Rest ).
+private type whole_numbers  list string -> list int -> o.
+whole_numbers [] [].
+whole_numbers [E | Es] [N | Ns] :- string_to_int (trim E) N, whole_numbers Es Ns.
 -- the first line that looks like a message
 private func message  list string -> string.
 message Ls = (if once (member L Ls, substring_of "?" L) then trim L else join " " Ls).

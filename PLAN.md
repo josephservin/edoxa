@@ -1014,7 +1014,7 @@ always right. The root needs no approximation, no derivative and no assumption b
 - *As built:* not by `cut` but by `limit`: the interval of a root is refined by quadratic interval refinement with whole numbers, and the exact sign decides each step. 10,000 places of a root of x^6 + x^2 - 1 take 5 ms, those of the cube root of 2 take 2 ms.
 - *Checked:* 800 random polynomials with 2,981 real roots, multiple and close ones among them: the number of roots as Singular counts them (`rootsur.lib`), and a change of sign within 10^-30 of each, computed with fractions in Python. The error bound of
   the refinement for 7 roots and all widths from 2^-2 to 2^-300. Of 13 deliberate mistakes the tests notice 11; one changes no result, and one is seen only by the check of the bound, since a `creal` asks for more digits than it needs. No Lean proof.
-- *Found on the way:* the compiler does not know that `error` never returns. After `( ... -> P = ... ; error "..." )` it takes P for perhaps unbound, and calls with P are compiled as searches, which are slower and need more stack. The library raises its errors first.
+- *Found on the way (repaired 2026-12-30, see "As built: systems"):* the compiler did not know that `error` never returns. After `( ... -> P = ... ; error "..." )` it takes P for perhaps unbound, and calls with P are compiled as searches, which are slower and need more stack. The library raises its errors first.
 - Systems with finitely many solutions: a lexicographic basis often has the form P(x), y - f(x), z - g(x). Then the other coordinates are polynomials in the root, as in the example. Otherwise an error at first.
 
 **4. Must Singular be believed?** Not for everything. If G comes with a matrix T such that G = I T (`liftstd`), Edoxa multiplies and sees that each element of G is in the ideal; that each element of I reduces to 0 by G it can compute as well. Together: both
@@ -1034,7 +1034,15 @@ Steps 2 and 3 are of use without Singular, and 3 is the one that serves the main
 *As built (2026-12-30):* `groebner`, `eliminate`, `normal_form`, `same_ideal`, `contains`. In a question the variables are v1, v2, ..., so that no name has a meaning for Singular, and each command has its own line. Singular takes 32003 for a number that is
 not a prime and only prints a note, so Edoxa checks it. The check of section 4 is `same_ideal`, with the factors from `lift`; it was right for the bases of 100 random ideals over the fractions and modulo 11 and 32003. Times with the start of Singular:
 cyclic 6 over the fractions 51 ms, cyclic 7 modulo 32003 (209 elements) 1.2 s.
-*Not done:* `factors`; that the basis is a Gröbner basis is believed; the factors by which Singular divided in the case of parameters are not told; no limit of time; solutions of systems as lists of `creal`.
+*Not done:* `factors`; that the basis is a Gröbner basis is believed; the factors by which Singular divided in the case of parameters are not told; no limit of time.
+
+*As built: systems (2026-12-30).* `real_solutions Xs Ps` (module `real_solutions`), each solution a list of `creal`. Not only for bases of the form P(x), y - f(x): squarefree polynomials in one variable each are added (Seidenberg), and a new variable
+t = x1 K^(n-1) + ... + xn separates the solutions for some K = 0, 1, 2, ...; so every system with finitely many solutions has such a form in t. Edoxa checks that each answer is a solution; `proved_real_solutions` also proves that none is missing.
+*Checked:* 80 random systems against the numerical solver of Singular (`solve.lib`). No Lean proof.
+
+- *The compiler, for this.* The first version needed more than 64 MB of stack for a small system, since most of the library was compiled as searches. Three causes: (1) `error` and `halt` are now `erroneous`, so the code after a branch that ends in them
+  knows what the other branch bound. (2) A closure used the procedure in which nothing is known to be ground; now what it captures counts as ground if it was so where the closure was made (`closures` in `infer.cc`). Closures of the same predicate stay equal: a
+  closure carries the number of its predicate. (3) The results of `map` and `foldl` with a lambda do not count as ground. *Open*; the libraries for polynomials use recursions of their own instead. The system now runs in 1 MB.
 
 **What the prototype shows** (`curve.edoxa`): the three polynomials of the example in Singular's notation; (x + y)^2 - x^2 - 2xy - y^2 is 0; the basis and the elimination; the root with 30 places right (compared with Newton's method in Python); x^2 + y^2 = 1 to 30
 places; a wrong command gives no answer. The whole program takes 0.17 s with two bases and one error, that is three starts of Singular. Large polynomials have not been tried.

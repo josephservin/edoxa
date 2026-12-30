@@ -1,0 +1,100 @@
+-- real_solutions: the real solutions of systems of polynomial equations with rational coefficients, as numbers of the type
+-- creal. Needs the program Singular.
+-- The common zeros of Ps are described by one number t, a sum of multiples of the variables that is different for all of them:
+-- P(t) = 0, and each variable is a polynomial in t. The coefficients are fractions, so the real solutions are those with a real t.
+module real_solutions.
+accumulate singular, real_roots.
+private accumulate lists.
+
+-- real_solutions Xs Ps: all real solutions of P = 0 for all P in Ps, each once; a solution is the list of the values of Xs.
+-- An error if there are infinitely many, also if only the complex ones are. Edoxa itself checks that each is a solution; that
+-- none is missing is believed of Singular
+func real_solutions  list string -> list polynomial -> list (list creal).
+real_solutions Xs Ps = Ss :- represent Xs Ps _ D, solutions D Ss.
+-- The same, and Edoxa also proves that none is missing, with factors that Singular finds; it may take much longer. An error if that fails
+func proved_real_solutions  list string -> list polynomial -> list (list creal).
+proved_real_solutions Xs Ps = Ss :- represent Xs Ps Us D, ( complete Xs Ps Us D -> true ; error "proved_real_solutions: not proved" ), solutions D Ss.
+
+-- T is a name; its polynomial; what T is in the variables; for each variable its polynomial in T
+private kind description ::= none | by string polynomial polynomial (list polynomial).
+
+private type represent  list string -> list polynomial -> list polynomial -> description -> o.
+represent Xs Ps Us D :-
+    Us = one_variable_each rationals Xs Ps,
+    ( Us = [U], is_constant U _ -> D = none
+    ; -- with these polynomials there are no multiple zeros left (Seidenberg)
+      append Ps (all_squarefree Us) Qs, new_name "t" Xs T, describe Xs Qs T 0 D,
+      ( D = by _ P _ Gs, forall (member Q Ps) (vanishes Q Xs Gs P T) -> true
+      ; error "real_solutions: the answer of Singular is not a solution" ) ).
+private func all_squarefree  list polynomial -> list polynomial.
+all_squarefree [] = [].
+all_squarefree [U | Us] = [squarefree U | all_squarefree Us].
+private type new_name  string -> list string -> string -> o.
+new_name S Xs T :- ( memb S Xs -> new_name (S ^ "_") Xs T ; T = S ).
+-- t is the last variable; if that has the same value in two solutions, x1 K^(n-1) + ... + x(n-1) K + xn for K = 1, 2, ...
+private type describe  list string -> list polynomial -> string -> int -> description -> o.
+describe Xs Qs T K D :-
+    L = sum_of Xs (number_ K) (number_ 0), append Xs [T] Ys, Bs = lexicographic_basis rationals Ys [variable T - L | Qs],
+    ( Bs = [P | Cs], variables P = [T], values Xs T Cs Gs -> D = by T P L Gs ; describe Xs Qs T (K + 1) D ).
+private func sum_of  list string -> polynomial -> polynomial -> polynomial.
+sum_of [] _ S = S.
+sum_of [X | Xs] K S = sum_of Xs K (S * K + variable X).
+private func number_  int -> polynomial.
+number_ N = constant (ratio N 1).
+-- for each variable X there is X - G in the basis, with G in t alone
+private type values  list string -> string -> list polynomial -> list polynomial -> o.
+values Xs T Cs Gs :-
+    ( Xs = [] -> Gs = []
+    ; Xs = [X | Ys], once (member C Cs, degree C X = 1, G = variable X - C, only T G), Gs = [G | Hs], values Ys T Cs Hs ).
+private type only  string -> polynomial -> o.
+only T G :- Vs = variables G, ( Vs = [] -> true ; Vs = [T] ).
+
+-- Q is 0 for these values, if P(t) = 0
+private type vanishes  polynomial -> list string -> list polynomial -> polynomial -> string -> o.
+vanishes Q Xs Gs P T :- put_values Q Xs Gs P T R, remainder R P T = number_ 0.
+private type put_values  polynomial -> list string -> list polynomial -> polynomial -> string -> polynomial -> o.
+put_values Q Xs Gs P T R :-
+    ( Xs = [] -> R = Q
+    ; Xs = [X | Ys], Gs = [G | Hs],
+      put_values (put_value (coefficients Q X) G P T (number_ 0)) Ys Hs P T R ).
+private func put_value  list polynomial -> polynomial -> polynomial -> string -> polynomial -> polynomial.
+put_value [] _ _ _ S = S.
+put_value [C | Cs] G P T S = put_value Cs G P T (small (S * G) P T + C).
+-- less than the degree of P in t, where the other variables may still be there
+private func small  polynomial -> polynomial -> string -> polynomial.
+small Q P T = R :-
+    Vs = variables Q,
+    ( once (member V Vs, not (V = T)) -> R = small_each (coefficients Q V) (variable V) P T (number_ 0)
+    ; R = remainder Q P T ).
+private func small_each  list polynomial -> polynomial -> polynomial -> string -> polynomial -> polynomial.
+small_each [] _ _ _ S = S.
+small_each [C | Cs] V P T S = small_each Cs V P T (S * V + small C P T).
+
+-- Each common zero of Ps is a zero of Us, for these are in the ideal, so also of their squarefree polynomials; and with those P(L) and
+-- X - G(L) are in the ideal: so its L is a zero of P, and its coordinates are the G(L)
+private type complete  list string -> list polynomial -> list polynomial -> description -> o.
+complete Xs Ps Us D :-
+    contains rationals Xs Ps Us,
+    ( D = none -> true
+    ; D = by T P L Gs, append Ps (all_squarefree Us) Qs, append Xs [T] Ys,
+      differences Xs Gs Es, contains rationals Ys [variable T - L | Qs] [P | Es] ).
+private type differences  list string -> list polynomial -> list polynomial -> o.
+differences [] [] [].
+differences [X | Xs] [G | Gs] [D | Ds] :- D = variable X - G, differences Xs Gs Ds.
+
+private type solutions  description -> list (list creal) -> o.
+solutions D Ss :-
+    ( D = none -> Ss = []
+    ; D = by T P _ Gs, Ss = for_each (real_roots P) Gs T ).
+private func for_each  list creal -> list polynomial -> string -> list (list creal).
+for_each [] _ _ = [].
+for_each [R | Rs] Gs T = [values_at Gs T R | for_each Rs Gs T].
+private func values_at  list polynomial -> string -> creal -> list creal.
+values_at [] _ _ = [].
+values_at [G | Gs] T R = [value_at G T R | values_at Gs T R].
+private func value_at  polynomial -> string -> creal -> creal.
+value_at G T R = V :-
+    ( G = variable T -> V = R
+    ; Cs = rational_coefficients G T, ( Cs = [] -> V = creal 0 ; Cs = [C | Ds], horner Ds R (creal_ratio C) V ) ).
+private type horner  list rational -> creal -> creal -> creal -> o.
+horner Cs R S V :- ( Cs = [] -> V = S ; Cs = [C | Ds], horner Ds R (S * R + creal_ratio C) V ).
