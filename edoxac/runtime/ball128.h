@@ -98,7 +98,42 @@ inline bool move(const Ball128 &b, int64_t e, Wide &m, Wide &r) {
   return true;
 }
 
+// As ball64::addBelow, for 64 bits or more, all of which x has, and y does not begin higher
+inline bool addBelow(const Ball128 &x, const Ball128 &y, bool minus, int64_t bits, Ball128 &z) {
+  const int64_t k = x.e - 2 - y.e;
+  if (x.neg || bits < 64 || x.m >> (bits - 1) != 1 || !y.m || k < 0 || k > 125 || length(y.m) - k > bits + 2) {
+    return false;
+  }
+  uint64_t r = ((uint64_t)x.r << 2) + (k < 32 ? (y.r + ((uint64_t)1 << k) - 1) >> k : y.r != 0) + (k > 0);
+  const Wide b = y.m >> (k + 2);
+  Wide m;
+  int up = 2;
+  if (y.neg != minus) {
+    m = x.m - b - (y.m != b << (k + 2));
+    if (m >> (bits - 1) != 1) {
+      return false;
+    }
+  } else {
+    m = x.m + b;
+    if (m >> bits) {
+      m >>= 1;
+      up = 3;
+    }
+  }
+  if (!r || r >> 34) { // 0: perhaps nothing at all is cut off
+    return false;
+  }
+  r = ((r + ((uint64_t)1 << up) - 1) >> up) + 1;
+  if (r >> 32 || x.e > MostExponent - 1 || x.e < -MostExponent) {
+    return false;
+  }
+  z = {m, (uint32_t)r, x.e - 2 + up, false};
+  return true;
+}
 inline bool add(const Ball128 &x, Ball128 y, bool minus, int64_t bits, Ball128 &z) {
+  if (addBelow(x, y, minus, bits, z)) {
+    return true;
+  }
   y.neg = y.neg != minus && y.m;
   const int64_t e = common(x, y, bits);
   Wide a, b, r, s;
@@ -225,6 +260,21 @@ inline bool fraction(int64_t n, int64_t d, int64_t bits, Ball128 &z) {
   const Ball128 x = whole(n);
   if (d >> 32 || length(x.m) > 64) {
     return divide(x, whole(d), bits, z);
+  }
+  if (n > 0 && !(n >> 31) && !(d >> 31) && (d & (d - 1)) && bits >= 64) { // as in ball64.h: the first digits, cut off, and an error of 2
+    int k = length((uint64_t)d) - length((uint64_t)n) + 31;
+    k += (uint64_t)n << k < (uint64_t)d << 31;
+    const uint64_t a = (uint64_t)n << k;
+    Wide q = a / (uint64_t)d;
+    uint64_t left = a - (uint64_t)q * (uint64_t)d;
+    for (int64_t i = bits - 32; i > 0; i -= 32) {
+      const int s = (int)std::min<int64_t>(i, 32);
+      const uint64_t up = left << s, p = up / (uint64_t)d;
+      q = q << s | p;
+      left = up - p * (uint64_t)d;
+    }
+    z = {q, 2, 32 - bits - k, false};
+    return true;
   }
   const int64_t k = std::max<int64_t>(0, bits + length((uint64_t)d) - length(x.m) + 2);
   Wide q = (uint64_t)x.m / (uint64_t)d;

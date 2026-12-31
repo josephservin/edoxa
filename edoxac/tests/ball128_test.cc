@@ -1,4 +1,4 @@
-// runtime/ball128.h against the same operations in GMP, written down as in runtime/bigint.cc and lib/precise_reals.edoxa. Not part of
+// runtime/ball128.h, and + - and n / d of runtime/ball64.h, against the same operations in GMP, written down as in runtime/bigint.cc and lib/precise_reals.edoxa. Not part of
 // "make test", since it needs GMP:
 //   c++ -std=c++20 -O2 -Iruntime tests/ball128_test.cc -lgmpxx -lgmp -o ball128_test && ./ball128_test [seconds] [seed]
 #include "ball128.h"
@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <gmpxx.h>
+#include <numeric>
 #include <random>
 
 using Z = mpz_class;
@@ -128,24 +129,45 @@ static Ball ofBall(const Ball128 &b) { return {b.neg ? Z(-ofWide(b.m)) : ofWide(
 int main(int argc, char **argv) {
   const double seconds = argc > 1 ? atof(argv[1]) : 10;
   rnd.seed(argc > 2 ? (uint64_t)atoll(argv[2]) : 1);
-  const char Ops[] = "+-*/v<>q";
-  long done[8] = {}, left[8] = {};
+  const char Ops[] = "+-*/v<>qasf"; // a, s and f are +, - and n / d of ball64.h
+  constexpr int Many = 11;
+  long done[Many] = {}, left[Many] = {};
   const auto start = std::chrono::steady_clock::now();
   for (long n = 0; n % 4096 || std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds; ++n) {
-    const int o = (int)below(8);
+    const int o = (int)below(Many);
     // The functions of functions.h have fewer than 64 bits too, and then operands that are longer
-    const int64_t bits = below(2) ? 64 + below(ball128::MostBits - 63) : 4 + below(ball128::MostBits - 3);
-    Ball128 x = random(below(3) ? bits : ball128::MostBits), y = random(below(3) ? bits : ball128::MostBits), z;
-    char op = Ops[o];
+    const bool first = o >= 8;
+    const int64_t bits = first ? 64 : below(2) ? 64 + below(ball128::MostBits - 63) : 4 + below(ball128::MostBits - 3);
+    Ball128 x = random(first || below(3) ? bits : ball128::MostBits), y = random(first || below(3) ? bits : ball128::MostBits), z;
+    char op = first ? "+-q"[o - 8] : Ops[o];
     bool there = false;
     if (op == 'v' && below(8)) {
       x.neg = false;
     }
+    if ((op == '+' || op == '-') && below(2)) { // as in a long sum: x has all its bits, and y ends below it
+      x.m |= (Wide)1 << (bits - 1);
+      x.m &= ((Wide)1 << bits) - 1;
+      y.e = x.e - 2 - below(below(2) ? 6 : 130);
+    }
     if (op == 'q') {
-      const int64_t a = (int64_t)(rnd() >> (8 + below(56))) - below(2) * 1000, b = 2 + (int64_t)(rnd() >> (8 + below(50)));
+      int64_t a = (int64_t)(rnd() >> (8 + below(56))) - below(2) * 1000, b = 2 + (int64_t)(rnd() >> (8 + below(50)));
+      const int64_t g = std::gcd(a, b); // in lowest terms, as all fractions are
+      a /= g, b /= g;
+      if (b == 1) {
+        continue;
+      }
       x = ball128::whole(a), y = ball128::whole(b);
-      there = ball128::fraction(a, b, bits, z);
+      if (Ball64 c; first) {
+        there = ball64::fraction(a, b, c);
+        z = {c.m, c.r, c.e, c.neg};
+      } else {
+        there = ball128::fraction(a, b, bits, z);
+      }
       op = '/';
+    } else if (first) {
+      Ball64 c;
+      there = ball64::add({(uint64_t)x.m, x.r, (int32_t)x.e, x.neg}, {(uint64_t)y.m, y.r, (int32_t)y.e, y.neg}, op == '-', c);
+      z = {c.m, c.r, c.e, c.neg};
     } else {
       there = op == '+' ? ball128::add(x, y, false, bits, z) : op == '-' ? ball128::add(x, y, true, bits, z)
             : op == '*' ? ball128::multiply(x, y, bits, z) : op == '/' ? ball128::divide(x, y, bits, z)
@@ -170,7 +192,7 @@ int main(int argc, char **argv) {
       }
     }
   }
-  for (int o = 0; o < 8; ++o) {
+  for (int o = 0; o < Many; ++o) {
     printf("%c: %ld right, %ld left to bigint.cc\n", Ops[o], done[o], left[o]);
   }
 }

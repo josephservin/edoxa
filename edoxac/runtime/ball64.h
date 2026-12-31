@@ -93,7 +93,38 @@ inline void move(const Ball64 &b, int64_t e, Wide &m, Wide &r) {
   }
 }
 
+// x + y, or x - y if minus, for x > 0 with a number m of 64 bits, and y with one that ends two places lower or more: most
+// steps of a long sum. As in add, both get the exponent x.e - 2, but in x these two places are 0. False if it is not that easy
+inline bool addBelow(const Ball64 &x, const Ball64 &y, bool minus, Ball64 &z) {
+  const int64_t k = (int64_t)x.e - 2 - y.e;
+  if (x.neg || !(x.m >> 63) || !y.m || k < 0 || k > 61 || x.e < -((int64_t)1 << 30) || x.e > (int64_t)1 << 30) {
+    return false;
+  }
+  uint64_t r = ((uint64_t)x.r << 2) + ((y.r + ((uint64_t)1 << k) - 1) >> k) + (k > 0), m;
+  int up = 2; // so many places are cut off at the end
+  if (y.neg != minus) {
+    m = x.m - ((y.m >> (k + 2)) + ((y.m & (((uint64_t)4 << k) - 1)) != 0));
+    if (m > x.m || !(m >> 63)) {
+      return false;
+    }
+  } else if (__builtin_add_overflow(x.m, y.m >> (k + 2), &m)) {
+    m = m >> 1 | (uint64_t)1 << 63;
+    up = 3;
+  }
+  if (!r || r >> 34) { // 0: perhaps nothing at all is cut off
+    return false;
+  }
+  r = ((r + ((uint64_t)1 << up) - 1) >> up) + 1;
+  if (r >> 32) {
+    return false;
+  }
+  z = {m, (uint32_t)r, (int32_t)(x.e - 2 + up), false};
+  return true;
+}
 inline bool add(Ball64 x, Ball64 y, bool minus, Ball64 &z) {
+  if (addBelow(x, y, minus, z)) {
+    return true;
+  }
   y.neg = y.neg != minus && y.m;
   const int64_t e = common(x, y);
   Wide a, b, r, s;
@@ -193,6 +224,13 @@ inline bool fraction(int64_t n, int64_t d, Ball64 &z) {
   const Ball64 x{n < 0 ? 0 - (uint64_t)n : (uint64_t)n, 0, 0, n < 0};
   if (d == 1) {
     z = x;
+    return true;
+  }
+  if (n > 0 && !(n >> 31) && !(d >> 31) && (d & (d - 1))) { // what divide gives: the first 64 digits, cut off, and an error of 2
+    int k = length((uint64_t)d) - length((uint64_t)n) + 31;
+    k += (uint64_t)n << k < (uint64_t)d << 31;
+    const uint64_t a = (uint64_t)n << k, q = a / (uint64_t)d;
+    z = {q << 32 | ((a - q * (uint64_t)d) << 32) / (uint64_t)d, 2, -32 - k, false};
     return true;
   }
   return divide(x, {(uint64_t)d, 0, 0, false}, z);

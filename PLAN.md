@@ -1294,6 +1294,28 @@ With 100,000 terms the process needs 42 MB instead of 47, but that is mostly gar
 
 In the race `creal` now takes 0.92 times the time of iRRAM in the geometric mean, Ackermann's function up to 2.4 times, the harmonic sum 1.5. *What is left:* of the 207 MB about 80 are nodes, about 40 the lists of the run, and the rest is garbage that waits for the collector. A creal keeps its graph, for somebody may ask for more digits; a long loop in `number G` keeps only the result.
 
+### The harmonic sum
+
+*Status: built 2026-12-31, asked for by the user on that day.* It was the last loop with short numbers, apart from Ackermann and Muller, where iRRAM led (1.1 to 1.4). Of 135 ns for one term, 43 went into the first ball of the node and 36 into the same sum with more bits in the run.
+
+- *Not taken: first balls only when somebody asks.* This sum asks for no first ball but the last. But that one says how many bits the run takes, so all the others would have to be computed all the same, in a walk of their own.
+- *A sum where x has all its bits and y ends below it* (`addBelow` in `ball64.h` and `ball128.h`): both get the exponent of x less 2, so x has two zeros at the end, and the rounded sum is x plus y, shifted. One shift and one addition instead of lengths, shifts and roundings with 128 bits.
+- *n / d with less than 2^31 above and below*: moved so that the first quotient has 32 digits, two divisions of the processor give 64 of them, three give 96; it took four and five. The error is always 2.
+
+The balls are the same to the last bit, so the proofs stand as they are.
+
+| one term, ns | before | now | iRRAM | Arb |
+|---|---:|---:|---:|---:|
+| making the node | 74 | 46 | | |
+| the run | 61 | 40 | | |
+| both | 135 | 86 | 107 | 69 |
+
+In the race the sum takes 0.84 to 0.89 of the time of iRRAM, all of `creal` 0.68 in the mean (0.71 before), and 0.95 of that of Arb.
+
+*Checked:* 360 million random operations against the code before, 0 differ. That found two mistakes, both where y ends exactly two places below x, so that nothing of it is cut off. `edoxac/tests/ball128_test.cc` now tests `+`, `-` and `n / d` of `ball64.h` too, and sums of this kind; 34 million operations against GMP. Ten deliberate mistakes: eight were noticed; one changes nothing for fractions in lowest terms, and one was a test that could never fail, which is gone.
+
+*What is left:* a term makes three cells (N, 1 / N and the sum), and a run looks for each node in memory twice.
+
 ### Counting with `creal`
 
 *Status: built 2026-12-30, asked for by the user on that day.* Ackermann's function with a real argument was the slowest case against iRRAM, 2.4 times. All its numbers are whole and below 1,024. They were made only once already, but to get from N to N - 1 took six calls: take the node out of the creal, look at it, read the number, look the result up.
