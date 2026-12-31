@@ -1,6 +1,6 @@
 #pragma once
-// exp, log, sin and cos for up to 112 bits: 128 bits behind the point, tables and a short series, with nothing rounded on the way and all errors counted
-// at the end. proofs/EdoxaProofs/Quick.lean, QuickTrig.lean and QuickLog.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
+// exp, log, sin, cos and arctan for up to 112 bits: 128 bits behind the point, tables and a short series, with nothing rounded on the way and all errors counted
+// at the end. proofs/EdoxaProofs/Quick.lean, QuickTrig.lean, QuickLog.lean and QuickArctan.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
 #include "ball128.h"
 #include "quick_tables.h"
 
@@ -141,6 +141,49 @@ inline bool log(const Ball128 &x, int64_t p, Ball128 &z) {
   s = plus(minus(s, {0, T}), {rest < 0 ? ~(Wide)0 : 0, (Wide)rest});
   const bool neg = s.hi >> 127;
   return ball128::rounded(neg ? minus({0, 0}, s) : s, neg, Long{0, 4 * Error}, -128, p + 8, z);
+}
+
+// arctan (v / u) * 2^128 for V <= U, the highest halves of v and u, where U has its highest bit set; wrong by about 2^-50. Nothing depends on that: arctan
+// below measures the error
+inline Wide arctanGuess(uint64_t U, uint64_t V) {
+  const uint64_t i = ((V >> 32) * 64 + (U >> 33)) / (U >> 32);
+  const auto times = [](int64_t x, int64_t y) { return (int64_t)((__int128)x * y >> 62); };
+  // w = (v/u - i/64) / (1 + v/u i/64), and arctan w = w - w^3/3 + w^5/5 - w^7/7
+  const int64_t w = (int64_t)(((__int128)((Wide)V * 64) - (__int128)((Wide)U * i)) * ((__int128)1 << 54) / (__int128)(((Wide)U * 64 + (Wide)V * i) >> 8));
+  const int64_t one = (int64_t)1 << 62, v = times(w, w), s = one / 3 - times(v, one / 5 - times(v, one / 7));
+  return (Wide)std::max<int64_t>(0, ArctanNear[i] + (w - times(w, times(v, s)))) << 66;
+}
+
+// z = arctan x for the middle of the ball x, with p bits. False if x is not for this
+constexpr uint64_t ArctanError = 320;
+inline bool arctan(const Ball128 &x, int64_t p, Ball128 &z) {
+  const int64_t l = ball64::length(x.m) + x.e;
+  if (p > MostBits || !x.m || l > 64 || l < p - 116) { // a small number has too few bits here
+    return false;
+  }
+  // |x| = b / a with a = A / 2^128 <= 1/2 and b = B / 2^128 < 1, cut off; one of them is at least 1/2
+  const int64_t j = std::max<int64_t>(l, 1), k = x.e + 128 - j;
+  const Wide A = (Wide)1 << (128 - j), B = k >= 0 ? x.m << k : k > -128 ? x.m >> -k : 0;
+  // y = t, or pi/2 - t if x is above 1; S / 2^126 = sin y and C / 2^126 = cos y
+  const bool over = B > A;
+  const Wide T = arctanGuess((uint64_t)((over ? B : A) >> 64), (uint64_t)((over ? A : B) >> 64));
+  if (T >> 123 >= 26) { // never
+    return false;
+  }
+  Wide s, c;
+  trigPart(T, s, c);
+  const Wide S = over ? c : s, C = over ? s : c;
+  // The point (a, b) turned back by y is (d, e), and arctan x is y + e/d; the cube of e/d is too small to matter
+  const Wide D = high(A, C) + high(B, S), up = high(B, C), down = high(A, S), size = up < down ? down - up : up - down;
+  Wide q;
+  bool rest;
+  if (D >> 120 < 31 || size >> 82 || !ball128::divide({size, 0}, D, q, rest)) { // never
+    return false;
+  }
+  using ball128::Long, ball128::minus, ball128::plus;
+  const Long quarter{1, W(Quarter[2], Quarter[1]) << 1 | Quarter[0] >> 63};
+  const Long y = over ? minus(quarter, {0, T}) : Long{0, T}, all = up < down ? minus(y, {0, q}) : plus(y, {0, q});
+  return !(all.hi >> 127) && ball128::rounded(all, x.neg, Long{0, ArctanError}, -128, p + 8, z);
 }
 
 } // namespace quick

@@ -2,6 +2,7 @@
 loops.edoxa, slots.edoxa, exacts.edoxa and tells.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
 import EdoxaProofs.QuickLog
+import EdoxaProofs.QuickArctan
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Gosper
 import EdoxaProofs.Tests

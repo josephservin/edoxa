@@ -314,7 +314,7 @@ Ball arctanNear(const Ball &x, int64_t w, const With &o) {
   }
   return turnedOn(y, o.sub(o.mul(x, c), s), d, o);
 }
-Ball arctan(const Ball &x, int64_t p) {
+Ball arctanLong(const Ball &x, int64_t p) { // arctan_here of the library
   const With all{p};
   if (lengthOf(x.r) + x.e > 0) {
     tooFew();
@@ -324,6 +324,17 @@ Ball arctan(const Ball &x, int64_t p) {
                                 : 2 * b <= -p - 8 ? all.add(m, unit(b - p - 8))
                                                   : arctanNear(m, w, With{w});
   return all.add(z, x.r.empty() ? whole(0) : around(x.r, x.e));
+}
+Ball arctan(const Ball &x, int64_t p) {
+  Ball128 a, z, y;
+  if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::arctan(a, p, z)) {
+    return arctanLong(x, p);
+  }
+  if (ball128::add(z, a.r ? Ball128{0, a.r, a.e, false} : ball128::whole(0), false, p, y)) {
+    return longOf(y);
+  }
+  const With all{p};
+  return all.add(longOf(z), x.r.empty() ? whole(0) : around(x.r, x.e));
 }
 
 Ball piNear(int64_t w, const With &o) {
@@ -386,6 +397,7 @@ Ball compute(char f, const Ball &x, int64_t p) {
   case 'l': return log(x, p);
   case 'L': return logLong(x, p);
   case 'a': return arctan(x, p);
+  case 'A': return arctanLong(x, p);
   case 'p': return pi(p);
   case 'T': case 'U': case 'V': { // e^t, sin t and cos t with the error by themselves, t = X / 2^128, for the comparison with the proof
     const Mag &m = x.m.m;

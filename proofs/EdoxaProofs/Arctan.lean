@@ -9,7 +9,7 @@ from a formula; that no full turn is lost is tested.
 * `turned_away`     cos y <= 0 for 2 <= y <= 23/5
 * `arctan_step`     if |v| <= 23/5, cos v > 0 and sin v = u cos v, then |v - u| <= |u|^3
 * `arctan_near`     arctan x and arctan y are no farther from each other than x and y
-* `arctan_sound`    **if x is in the ball a, and `arctan` of a gives a ball, then arctan x is in it**
+* `arctanLong_sound` **if x is in the ball a, and `arctanLong` of a gives a ball, then arctan x is in it**
 
 Assumed: sine and cosine as in Trig.lean (`IsTrig`), and a function at with sin (at x) = x cos (at x), cos (at x) > 0 and |at x| <= 8/5 (`IsArctan`).
 The arc tangent of the real numbers is such a function, as pi / 2 < 8/5; no derivative and no pi is needed.
@@ -63,12 +63,16 @@ def arctanMiddle (x : Ball) (p : Int) : Result Ball :=
   else if 2 * (len x.m.natAbs + x.e) ≤ -p - 8 then add { x with r := 0 } { m := 0, r := 1, e := len x.m.natAbs + x.e - p - 8 } p
   else arctanNear { x with r := 0 } (p + 2 * len p.toNat + 8).toNat (p + 2 * len p.toNat + 8)
 
-/-- `arctan`. -/
-def arctan (x : Ball) (p : Int) : Result Ball :=
+/-- From the arc tangent z of the middle to all of the ball x. -/
+def arctanRest (x z : Ball) (p : Int) : Result Ball :=
+  if x.r = 0 then add z (lit 0) p else add z { m := 0, r := x.r, e := x.e } p
+
+/-- `arctan` for any number of bits. For few bits QuickArctan.lean has another way to the middle. -/
+def arctanLong (x : Ball) (p : Int) : Result Ball :=
   if 0 < len x.r + x.e then .error .tooFew
   else do
     let z ← arctanMiddle x p
-    if x.r = 0 then add z (lit 0) p else add z { m := 0, r := x.r, e := x.e } p
+    arctanRest x z p
 
 /-! ### The arc tangent -/
 
@@ -339,10 +343,24 @@ theorem arctanNear_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs
   · obtain ⟨b, _, r⟩ := bind_ok r
     exact arctanStep_sound h ha hq hx (point (n := b.m) (e := b.e)) r
 
-/-- **The ball of `arctan` holds arctan x**, for each x in the ball it was given. -/
-theorem arctan_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x : K} {a c : Ball} {p : Int} (hp : 0 < p)
-    (hx : Holds x a) (r : arctan a p = .ok c) : Holds (at' x) c := by
-  unfold arctan at r
+/-- From the middle to all of the ball. -/
+theorem arctanRest_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x : K} {a z c : Ball} {p : Int}
+    (hx : Holds x a) (hz : Holds (at' ((a.m : K) * 2 ^ a.e)) z) (r : arctanRest a z p = .ok c) : Holds (at' x) c := by
+  unfold Holds at hx
+  rw [Ring.intCast_sub, Ring.intCast_add] at hx
+  have d := arctan_near h ha (x := (a.m : K) * 2 ^ a.e) (y := x) (t := ((a.r : Int) : K) * 2 ^ a.e) (by grind) (by grind)
+  unfold arctanRest at r
+  split at r
+  · next r0 =>
+    rw [r0, show (((0 : Nat) : Int) : K) = 0 from Ring.intCast_zero] at hx
+    have := add_sound hz (lit_sound 0) r
+    rwa [Ring.intCast_zero, ← show x = (a.m : K) * 2 ^ a.e by grind, show at' x + 0 = at' x by grind] at this
+  · have := add_sound hz (holds_zero d.1 d.2) r
+    rwa [show ∀ s t : K, s + (t - s) = t by grind] at this
+
+theorem arctanLong_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x : K} {a c : Ball} {p : Int} (hp : 0 < p)
+    (hx : Holds x a) (r : arctanLong a p = .ok c) : Holds (at' x) c := by
+  unfold arctanLong at r
   split at r
   · cases r
   obtain ⟨z, hz, r⟩ := bind_ok r
@@ -363,16 +381,7 @@ theorem arctan_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at'
       have := add_sound (point (n := a.m) (e := a.e)) (unit_ball (Std.le_trans (by grind) s.1) (Std.le_trans s.2 (by grind))) hz
       rwa [show ∀ a b : K, a + (b - a) = b by grind] at this
     · exact arctanNear_sound h ha _ (by have := len_nonneg p.toNat; omega) point hz
-  unfold Holds at hx
-  rw [Ring.intCast_sub, Ring.intCast_add] at hx
-  have d := arctan_near h ha (x := (a.m : K) * 2 ^ a.e) (y := x) (t := ((a.r : Int) : K) * 2 ^ a.e) (by grind) (by grind)
-  split at r
-  · next r0 =>
-    rw [r0, show (((0 : Nat) : Int) : K) = 0 from Ring.intCast_zero] at hx
-    have := add_sound hz (lit_sound 0) r
-    rwa [Ring.intCast_zero, ← show x = (a.m : K) * 2 ^ a.e by grind, show at' x + 0 = at' x by grind] at this
-  · have := add_sound hz (holds_zero d.1 d.2) r
-    rwa [show ∀ s t : K, s + (t - s) = t by grind] at this
+  exact arctanRest_sound h ha hx hz r
 
 end
 end Edoxa.Ball
