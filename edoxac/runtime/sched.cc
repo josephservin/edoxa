@@ -431,7 +431,7 @@ static uint32_t keyOf(edoxaTerm *t) {
     break;
   case T_CHAN:
   case T_HANDLE:
-    h = t->tag == T_HANDLE && t->ctor() == HD_NODE ? (uint64_t)t->i : (uint64_t)(uintptr_t)t->name();
+    h = t->tag == T_HANDLE && t->ctor() == HD_NODE ? (uint64_t)(uintptr_t)t : (uint64_t)(uintptr_t)t->name();
     break;
   default: // a variable, an application, a function or predicate
     return 0;

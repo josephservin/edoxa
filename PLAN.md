@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 2.9 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 2.4 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1206,7 +1206,7 @@ In the race, Simpson's rule with 1,000 double pieces takes 9.45 ms instead of 39
 
 ### Smaller and faster nodes
 
-*Status: step 1 built 2026-12-30, asked for by the user on that day.* In the race iRRAM led in Ackermann's function (2.9 times) and in the harmonic sum (2.1 times), and `creal` held much memory. Each term of the sum made three nodes, and each node a second cell, the creal `made N`.
+*Status: built 2026-12-30, asked for by the user on that day.* In the race iRRAM led in Ackermann's function (2.9 times) and in the harmonic sum (2.1 times), and `creal` held much memory. Each term of the sum made three nodes, and each node a second cell, the creal `made N`.
 
 1. *Constants inside of the operations.* A constant with a numerator below 2^30 and a denominator below 2^31 stands in the node of `+ - * /` as one word, where the pointer to the operand was (`packed` in `edoxac/runtime/nodes.cc`). So `S + 1 / creal N` keeps one node, not two, and a run has no entry for the constant. The cell of `made N` is a part of the node's own cell, for a pointer into a cell keeps the cell. Counting (`N - 1` for small whole numbers) finds its result in a table at once. A fraction with a short denominator is divided by the processor, not by a function for 128 bits.
 
@@ -1221,7 +1221,16 @@ With 100,000 terms the process needs 42 MB instead of 47, but that is mostly gar
 
 *Checked:* `edoxac/tests/creals_packed_test.edoxa`, against exact fractions, with constants at the ends of what fits, on both sides of each operation, and below an `rtail`; five deliberate mistakes noticed; 30 million random divisions as before; all suites.
 
-2. *A node of 80 bytes instead of 112*, with its `made N`: in work.
+2. *A node of 80 bytes instead of 112*, with its `made N`; a constant 64 instead of 96. A node has no number any more: its address says which one it is, and it is printed as `<<node>>`. The two slots for balls are made when the first ball comes, which most nodes never see. Constructor, arity and flags share one word, and the operation follows from the constructor. The working lists of a run are given back as soon as they are not needed.
+
+| | at first | after step 1 | after step 2 |
+|---|---:|---:|---:|
+| harmonic sum, 1,000,000 terms, MB | 409 | 246 | 207 |
+| the same, ms | 313 | 228 | 199 |
+| sorting 100,000 roots, MB | 147 | 145 | 127 |
+| 100,000 nested roots, MB | 48 | 48 | 39 |
+
+In the race `creal` now takes 0.92 times the time of iRRAM in the geometric mean, Ackermann's function up to 2.4 times, the harmonic sum 1.5. *What is left:* of the 207 MB about 80 are nodes, about 40 the lists of the run, and the rest is garbage that waits for the collector. A creal keeps its graph, for somebody may ask for more digits; a long loop in `number G` keeps only the result.
 
 ### Numbers given by a cut
 

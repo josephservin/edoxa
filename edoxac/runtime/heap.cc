@@ -268,7 +268,7 @@ void trace(Marker &M, char *obj, uint32_t b) {
     return;
   case T_HANDLE:
     if (t->cid == HD_NODE && size >= NodeCell) {
-      for (size_t at : {NodeSlots, NodeSlots + 8, NodeArgs, NodeArgs + 8}) {
+      for (size_t at : {NodeSlots, NodeArgs, NodeArgs + 8}) {
         mark(M, *(void **)(obj + at));
       }
       return;

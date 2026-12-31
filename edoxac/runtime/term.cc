@@ -1563,6 +1563,9 @@ int compareTerms(edoxaTerm *a, edoxaTerm *b) {
       if (a->ctor() != b->ctor()) {
         return cmp(a->ctor(), b->ctor());
       }
+      if (a->ctor() == HD_NODE) { // it has no number
+        return cmp((uintptr_t)a, (uintptr_t)b);
+      }
       [[fallthrough]];
     case T_CHAN:
       return cmp(a->i, b->i);
@@ -1738,6 +1741,9 @@ std::string showTerm(edoxaTerm *t, bool quoteStrings) {
       return "<<" + showOwned(t) + ">>";
     }
     static const char *Kinds[] = {"process", "socket", "listener", "", "value", "buffer of", "node"};
+    if (t->ctor() == HD_NODE) {
+      return "<<node>>";
+    }
     return std::string("<<") + Kinds[t->ctor()] + " " + std::to_string(t->i) + ">>";
   }
   case T_STRUCT:

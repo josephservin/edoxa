@@ -24,7 +24,7 @@ after a failure 50:d50 51:-
 2001 nodes: 885285
  1:by 199 199:by 199 200:-
 all kept
-<<node 1>>
+<<node>>
 a number cannot contain an unbound variable: start _2403
 node: the ball contains an unbound variable: _2406
 node: the number of bits is 0
