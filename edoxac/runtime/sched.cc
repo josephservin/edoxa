@@ -873,6 +873,24 @@ void gcRoot(void *p) {
   Roots.push_back(p);
 }
 
+// The result of f, a function without arguments that only computes, to be kept at slot for good; null if it fails
+extern "C" edoxaTerm *edoxa_constant(std::atomic<edoxaTerm *> *slot, int32_t (*f)(edoxaTerm **)) {
+  edoxaTerm *x[1] = {edoxa_var()};
+  int32_t status = f(x);
+  if (status == 2) {
+    status = edoxa_run_pending();
+  }
+  if (!status) {
+    return nullptr;
+  }
+  edoxaTerm *t = copyTerm(x[0]), *there = nullptr;
+  if (!slot->compare_exchange_strong(there, t, std::memory_order_acq_rel)) {
+    return there; // another process was faster
+  }
+  gcRoot(t);
+  return t;
+}
+
 // A variable that is reachable only from a trail needs no undoing. What is
 // left was all there at this collection.
 static void pruneTrail(Proc *P) {

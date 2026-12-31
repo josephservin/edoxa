@@ -404,6 +404,9 @@ int main(int argc, char **argv) {
   if (!HasMain && !Checked()) {
     return 1;
   }
+  if (!O.Debug) { // the debugger shows them as they are written
+    constantsProgram(Prog);
+  }
   bool Inferred = inferProgram(Prog);
   warnCases(Prog, O.WarnCases); // also of a program with errors, and of a module without main
   if (!Inferred || (HasMain && !Checked())) {

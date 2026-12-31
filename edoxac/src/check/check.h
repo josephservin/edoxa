@@ -81,6 +81,7 @@ bool tableProgram(Program &P);
 std::vector<PredDecl *> mentioned(const PredDecl *P); // in its clauses (checks.cc)
 std::vector<PredDecl *> mentioned(const GoalP &G);
 bool computes(const std::string &Foreign);           // this function of the runtime does nothing else
+void constantsProgram(Program &P);   // constant expressions are computed once (constants.cc)
 bool inferProgram(Program &P);     // procedures, groundness, determinism (no declarations needed)
 // Warnings for private predicates and functions that are never used (checks.cc), after
 // flattenProgram: later passes change what a clause mentions

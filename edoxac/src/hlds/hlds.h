@@ -225,6 +225,7 @@ struct PredDecl {
   std::vector<bool> Frees; // ... which frees these arguments
   bool IsLambda = false;
   bool FuncValue = false; // a lifted abstraction that is a function
+  bool Constant = false; // no arguments, only computes: its result is kept (check/constants.cc)
   bool Dynamic = false; // clauses may be assumed with =>
   bool Tabled = false;  // table p.
   // After tableProgram (check/table.cc): the predicate that has the clauses of

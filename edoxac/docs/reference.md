@@ -1605,10 +1605,13 @@ the digits, with a `-` in front of a negative number, and a power of ten, so tha
 - Literals alone do not choose a type: `1.5 + 2` is an error, also where some type would take both, unless its type is expected.
 - In the head of a clause, a literal of such a type is computed and compared as with `=`, not matched. If the type is incomparable
   (§13.10), that is an error.
-- The function is called each time that the literal is used, as if it were written there.
+- The function is called each time that the literal is used, as if it were written there (but see the constants below).
 
 In the library, `bigint` (§14.13), `rational` (§14.14), `exact` (§14.15), `precise` (§14.17) and `creal` (§14.19) have literals. A `bigint` is a
 whole number: `0.5` and `1e30` are none. A literal of the others is exactly the number that is written. A module with a predicate of the name `literals` can state facts about it as before.
+
+**Constants are computed once.** An expression of `rational`, `bigint` or `creal` made only of literals and of the functions of the runtime, such as `1 / 4` or `2 ^ 100 - 1`, is computed when the program first reaches it, and its value is then kept until the program ends. So it costs next to nothing in a loop, and
+an error in it, such as a division by zero, still comes only where and when the program gets there. A program compiled with `-g` computes it each time. Numbers of `precise` are computed in each run, for they depend on its number of bits.
 
 ## 14. Standard library
 

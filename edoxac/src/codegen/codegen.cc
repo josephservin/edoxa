@@ -108,7 +108,7 @@ FunctionCallee rt(const std::string &Name) {
       {"edoxa_deref", "pp"},       {"edoxa_idiv", "lll"},         {"edoxa_imod", "lll"},
       {"edoxa_fdiv", "ddd"},       {"edoxa_poll", "v"},
       {"edoxa_int_overflow", "v"}, {"edoxa_bad_shift", "v"},
-      {"edoxa_buf_make", "pl"},     {"edoxa_buf_outside", "vll"},
+      {"edoxa_constant", "ppp"},    {"edoxa_buf_make", "pl"},     {"edoxa_buf_outside", "vll"},
   };
   const std::string &S = Sigs.at(Name);
   auto ty = [](char C) -> llvm::Type * {
@@ -1925,7 +1925,36 @@ public:
     branchOn(Builder.CreateCall(DirectOf(G->Pred, G->ModeIx), {Args}), Fail);
   }
 
+  // Its result, from the place where it is kept. The first time it is computed
+  bool constantCall(const GoalP &G, BasicBlock *Fail) {
+    if (Dbg || G->K != Goal::Call || !G->Pred->Constant || G->Pred->Modes[(size_t)G->ModeIx].Args[0].In) {
+      return false;
+    }
+    std::string Name = "edoxa.constant." + G->Pred->id();
+    GlobalVariable *Slot = TheModule->getNamedGlobal(Name);
+    if (!Slot) {
+      Slot = new GlobalVariable(*TheModule, ptrTy(), false, GlobalValue::InternalLinkage, ConstantPointerNull::get(ptrTy()), Name);
+    }
+    LoadInst *Kept = Builder.CreateAlignedLoad(ptrTy(), Slot, Align(8));
+    Kept->setAtomic(AtomicOrdering::Acquire);
+    BasicBlock *From = Builder.GetInsertBlock(), *Make = newBlock("constant.make"), *Have = newBlock("constant");
+    Builder.CreateCondBr(Builder.CreateICmpNE(Kept, ConstantPointerNull::get(ptrTy())), Have, Make,
+                         MDBuilder(TheContext).createLikelyBranchWeights());
+    Builder.SetInsertPoint(Make);
+    Value *New = Builder.CreateCall(rt("edoxa_constant"), {Slot, DirectOf(G->Pred, G->ModeIx)});
+    Builder.CreateCondBr(Builder.CreateICmpNE(New, ConstantPointerNull::get(ptrTy())), Have, failTo(Fail));
+    Builder.SetInsertPoint(Have);
+    PHINode *T = Builder.CreatePHI(ptrTy(), 2);
+    T->addIncoming(Kept, From);
+    T->addIncoming(New, Make);
+    match(T, G->Args[0], Fail, true);
+    return true;
+  }
+
   void inlineCall(const GoalP &G, BasicBlock *Fail) {
+    if (constantCall(G, Fail)) {
+      return;
+    }
     Native *N = nativeFor(G);
     if (!N) {
       plainCall(G, Fail);
@@ -2306,7 +2335,7 @@ public:
         return;
       }
       bool Last = AllowTailJump && I + 1 == Gs.size() && (N.K == Next::Tail || N.K == Next::Native);
-      if (Last && G->K == Goal::Call && G->Pred && isInline(G) && TailOf(G->Pred, G->ModeIx)) {
+      if (Last && G->K == Goal::Call && G->Pred && isInline(G) && !G->Pred->Constant && TailOf(G->Pred, G->ModeIx)) {
         N.K == Next::Tail ? lastCall(G) : lastNativeCall(G);
         return;
       }
@@ -2956,7 +2985,7 @@ public:
   // given is assumed to be computed.
   void findNatives(PredDecl &P) {
     for (auto &PM : P.Modes) {
-      if (Dbg || P.IsLambda || !tailOf(&P, PM.Index)) {
+      if (Dbg || P.IsLambda || P.Constant || !tailOf(&P, PM.Index)) {
         continue;
       }
       const std::vector<GoalP> &Bodies = P.ModeBodies[PM.Index];

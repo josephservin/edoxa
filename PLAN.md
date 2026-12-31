@@ -959,8 +959,10 @@ So the memory grows with the number of operations. For loops that need only the 
    The sum with 10 places: 0.21 s and 231 MB instead of 0.91 s and 695 MB, so the goal below is met for the time, and nearly for the memory. The logistic map is as fast as before.
    *Checked:* 12.8 million random operations against `bigint.cc`, 0 differ (the first version had a wrong error for division by a point, found so); `edoxac/tests/first_balls_test.edoxa` compares more than 30,000 in random graphs. For 1% of the random divisions there is no first ball although it would fit.
    The Lean model of the slots does not have the first ball as such. For it a first ball is a run with 64 bits that has been done early, and again after each cleaning.
-   *Ackermann gained little:* 2 80 takes 4.2 ms instead of 5.0, 290 ns for a call. No run is left in it; the profile shows the language itself: `1 / 4` and `3 / 4` in the test are divided anew in each call, about 200 of the 290 ns by a rough measurement. *Next for it:* the compiler computes
-   operations between literals of `rational` once.
+   *Ackermann gained little:* 2 80 takes 4.2 ms instead of 5.0, 290 ns for a call. No run is left in it; the profile shows the language itself: `1 / 4` and `3 / 4` in the test are divided anew in each call, about 200 of the 290 ns by a rough measurement. *For it:*
+   the compiler computes constant expressions of `rational`, `bigint` and `creal` once.
+   *Done 2026-12-30* (`edoxac/src/check/constants.cc`, `constantCall` in `codegen.cc`, `edoxac/tests/constants_test.edoxa`). Each such expression is a function without arguments, computed when it is first reached and then kept. Ackermann 2 80 of the race: 1.5 ms (iRRAM 0.09), Ackermann 3 9 with `bigint`: 796 ms
+   instead of 1,118 (GMP 225). What a constant holds stays in memory until the program ends.
 4. **Runs without lists.** For more than 64 bits: the runtime goes through the graph with a stack of its own and gives up the ball of a node when the last one that needs it is done, if nobody has asked for that node itself. So a run keeps only the balls it still needs, not one for each node.
    The order of the nodes needs 8 bytes for each, instead of a list cell of 32 and a table.
 
