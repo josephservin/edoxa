@@ -1,5 +1,5 @@
 /-
-`exp` of `precise` for up to 112 bits (edoxac/runtime/quick.h), and `exp` for all.
+`exp` of `precise` for up to 112 bits (edoxac/runtime/quick.h). QuickExp256.lean goes on to 244 bits, and has `exp` for all.
 
 x = k log 2 + t, t = i/32 + j/1024 + u with u < 2^-10. e^(i/32) and e^(j/1024) stand in tables, e^u is a sum of 11 terms, and all of it is computed
 with whole numbers, 128 bits behind the point. Nothing is rounded to a ball before the end: there the error is 20 units.
@@ -8,7 +8,6 @@ with whole numbers, 128 bits behind the point. Nothing is rounded to a ball befo
 * `high_near`      the product of two numbers, too small by less than 3 units
 * `part_near`      e^t
 * `middle_near`    e^x for the middle of a ball
-* `exp_sound`      **if x is in the ball a, and `exp` of a gives a ball, then e^x is in it**
 * `quick_fits`     nothing is longer than the 128 bits it has in the runtime
 
 `check.sh` compares the tables with those of the runtime, and `Compare.lean` the balls.
@@ -86,15 +85,6 @@ def quickMiddle (x : Ball) (p : Int) : Option Ball :=
     | none => none
   else none
 
-/-- `exp`. -/
-def exp (x : Ball) (p : Int) : Result Ball :=
-  match quickMiddle x p with
-  | some z => if 0 < len x.r + x.e then .error .tooFew else do
-    let z ← round z (p + 8)
-    let c ← expRest x p
-    mul z c p
-  | none => expLong x p
-
 /-! ### The tables -/
 
 def fact : Nat → Nat
@@ -103,8 +93,8 @@ def fact : Nat → Nat
 
 /-- Is the ball between a / 2^s and b / 2^s? -/
 def inside (r : Result Ball) (a b : Nat) (s : Nat) : Bool := match r with
-  | .ok c => decide (-300 ≤ c.e ∧ (a : Int) * 2 ^ (300 - s) ≤ (c.m - c.r) * 2 ^ (c.e + 300).toNat ∧
-      (c.m + c.r) * 2 ^ (c.e + 300).toNat ≤ (b : Int) * 2 ^ (300 - s) ∧ s ≤ 300)
+  | .ok c => decide (-400 ≤ c.e ∧ (a : Int) * 2 ^ (400 - s) ≤ (c.m - c.r) * 2 ^ (c.e + 400).toNat ∧
+      (c.m + c.r) * 2 ^ (c.e + 400).toNat ≤ (b : Int) * 2 ^ (400 - s) ∧ s ≤ 400)
   | .error _ => false
 
 theorem table32 : ∀ i : Nat, i < 23 →
@@ -143,30 +133,32 @@ variable {K : Type} [Field K] [LE K] [LT K] [Std.IsLinearOrder K] [Std.LawfulOrd
 attribute [local instance] Ring.intCast
 set_option linter.unusedSectionVars false
 
-/-- h = 2^-128 -/
-structure Unit128 (h : K) : Prop where
-  one : (2 : K) ^ 128 * h = 1
+/-- h = 2^-n, the last digit of n behind the point -/
+structure Unit (n : Nat) (h : K) : Prop where
+  one : (2 : K) ^ n * h = 1
   pos : 0 < h
   small : h ≤ 1 / 1048576
+abbrev Unit128 (h : K) : Prop := Unit 128 h
 
-theorem unit128 : Unit128 ((2 : K) ^ (-(128 : Nat) : Int)) := by
-  have p := pow_pos (K := K) 128
-  have o : (2 : K) ^ 128 * 2 ^ (-(128 : Nat) : Int) = 1 := by rw [Field.zpow_neg_natCast]; grind
+theorem unit_of {n : Nat} (l : 20 ≤ n) : Unit n ((2 : K) ^ (-(n : Nat) : Int)) := by
+  have p := pow_pos (K := K) n
+  have o : (2 : K) ^ n * 2 ^ (-(n : Nat) : Int) = 1 := by rw [Field.zpow_neg_natCast]; grind
   refine ⟨o, zpow_pos _, ?_⟩
-  have z := zpow_mono (K := K) (show (-(128 : Nat) : Int) ≤ -(20 : Nat) by omega)
+  have z := zpow_mono (K := K) (show (-(n : Nat) : Int) ≤ -(20 : Nat) by omega)
   rw [Field.zpow_neg_natCast 2 20] at z
   grind
+theorem unit128 : Unit128 ((2 : K) ^ (-(128 : Nat) : Int)) := unit_of (by decide)
 
 /-- N / 2^128 -/
 def val (h : K) (N : Nat) : K := ((N : Int) : K) * h
 
-theorem val_mono {h : K} (u : Unit128 h) {N M : Nat} (l : N ≤ M) : val h N ≤ val h M :=
+theorem val_mono {n : Nat} {h : K} (u : Unit n h) {N M : Nat} (l : N ≤ M) : val h N ≤ val h M :=
   OrderedRing.mul_le_mul_of_nonneg_right (le_cast (by omega)) (Std.le_of_lt u.pos)
 theorem val_add (h : K) (N M : Nat) : val h (N + M) = val h N + val h M := by
   unfold val; rw [Int.natCast_add, Ring.intCast_add]; grind
 theorem val_mul (h : K) (N M : Nat) : val h (N * M) = val h N * ((M : Int) : K) := by
   unfold val; rw [Int.natCast_mul, Ring.intCast_mul]; grind
-theorem val_nonneg {h : K} (u : Unit128 h) (N : Nat) : 0 ≤ val h N := by
+theorem val_nonneg {n : Nat} {h : K} (u : Unit n h) (N : Nat) : 0 ≤ val h N := by
   have := val_mono u (Nat.zero_le N)
   unfold val at this ⊢
   rw [Int.natCast_zero, Ring.intCast_zero] at this; grind
@@ -174,27 +166,32 @@ theorem val_one (h : K) : val h 1 = h := by
   unfold val; rw [show (((1 : Nat) : Int) : K) = 1 from Ring.intCast_one]; grind
 theorem cast_nat_pow (n : Nat) : (((2 ^ n : Nat) : Int) : K) = 2 ^ n := by
   rw [Int.natCast_pow]; exact cast_pow n
-theorem val_all {h : K} (u : Unit128 h) : val h (2 ^ 128) = 1 := by
+theorem val_all {n : Nat} {h : K} (u : Unit n h) : val h (2 ^ n) = 1 := by
   unfold val; rw [cast_nat_pow]; exact u.one
 
-theorem high_near {h : K} (u : Unit128 h) (A B : Nat) :
-    val h A * val h B - 3 * h ≤ val h (high A B) ∧ val h (high A B) ≤ val h A * val h B := by
-  obtain ⟨a, b⟩ := high_nat A B
+/-- A product H of two numbers with n digits behind the point, too small by less than c units -/
+theorem prod_near {n : Nat} {h : K} (u : Unit n h) {A B H c : Nat} (a : H * 2 ^ n ≤ A * B) (b : A * B < (H + c) * 2 ^ n) :
+    val h A * val h B - ((c : Int) : K) * h ≤ val h H ∧ val h H ≤ val h A * val h B := by
   have p := Std.le_of_lt u.pos
   have a := OrderedRing.mul_le_mul_of_nonneg_right (val_mono u a) p
   have b := OrderedRing.mul_le_mul_of_nonneg_right (val_mono u (Nat.le_of_lt b)) p
   have o := u.one
   rw [val_mul, val_mul, cast_nat_pow] at a b
-  rw [val_add, show val h 3 = 3 * h by unfold val; rw [show (((3 : Nat) : Int) : K) = 3 from Ring.intCast_ofNat 3]] at b
+  rw [val_add, show val h c = ((c : Int) : K) * h from rfl] at b
+  generalize ((c : Int) : K) = C at *
   have e : val h A * ((B : Int) : K) * h = val h A * val h B := by unfold val; grind
   rw [e] at a b
-  generalize (2 : K) ^ 128 = N at *
-  generalize val h (high A B) = c at *
+  generalize (2 : K) ^ n = N at *
+  generalize val h H = c at *
   generalize val h A * val h B = d at *
   have q : c * N * h = c := by grind
-  have q2 : (c + 3 * h) * N * h = c + 3 * h := by grind
+  have q2 : (c + C * h) * N * h = c + C * h := by grind
   rw [q] at a; rw [q2] at b
   constructor <;> grind
+theorem high_near {h : K} (u : Unit128 h) (A B : Nat) :
+    val h A * val h B - 3 * h ≤ val h (high A B) ∧ val h (high A B) ≤ val h A * val h B := by
+  have := prod_near u (high_nat A B).1 (high_nat A B).2
+  rwa [show (((3 : Nat) : Int) : K) = 3 from Ring.intCast_ofNat 3] at this
 
 /-! ### The series -/
 
@@ -232,7 +229,7 @@ theorem tail_le {x : K} (x0 : 0 ≤ x) (x1 : x ≤ 1 / 1024) (n : Nat) : ∀ q, 
     constructor <;> grind
 
 /-- The number F of the table for 1/q!. -/
-theorem inv_near {h : K} (u : Unit128 h) {F q : Nat} (a : F * fact q ≤ 2 ^ 128) (b : 2 ^ 128 ≤ (F + 1) * fact q) :
+theorem inv_near {n : Nat} {h : K} (u : Unit n h) {F q : Nat} (a : F * fact q ≤ 2 ^ n) (b : 2 ^ n ≤ (F + 1) * fact q) :
     -h ≤ val h F - 1 / ((fact q : Int) : K) ∧ val h F - 1 / ((fact q : Int) : K) ≤ 0 := by
   have p := cast_pos (K := K) (fact_pos q)
   have a := val_mono u a
@@ -352,20 +349,20 @@ theorem inside_exp {e : K → K} (he : IsExp e) {m k p : Int} (hp : 0 < p) {a b 
     obtain ⟨t0, t1, t2, t3⟩ := t
     have hv := expLong_sound he hp point hc
     unfold Holds at hv
-    obtain ⟨n, hn⟩ : ∃ n : Nat, c.e = n - (300 : Nat) := ⟨(c.e + 300).toNat, by omega⟩
-    rw [show (c.e + 300).toNat = n by omega] at t1 t2
+    obtain ⟨n, hn⟩ : ∃ n : Nat, c.e = n - (400 : Nat) := ⟨(c.e + 400).toNat, by omega⟩
+    rw [show (c.e + 400).toNat = n by omega] at t1 t2
     have t1 := le_cast (K := K) t1
     have t2 := le_cast (K := K) t2
     rw [Ring.intCast_mul, Ring.intCast_mul, cast_pow, cast_pow] at t1 t2
-    have pw : (2 : K) ^ c.e * 2 ^ (300 : Nat) = 2 ^ n := by
+    have pw : (2 : K) ^ c.e * 2 ^ (400 : Nat) = 2 ^ n := by
       rw [← Field.zpow_natCast, ← Field.zpow_add two_ne, hn, ← Field.zpow_natCast]; congr 1; omega
-    have p300 := Std.le_of_lt (pow_pos (K := K) 300)
-    have v1 := OrderedRing.mul_le_mul_of_nonneg_right hv.1 p300
-    have v2 := OrderedRing.mul_le_mul_of_nonneg_right hv.2 p300
+    have p400 := Std.le_of_lt (pow_pos (K := K) 400)
+    have v1 := OrderedRing.mul_le_mul_of_nonneg_right hv.1 p400
+    have v2 := OrderedRing.mul_le_mul_of_nonneg_right hv.2 p400
     rw [Semiring.mul_assoc, pw] at v1 v2
-    have sp : (2 : K) ^ 300 = 2 ^ s * 2 ^ (300 - s) := by rw [← Semiring.pow_add]; congr 1; omega
+    have sp : (2 : K) ^ 400 = 2 ^ s * 2 ^ (400 - s) := by rw [← Semiring.pow_add]; congr 1; omega
     rw [sp, ← Semiring.mul_assoc] at v1 v2
-    constructor <;> apply le_of_mul (pow_pos (K := K) (300 - s))
+    constructor <;> apply le_of_mul (pow_pos (K := K) (400 - s))
     · exact Std.le_trans t1 v1
     · exact Std.le_trans v2 t2
   · cases t
@@ -517,11 +514,13 @@ theorem part_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) {T : Nat}
 /-- log 2, as in the table -/
 def tableL : K := ((logTwo : Int) : K) * 2 ^ (-192 : Int)
 
-theorem table_log {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) :
-    2 * (1 - h / 8388608) ≤ e tableL ∧ e tableL ≤ 2 * (1 + h / 8388608) := by
+/-- e^L is 2, but for a factor 1 +- 2^-23 h. -/
+def IsTwo (e : K → K) (h L : K) : Prop := 2 * (1 - h / 8388608) ≤ e L ∧ e L ≤ 2 * (1 + h / 8388608)
+
+theorem table_log {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) : IsTwo e h tableL := by
   have t := inside_exp he (by omega) tableLog
   have o := u.one
-  unfold tableL
+  unfold tableL IsTwo
   generalize e (((logTwo : Int) : K) * 2 ^ (-192 : Int)) = y at *
   rw [show ((2 ^ 151 - 1 : Nat) : Int) = 2 ^ 151 - 1 by decide, show ((2 ^ 151 + 1 : Nat) : Int) = 2 ^ 151 + 1 by decide,
     Ring.intCast_sub, Ring.intCast_add, Ring.intCast_one, cast_pow] at t
@@ -529,20 +528,20 @@ theorem table_log {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) :
   have q : h / 8388608 * 2 ^ 151 = 1 := by grind
   constructor <;> apply le_of_mul p <;> grind
 
-/-- e^(n log 2) = 2^n, but for a factor 1 +- 2^-128. -/
-theorem pow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) : ∀ n : Nat, n ≤ 2 ^ 22 →
-    2 ^ n * (1 - ((n : Int) : K) * (h / 4194304)) ≤ e (((n : Int) : K) * tableL) ∧
-    e (((n : Int) : K) * tableL) ≤ 2 ^ n * (1 + ((n : Int) : K) * (h / 4194304)) := by
+/-- e^(n log 2) = 2^n, but for a factor 1 +- h, where L is the log 2 of a table. -/
+theorem pow_near {e : K → K} (he : IsExp e) {b : Nat} {h L : K} (u : Unit b h) (two : IsTwo e h L) : ∀ n : Nat, n ≤ 2 ^ 22 →
+    2 ^ n * (1 - ((n : Int) : K) * (h / 4194304)) ≤ e (((n : Int) : K) * L) ∧
+    e (((n : Int) : K) * L) ≤ 2 ^ n * (1 + ((n : Int) : K) * (h / 4194304)) := by
   intro n
   induction n with
   | zero =>
     intro _
-    rw [show (((0 : Nat) : Int) : K) = 0 from Ring.intCast_zero, show (0 : K) * tableL = 0 by grind, exp_zero he]
+    rw [show (((0 : Nat) : Int) : K) = 0 from Ring.intCast_zero, show (0 : K) * L = 0 by grind, exp_zero he]
     constructor <;> grind
   | succ n ih =>
     intro l
     obtain ⟨a, b⟩ := ih (by omega)
-    obtain ⟨c, d⟩ := table_log he u
+    obtain ⟨c, d⟩ := two
     have hp := u.pos
     have hs := u.small
     have nl := le_cast (K := K) (show (n : Int) ≤ 4194304 by omega)
@@ -550,11 +549,11 @@ theorem pow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) : ∀ n : 
     have n0 := le_cast (K := K) (show (0 : Int) ≤ n by omega)
     rw [Ring.intCast_zero] at n0
     rw [show ((n + 1 : Nat) : Int) = (n : Int) + 1 by rfl, Ring.intCast_add, Ring.intCast_one,
-      show (((n : Int) : K) + 1) * tableL = ((n : Int) : K) * tableL + tableL by grind, he.add, Semiring.pow_succ]
+      show (((n : Int) : K) + 1) * L = ((n : Int) : K) * L + L by grind, he.add, Semiring.pow_succ]
     have p := pow_pos (K := K) n
     generalize (2 : K) ^ n = N at *
-    generalize e (((n : Int) : K) * tableL) = y at *
-    generalize e tableL = z at *
+    generalize e (((n : Int) : K) * L) = y at *
+    generalize e L = z at *
     generalize ((n : Int) : K) = v at *
     have dp : 0 < h / 8388608 := by grind
     rw [show h / 4194304 = 2 * (h / 8388608) by grind] at *
@@ -579,11 +578,11 @@ theorem pow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) : ∀ n : 
     constructor <;> grind
 
 /-- The same for a whole number k. -/
-theorem zpow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) (k : Int) (l : k.natAbs ≤ 2 ^ 22) :
-    2 ^ k * (1 - 2 * h) ≤ e ((k : K) * tableL) ∧ e ((k : K) * tableL) ≤ 2 ^ k * (1 + 2 * h) := by
+theorem powers_near {e : K → K} (he : IsExp e) {b : Nat} {h L : K} (u : Unit b h) (two : IsTwo e h L) (k : Int) (l : k.natAbs ≤ 2 ^ 22) :
+    2 ^ k * (1 - 2 * h) ≤ e ((k : K) * L) ∧ e ((k : K) * L) ≤ 2 ^ k * (1 + 2 * h) := by
   have hp := u.pos
   have hs := u.small
-  obtain ⟨a, b⟩ := pow_near he u k.natAbs l
+  obtain ⟨a, b⟩ := pow_near he u two k.natAbs l
   have nl := le_cast (K := K) (show (k.natAbs : Int) ≤ 4194304 by omega)
   rw [show ((4194304 : Int) : K) = 4194304 from Ring.intCast_ofNat 4194304] at nl
   have vd := OrderedRing.mul_le_mul_of_nonneg_right nl (show 0 ≤ h / 4194304 by grind)
@@ -597,12 +596,12 @@ theorem zpow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) (k : Int)
   · rw [Field.zpow_natCast]
     have := OrderedRing.mul_nonneg (Std.le_of_lt p) (Std.le_of_lt hp)
     constructor <;> grind
-  · have i : e (((n : Int) : K) * tableL) * e (((-(n : Int) : Int) : K) * tableL) = 1 := by
-      rw [← he.add, Ring.intCast_neg, show ((n : Int) : K) * tableL + -((n : Int) : K) * tableL = 0 by grind, exp_zero he]
+  · have i : e (((n : Int) : K) * L) * e (((-(n : Int) : Int) : K) * L) = 1 := by
+      rw [← he.add, Ring.intCast_neg, show ((n : Int) : K) * L + -((n : Int) : K) * L = 0 by grind, exp_zero he]
     have q := zpow_pos (K := K) (-(n : Int))
     have pq : (2 : K) ^ n * 2 ^ (-(n : Int)) = 1 := by rw [← Field.zpow_natCast, ← Field.zpow_add two_ne, Int.add_right_neg, Field.zpow_zero]
-    generalize e (((-(n : Int) : Int) : K) * tableL) = y at *
-    generalize e (((n : Int) : K) * tableL) = z at *
+    generalize e (((-(n : Int) : Int) : K) * L) = y at *
+    generalize e (((n : Int) : K) * L) = z at *
     generalize (2 : K) ^ (-(n : Int)) = Q at *
     generalize (2 : K) ^ n = N at *
     -- y = Q w with w (z Q) = 1, and z Q is near 1
@@ -629,6 +628,9 @@ theorem zpow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) (k : Int)
     have m5 := OrderedRing.mul_le_mul_of_nonneg_right w3 (Std.le_of_lt hp)
     have m6 := OrderedRing.mul_le_mul_of_nonneg_right hs (Std.le_of_lt hp)
     constructor <;> apply OrderedRing.mul_le_mul_of_nonneg_left _ (Std.le_of_lt q) <;> grind
+
+theorem zpow_near {e : K → K} (he : IsExp e) {h : K} (u : Unit128 h) (k : Int) (l : k.natAbs ≤ 2 ^ 22) :
+    2 ^ k * (1 - 2 * h) ≤ e ((k : K) * tableL) ∧ e ((k : K) * tableL) ≤ 2 ^ k * (1 + 2 * h) := powers_near he u (table_log he u) k l
 
 theorem reduced_near {h : K} (u : Unit128 h) {V : Nat} (lv : V < 2 ^ 148) {neg : Bool} {t : Nat} {k : Int} (r : reduced V neg = some (t, k)) :
     k.natAbs ≤ 2 ^ 22 ∧ -h ≤ (if neg then -val h V else val h V) - ((k : K) * tableL + val h t) ∧
@@ -782,20 +784,6 @@ theorem middle_near {e : K → K} (he : IsExp e) {x z : Ball} {p : Int} (r : qui
     grind
   · refine Std.le_trans b (OrderedRing.mul_le_mul_of_nonneg_left ?_ (Std.le_of_lt q))
     grind
-
-/-- If x is in the ball a, and `exp` of a gives a ball, then e^x is in it. -/
-theorem exp_sound {e : K → K} (he : IsExp e) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : exp a p = .ok c) :
-    Holds (e x) c := by
-  unfold exp at r
-  split at r
-  · next z hz =>
-    split at r
-    · cases r
-    next r1 =>
-    obtain ⟨y, hy, r⟩ := bind_ok r
-    obtain ⟨d, hd, r⟩ := bind_ok r
-    exact rest_sound he r1 hx (round_sound (middle_near he hz) hy) hd r
-  · exact expLong_sound he hp hx r
 
 end
 

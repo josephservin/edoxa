@@ -21,7 +21,7 @@ inline Wide high(Wide a, Wide b) {
   const uint64_t a0 = (uint64_t)a, a1 = (uint64_t)(a >> 64), b0 = (uint64_t)b, b1 = (uint64_t)(b >> 64);
   return (Wide)a1 * b1 + ((Wide)a1 * b0 >> 64) + ((Wide)a0 * b1 >> 64);
 }
-// a * b / 2^256, too small by less than 5: only the products a_i b_j with i + j >= 3, and of i + j = 3 the upper halves
+// a * b / 2^256, too small by less than 7: only the products a_i b_j with i + j >= 3, and of i + j = 3 the upper halves
 inline Quad high(const Quad &a, const Quad &b) {
   const auto m = [&](int i, int j) { return (Wide)a.v[i] * b.v[j]; };
   const Wide p31 = m(3, 1), p22 = m(2, 2), p13 = m(1, 3), p32 = m(3, 2), p23 = m(2, 3), p33 = m(3, 3);

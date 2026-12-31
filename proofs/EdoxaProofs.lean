@@ -11,6 +11,7 @@ import EdoxaProofs.Graph
 import EdoxaProofs.Tests
 import EdoxaProofs.Exp
 import EdoxaProofs.Quick
+import EdoxaProofs.QuickExp256
 import EdoxaProofs.Log
 import EdoxaProofs.QuickLog
 import EdoxaProofs.Trig

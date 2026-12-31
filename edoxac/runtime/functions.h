@@ -185,10 +185,23 @@ Ball expLong(const Ball &x, int64_t p) { // exp_here of the library
   return all.mul(z, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
 }
 
+Mag magOf(const quick256::Quad &a) { return Mag{a.v[0], a.v[1], a.v[2], a.v[3]}; }
+
+// What does not fit into 128 bits
+Ball exp256(const Ball &x, int64_t p) {
+  quick256::Quad z;
+  int64_t k;
+  if (p < 4 || p > quick256::MostBits || lengthOf(x.r) + x.e > 0 || !quick256::exp(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, z, k)) {
+    return expLong(x, p);
+  }
+  const Ball y = With{p + 8}.rounded({false, magOf(z)}, {quick256::Error}, k - 254);
+  const With all{p};
+  return all.mul(y, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
+}
 Ball exp(const Ball &x, int64_t p) {
   Ball128 a, z, c, y;
   if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::exp(a, p, z)) {
-    return expLong(x, p);
+    return exp256(x, p);
   }
   const Ball128 one = ball128::whole(1);
   if ((!a.r || ball128::add(one, {0, a.r, a.e + 1, false}, false, p, c)) && ball128::multiply(z, a.r ? c : one, p, y)) {
@@ -408,6 +421,11 @@ Ball compute(char f, const Ball &x, int64_t p) {
       return longOf({f == 'U' ? s : c, quick::Error, -126, false});
     }
     return longOf({quick::expPart(t), quick::Error, -126, false});
+  }
+  case 'W': { // the same with 256 bits, t = X / 2^256
+    quick256::Quad t{};
+    std::copy(x.m.m.data(), x.m.m.data() + x.m.m.size(), t.v);
+    return {{false, magOf(quick256::expPart(t))}, {quick256::Error}, -254};
   }
   case 'P': return expPieces(magnitude(x), x.m.neg, x.e, p);
   }

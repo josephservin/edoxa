@@ -6,6 +6,7 @@ module balls.
 accumulate precise_open, integers, processes, lists.
 extern runtime {
     func exp_part  precise -> int -> precise = "edoxa_ball_exp_part".
+    func exp_part_256  precise -> int -> precise = "edoxa_ball_exp_part_256".
     func sin_part  precise -> int -> precise = "edoxa_ball_sin_part".
     func cos_part  precise -> int -> precise = "edoxa_ball_cos_part".
 }
@@ -39,6 +40,15 @@ few S (ball _ R _) = ball M R1 E :-
     ; L = N, E = pick S2 45 - 24 - bit_length N ),
     M = (if pick S3 2 = 0 then L else ~ L), R1 = (if pick S 3 = 0 then R mod big 4294967296 else big (pick S3 3)).
 
+-- An argument for exp with 113 to 244 bits (runtime/quick256.h): with up to about 270 bits, or next to a multiple of 1/32768 or of log 2
+func log_200  integer.                                           -- log 2 * 2^200, about
+log_200 = 1113844574712631719546256151097547306333272293549090750737802.
+func middling  int -> precise -> precise.
+middling S (ball _ R _) = ball M R1 E :-
+    S1 = next S, S2 = next S1, S3 = next S2, N = long S1 (pick S 12), K = big (pick S2 (if pick S3 2 = 0 then 40 else 900000)), D = big (pick S3 7 - 3),
+    ( pick S1 3 = 0 -> E = ~ 200, L = K * log_200 + D ; pick S1 3 = 1 -> E = ~ 200, L = K * shift (big 1) 185 + D ; L = N, E = pick S2 45 - 24 - bit_length N ),
+    M = (if pick S3 2 = 0 then L else ~ L), R1 = (if pick S 3 = 0 then R else big (pick S3 3)).
+
 -- For log: of any size, or close to 1, where the last digits are seen
 func fair  int -> precise -> precise.
 fair S (ball M R E) = ball N R1 F :-
@@ -59,6 +69,7 @@ type parts  int -> int -> precise -> o.
 parts P S0 Y :-
     S1 = next S0, T = ball (long S1 5 mod shift (big 23) 123) zero (~ 128),
     line "epart" P T Y, run (z\ z = exp_part T P),
+    TT = ball (long S1 11 mod shift (big 23) 251) zero (~ 256), line "wpart" P TT Y, run (z\ z = exp_part_256 TT P),
     A = ball (long S1 5 mod shift (big 26) 123) zero (~ 128), line "spart" P A Y, run (z\ z = sin_part A P), line "cpart" P A Y, run (z\ z = cos_part A P).
 
 -- exp_pieces by itself: a mistake there is too small to be seen in most results of exp. A number below 2^-A, with W bits
@@ -104,7 +115,7 @@ rounds N S0 :-
       line "div" P X Y, run (z\ z = ball_div X Y P),
       line "min" P X Y, run (z\ precision P => z = min X Y), line "max" P X Y, run (z\ precision P => z = max X Y),
       line "sqrt" P X Y, run (z\ precision P => z = sqrt X), line "sqrt" P Y X, run (z\ precision P => z = sqrt Y),
-      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), few S3 X = U, F = (if pick S1 5 = 0 then 110 + pick S2 6 else 4 + pick S1 109), line "exp" F U Y, run (z\ precision F => z = exp U), line "sin" F U Y, run (z\ precision F => z = sin U), line "cos" F U Y, run (z\ precision F => z = cos U), fair S3 U = UL, line "log" F UL Y, run (z\ precision F => z = log UL), line "arctan" F U Y, run (z\ precision F => z = arctan U), slope S2 U = UA, line "arctan" F UA Y, run (z\ precision F => z = arctan UA), parts P S3 Y, positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
+      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), few S3 X = U, F = (if pick S1 5 = 0 then 110 + pick S2 6 else 4 + pick S1 109), line "exp" F U Y, run (z\ precision F => z = exp U), line "sin" F U Y, run (z\ precision F => z = sin U), line "cos" F U Y, run (z\ precision F => z = cos U), middling S2 U = UM, FM = 105 + pick S1 145, line "exp" FM UM Y, run (z\ precision FM => z = exp UM), fair S3 U = UL, line "log" F UL Y, run (z\ precision F => z = log UL), line "arctan" F U Y, run (z\ precision F => z = arctan U), slope S2 U = UA, line "arctan" F UA Y, run (z\ precision F => z = arctan UA), parts P S3 Y, positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
       line "sin" P T Y, run (z\ precision P => z = sin T), line "cos" P T Y, run (z\ precision P => z = cos T), angles (16 + P) (8 + pick S1 30) V, pieces (16 + P) (16 + pick S1 30) V (pick S3 2 * 2 - 1),
       line "arctan" P V Y, run (z\ precision P => z = arctan V), line "arctan" P Y X, run (z\ precision P => z = arctan Y), nears (P + 10) (1 + pick S1 150) V,
       -- close to 0, about where the short way begins, and far below

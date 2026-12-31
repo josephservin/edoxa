@@ -1,8 +1,9 @@
-// runtime/quick.h against Arb: the middle of the ball, on random numbers, next to the borders of the tables and next to multiples of log 2 and of a
+// runtime/quick.h and quick256.h against Arb: the middle of the ball, on random numbers, next to the borders of the tables and next to multiples of log 2 and of a
 // quarter turn. Not
 // part of "make test", since it needs FLINT 3:
 //   c++ -std=c++20 -O2 -Iruntime tests/quick_test.cc -lflint -lgmp -o quick_test && ./quick_test [seconds] [seed]
 #include "quick.h"
+#include "quick256.h"
 
 #include <chrono>
 #include <cstdio>
@@ -44,6 +45,73 @@ static bool holds(const char *what, const Ball128 &z, const arb_t v, const Ball1
   return d <= z.r;
 }
 
+// e^x with 256 bits for a random x, or one next to a multiple of 1/32768 or of log 2. Is it right? tried: was x for it?
+static bool exp256(bool &tried, double &worst) {
+  const int kind = (int)below(4);
+  uint64_t m[4] = {rnd(), rnd(), rnd(), rnd()};
+  size_t n = 1 + (size_t)below(4);
+  int64_t e = below(40) - 20 - 64 * (int64_t)n - (below(4) ? 0 : below(300));
+  m[n - 1] >>= below(64);
+  arb_t x, y, z;
+  arb_init(x);
+  arb_init(y);
+  arb_init(z);
+  if (kind > 1) { // with 230 bits behind the point
+    if (kind == 2) {
+      arb_set_si(x, 1 + below(below(2) ? 32768 : 1 << 28));
+      arb_mul_2exp_si(x, x, -15);
+    } else {
+      arb_const_log2(x, 500);
+      arb_mul_si(x, x, 1 + below(below(2) ? 10 : 100000), 500);
+    }
+    arb_mul_2exp_si(x, x, e = 230);
+    fmpz_t f;
+    fmpz_init(f);
+    arf_get_fmpz(f, arb_midref(x), ARF_RND_NEAR);
+    fmpz_add_si(f, f, below(9) - 4);
+    fmpz_get_ui_array((ulong *)m, 4, f);
+    fmpz_clear(f);
+    n = 4;
+    e = -230;
+  }
+  while (n && !m[n - 1]) {
+    --n;
+  }
+  const bool neg = below(2);
+  quick256::Quad q;
+  int64_t k;
+  bool right = true;
+  if ((tried = quick256::exp(m, n, e, neg, q, k))) {
+    const auto put = [](arb_t v, const uint64_t *m, slong n, slong e, bool neg) {
+      fmpz_t f;
+      fmpz_init(f);
+      fmpz_set_ui_array(f, (const ulong *)m, n);
+      arb_set_fmpz(v, f);
+      arb_mul_2exp_si(v, v, e);
+      if (neg) {
+        arb_neg(v, v);
+      }
+      fmpz_clear(f);
+    };
+    put(x, m, (slong)n, e, neg);
+    arb_exp(y, x, 600);
+    put(z, q.v, 4, k - 254, false);
+    arb_sub(y, y, z, 600);
+    arb_mul_2exp_si(y, y, 254 - k);
+    const double d = std::abs(arf_get_d(arb_midref(y), ARF_RND_UP)) / (double)quick256::Error;
+    worst = std::max(worst, d);
+    right = d <= 1;
+    if (!right) {
+      printf("exp with 256 bits outside: %s2^%lld * %016llx%016llx%016llx%016llx\n", neg ? "-" : "", (long long)e, (unsigned long long)(n > 3 ? m[3] : 0),
+             (unsigned long long)(n > 2 ? m[2] : 0), (unsigned long long)(n > 1 ? m[1] : 0), (unsigned long long)m[0]);
+    }
+  }
+  arb_clear(x);
+  arb_clear(y);
+  arb_clear(z);
+  return right;
+}
+
 int main(int argc, char **argv) {
   const double seconds = argc > 1 ? atof(argv[1]) : 10;
   rnd.seed(argc > 2 ? strtoull(argv[2], nullptr, 10) : 1);
@@ -52,8 +120,8 @@ int main(int argc, char **argv) {
   arb_init(x);
   arb_init(y);
   arb_init(w);
-  long cases = 0, turns = 0, logs = 0, arcs = 0, others = 0, wrong = 0;
-  double worst = 0, worse = 0, most = 0, far = 0;
+  long cases = 0, turns = 0, logs = 0, arcs = 0, more = 0, others = 0, wrong = 0;
+  double worst = 0, worse = 0, most = 0, far = 0, long256 = 0;
   while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds && wrong < 5) {
     Ball128 a, z, c;
     const int kind = (int)below(5), len = 1 + (int)below(120);
@@ -107,6 +175,9 @@ int main(int argc, char **argv) {
     } else {
       ++others;
     }
+    bool tried;
+    wrong += !exp256(tried, long256);
+    ++(tried ? more : others);
     if (quick::sinCos(a, p, z, c)) {
       ++turns;
       arb_sin_cos(y, w, x, 500);
@@ -117,5 +188,6 @@ int main(int argc, char **argv) {
   }
   printf("exp %ld, sin and cos %ld, log %ld, arctan %ld, not for quick.h %ld: %ld outside of the ball; the largest distance is %.2f, %.2f, %.2f and %.2f of the error\n", cases, turns,
          logs, arcs, others, wrong, worst, worse, most, far);
+  printf("exp with 256 bits %ld: the largest distance is %.2f of the error\n", more, long256);
   return wrong != 0;
 }

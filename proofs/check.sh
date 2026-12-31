@@ -76,6 +76,17 @@ open Edoxa
 #print axioms Ball.reduced_near
 #print axioms Ball.middle_near
 #print axioms Ball.quick_fits
+#print axioms Ball.tables32
+#print axioms Ball.tables1024
+#print axioms Ball.tables32768
+#print axioms Ball.tablesLog
+#print axioms Ball.tablesInverses
+#print axioms Ball.high256_near
+#print axioms Ball.part256_near
+#print axioms Ball.powers_near
+#print axioms Ball.reduced256_near
+#print axioms Ball.middle256_near
+#print axioms Ball.fits256
 #print axioms Ball.exp_ge
 #print axioms Ball.log_step
 #print axioms Ball.log_sound
@@ -224,7 +235,10 @@ digits() { awk '{ l = ""; while (match($0, /0x[0-9a-f]+/)) { h = substr($0, RSTA
 runtime=$(sed '/LogNear\[/,$d' ../edoxac/runtime/quick_tables.h | digits)
 model=$( (sed '/^def high/,$d' EdoxaProofs/Quick.lean; sed '/^def sinSmall/,$d' EdoxaProofs/QuickTrig.lean) | digits)
 [ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/quick_tables.h and those in EdoxaProofs differ"; exit 1; }
-# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, Log.lean, QuickLog.lean, Trig.lean, QuickTrig.lean, Arctan.lean, QuickArctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
+runtime=$(digits < ../edoxac/runtime/quick256_tables.h)
+model=$(sed '/^def high256/,$d' EdoxaProofs/QuickExp256.lean | digits)
+[ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/quick256_tables.h and those in QuickExp256.lean differ"; exit 1; }
+# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, QuickExp256.lean, Log.lean, QuickLog.lean, Trig.lean, QuickTrig.lean, Arctan.lean, QuickArctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
   mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa slots.edoxa exacts.edoxa tells.edoxa .lake/balls.d/ || exit 1
   sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \

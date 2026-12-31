@@ -29,6 +29,7 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "spart" => some (.ok { m := (trigPart x.m.toNat).1, r := 20, e := -126 })
   | "cpart" => some (.ok { m := (trigPart x.m.toNat).2, r := 20, e := -126 })
   | "epart" => some (.ok { m := expPart x.m.toNat, r := 20, e := -126 })
+  | "wpart" => some (.ok { m := expPart256 x.m.toNat, r := 56, e := -254 })
   | "log" => some (log x p)
   | "sin" => some (sin x p)
   | "cos" => some (cos x p)

@@ -13,6 +13,7 @@
 #include "ball128.h"
 #include "mag.h"
 #include "quick.h"
+#include "quick256.h"
 #include "rt.h"
 
 #include <algorithm>
@@ -844,6 +845,7 @@ FUNCTION(edoxa_ball_arctan, 'a')
 FUNCTION(edoxa_ball_arctan_long, 'A')
 FUNCTION(edoxa_ball_exp_pieces, 'P')
 FUNCTION(edoxa_ball_exp_part, 'T')
+FUNCTION(edoxa_ball_exp_part_256, 'W')
 FUNCTION(edoxa_ball_sin_part, 'U')
 FUNCTION(edoxa_ball_cos_part, 'V')
 FUNCTION(edoxa_ball_sin_long, 'X')
