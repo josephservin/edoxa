@@ -682,8 +682,8 @@ due_now(O, Cs, Ds) :-
 -- sanction is still due (sanctions).
 
 -- outcome(Plan, Reached, Broken, Utility): Broken pairs each norm with how many
--- times the plan breaks it
-kind outcome ::= outcome (list string) (list string) (list (pair string int)) int.
+-- times the plan breaks it. (The kind outcome is that of the module processes.)
+kind plan_outcome ::= outcome (list string) (list string) (list (pair string int)) int.
 
 -- cost_of(O, N, C): what breaking the norm N costs (0 if no cost is given)
 type cost_of  lorder P -> string -> int -> o.
@@ -709,14 +709,14 @@ worlds_along(_, W, [], [W]).
 worlds_along(K, W, [A | As], [W | Ws]) :- has_action(K, A, Act), after(W, Act, W1), worlds_along(K, W1, As, Ws).
 
 -- weigh(O, K, Plan, Out): what the plan reaches, what it breaks, and its utility
-type weigh  lorder P -> agent P -> list string -> outcome -> o.
+type weigh  lorder P -> agent P -> list string -> plan_outcome -> o.
 weigh(O, K, Plan, Out) :- weigh_after(O, conduct(K, []), Plan, Out).
 
 -- weigh_after(O, C, Plan, Out): the same for the plan that continues the conduct C:
 -- what the whole period reaches and breaks, the actions already done and Plan.
 -- What is past (the desires reached, the instances violated) is the same for every
 -- continuation; the norms the past has started still bind the continuation
-type weigh_after  lorder P -> conduct P -> list string -> outcome -> o.
+type weigh_after  lorder P -> conduct P -> list string -> plan_outcome -> o.
 weigh_after(O, conduct(K, Done), Plan, outcome(Plan, Rs, Bs, U)) :-
     append(Done, Plan, All),
     reached(K, All, Rs),
@@ -739,8 +739,8 @@ course(K, W, N, [A | Plan]) :-
 -- plans_after(O, C, N, Os): the plans of at most N more actions after the conduct
 -- C, weighed with it; a plan is one with which the period reaches a desire (the
 -- empty plan, to do nothing more, is one once a desire is reached)
-type plans        lorder P -> agent P -> int -> list outcome -> o.
-type plans_after  lorder P -> conduct P -> int -> list outcome -> o.
+type plans        lorder P -> agent P -> int -> list plan_outcome -> o.
+type plans_after  lorder P -> conduct P -> int -> list plan_outcome -> o.
 plans(O, K, N, Os) :- plans_after(O, conduct(K, []), N, Os).
 plans_after(O, C, N, Os) :-
     now_agent(C, K1), world(K1, W),
@@ -751,9 +751,9 @@ plans_after(O, C, N, Os) :-
 -- utility, the shortest of them; none if no plan reaches a desire.
 -- best_plans_after(O, C, N, Os): the same for the plans that continue the conduct
 -- C: what the agent should do next, in the middle of its period
-type best_plans        lorder P -> agent P -> int -> list outcome -> o.
-type best_plans_after  lorder P -> conduct P -> int -> list outcome -> o.
-private type best_of           list outcome -> list outcome -> o.
+type best_plans        lorder P -> agent P -> int -> list plan_outcome -> o.
+type best_plans_after  lorder P -> conduct P -> int -> list plan_outcome -> o.
+private type best_of           list plan_outcome -> list plan_outcome -> o.
 best_plans(O, K, N, Best) :- best_plans_after(O, conduct(K, []), N, Best).
 best_plans_after(O, C, N, Best) :- plans_after(O, C, N, Os), best_of(Os, Best).
 best_of(Os, Best) :-
@@ -777,8 +777,8 @@ best_of(Os, Best) :-
 -- time, or when it comes to it having paid less: a course that was there before, with
 -- as many steps left or more, does as well. It stops when no course can do better
 -- than the best one found. The beliefs, conditions and effects must be ground.
-type choose        lorder P -> agent P -> int -> outcome -> o.
-type choose_after  lorder P -> conduct P -> int -> outcome -> o.
+type choose        lorder P -> agent P -> int -> plan_outcome -> o.
+type choose_after  lorder P -> conduct P -> int -> plan_outcome -> o.
 choose(O, K, N, Out) :- choose_after(O, conduct(K, []), N, Out).
 choose_after(O, C, N, Out) :-
     C = conduct(K, Done), problem_of(O, K, Pb, Most, S0), foldl(step(Pb, K), Done, S0, S1),

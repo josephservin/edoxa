@@ -49,7 +49,7 @@ agent builder : fact uses site {
     desire camp when area_secured, shelter_built worth 18.
 }
 
-type show_outcome  outcome -> o.
+type show_outcome  plan_outcome -> o.
 show_outcome(outcome(P, Rs, Bs, U)) :-
     map(B\ X\ sigma N\ sigma T\ (B = pr(N, T), X = (if (T = 1) then N else N ^ " x" ^ int_to_string(T))), Bs, Xs),
     printf("    %3d  [%s]  reaches [%s]  breaks [%s]\n",

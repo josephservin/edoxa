@@ -1,0 +1,18 @@
+-- The modules kelsen and processes in one program: each has its own kind for an
+-- outcome, plan_outcome and outcome.
+module kelsen_processes_test.
+accumulate kelsen, processes.
+
+type say  outcome -> o.
+say finished :- print "finished", nl.
+say (failed Why) :- print "failed: ", print Why, nl.
+say cancelled :- print "cancelled", nl.
+
+type utility  plan_outcome -> o.
+utility (outcome Plan _ _ U) :- print Plan, print " ", print U, nl.
+
+type main  o.
+main :-
+    start true P, await P O, say O,
+    start fail Q, await Q O2, say O2,
+    utility (outcome ["go"] [] [] 7).
