@@ -304,7 +304,7 @@ func approximate  (precise -> o) -> rational -> enclosure.
 repeats approximate.
 approximate G Eps = R :-
     ( Eps =< ratio 0 1 -> error "approximate: the width must be above 0" ; true ),
-    R = approximate_from G Eps (bit_length (numerator Eps) - bit_length (denominator Eps) - 4) 64 no_run.
+    R = approximate_from G Eps (bit_length (numerator Eps) - bit_length (denominator Eps) - 4) (_\ 0) 64 no_run.
 -- precise_to_decimal G N: such a number to N decimal places, wrong by less than one unit of the last one
 func precise_to_decimal  (precise -> o) -> int -> string.
 repeats precise_to_decimal.
@@ -313,16 +313,17 @@ precise_to_decimal G N = S :-
     ( approximate G (ratio 1 10 ^ (N + 1)) = between Lo Hi -> S = rational_to_decimal ((Lo + Hi) / ratio 2 1) N
     ; error "precise_to_decimal: 2^20 bits do not suffice, or the goal has no solution" ).
 -- T: a unit of 2^T is at most Eps / 8. The answer is rounded to it. L: the run before, if it came to an end
-private func approximate_from  (precise -> o) -> rational -> int -> int -> run -> enclosure.
-approximate_from G Eps T P L = R :-
+-- Hint P: a guess, after a run with P bits that stopped, or 0
+private func approximate_from  (precise -> o) -> rational -> int -> (int -> int) -> int -> run -> enclosure.
+approximate_from G Eps T Hint P L = R :-
     ( P > most -> R = unknown
     ; buffered 1 C, start (precision P => ( G X -> C ! found X ; C ! none )) H, await H Z,
       ( Z = finished -> C ? found (ball M D E), narrow M D E T Lo Hi,
           ( Hi - Lo =< Eps -> R = between Lo Hi
-          ; W = bit_length D + 1 + E, R = approximate_from G Eps T (more_bits P (W - T - 2) W L) (run P W) )
+          ; W = bit_length D + 1 + E, R = approximate_from G Eps T Hint (more_bits P (W - T - 2) W L) (run P W) )
       ; Z = failed Why, Why = too_few ->
           ( P = 64, trial G W, K = W - T - 2, N = 64 + K + K div 32 + 16, N > 64, N =< most -> true ; N = 2 * P ),
-          R = approximate_from G Eps T N no_run
+          Q = Hint P, R = approximate_from G Eps T Hint (if N < Q, Q =< most then Q else N) no_run
       ; Z = failed Why, error Why ) ).
 -- A run that stops does not say how many bits it takes, and with twice as many the last run may have far too many. trial G W: with
 -- 64 bits the ball would be about 2^W wide, if errors could grow without end. The computation goes on with numbers that mean
@@ -340,6 +341,7 @@ most = 1048576.
 -- which it asks for with graph_known F P; and always the same number, for a ball is used again later
 kind creal_node  type.
 private kind creal_run  type.
+private kind creal_watch  type.
 extern runtime {
     private type node_known    creal_node -> int -> precise -> o = "edoxa_node_known".  -- computed with so many bits or more
     private type node_keep     creal_node -> int -> precise -> o = "edoxa_node_keep".
@@ -349,6 +351,9 @@ extern runtime {
     private func node_next    creal_run -> creal_node = "edoxa_node_next".
     private type node_give    creal_run -> int -> precise -> o = "edoxa_node_give".          -- its ball, good for so many bits
     private func node_result  creal_run -> precise = "edoxa_node_result".
+    private func new_watch    int -> creal_watch = "edoxa_node_new_watch".
+    private type node_watch   creal_run -> creal_watch -> int -> o = "edoxa_node_watch".   -- the run, with so many bits, writes down there how far it is
+    private func node_hint    creal_watch -> int -> int -> int = "edoxa_node_hint".        -- how many bits to try, or 0
     private type node_asked_for  creal_node -> o = "edoxa_node_asked_for".
     private type node_asked    creal_node -> int -> int -> list creal_node -> list int -> o = "edoxa_node_asked".  -- what is not known, operands first, and with how many bits
     -- the same as compute_one, for all up to the first that is not + - * / and the like: it and those after it are left, or the last ball is given
@@ -360,6 +365,9 @@ extern runtime {
     type graph_inside  creal_node -> o = "edoxa_node_inside".  -- says that nothing is
     private type node_clean    creal_node -> o = "edoxa_node_clean".  -- only the ball of this one is kept, below it
 }
+-- The same for the number that a request is for: W keeps how far each run came
+private func watched_value  creal_watch -> (int -> creal_node -> precise) -> creal_node -> precise.
+watched_value W F N = X :- P = bits_or_trial, ( node_known N P B -> X = B ; R = node_plan N P, node_watch R W P, X = compute_run F P R ).
 func graph_value  (int -> creal_node -> precise) -> creal_node -> precise.
 graph_value F N = graph_known F bits_or_trial N.
 func graph_known  (int -> creal_node -> precise) -> int -> creal_node -> precise.
@@ -480,11 +488,12 @@ graph_approximate F N Eps = R :-
 private func from_known  (int -> creal_node -> precise) -> creal_node -> rational -> int -> int -> enclosure.
 repeats from_known.
 from_known F N Eps T P = R :-
+    W0 = new_watch 0, G = (x\ x = watched_value W0 F N), Hint = (p\ node_hint W0 p T),
     ( node_known N P (ball M D E) ->
         narrow M D E T Lo Hi,
         ( Hi - Lo =< Eps -> R = between Lo Hi
-        ; W = bit_length D + 1 + E, R = approximate_from (x\ x = graph_value F N) Eps T (more_bits P (W - T - 2) W no_run) (run P W) )
-    ; R = approximate_from (x\ x = graph_value F N) Eps T P no_run ).
+        ; W = bit_length D + 1 + E, R = approximate_from G Eps T Hint (more_bits P (W - T - 2) W no_run) (run P W) )
+    ; R = approximate_from G Eps T Hint P no_run ).
 -- For a number with rcons or rtail in it: only as many bits as Eps takes, N; and P are asked for
 private func asked_from  (int -> creal_node -> precise) -> creal_node -> rational -> int -> int -> int -> int -> int -> enclosure.
 asked_from F X Eps T N P Step B = R :-

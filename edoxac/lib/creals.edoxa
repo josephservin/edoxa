@@ -35,8 +35,9 @@ extern runtime {
 private kind link_store  type.
 private kind link ::= link rational rational creal_node.       -- the rcons is H * X + M
 
-func creal  int -> creal.
-creal N = made (new_node (whole N)).
+extern runtime {
+    func creal  int -> creal = "edoxa_creal_whole".     -- as made (new_node (whole N))
+}
 func creal_ratio  rational -> creal.
 creal_ratio Q = made (new_node (fraction Q)).
 private func creal_decimal  string -> int -> creal.  -- creal_decimal "25" (~ 2) is 0.25
@@ -52,6 +53,9 @@ extern runtime {
     func ~    creal -> creal          = "edoxa_creal_neg".
     func -    creal -> creal          = "edoxa_creal_neg".
     func abs  creal -> creal          = "edoxa_creal_abs".
+    func min  creal -> creal -> creal = "edoxa_creal_min".
+    func max  creal -> creal -> creal = "edoxa_creal_max".
+    func sqrt  creal -> creal         = "edoxa_creal_sqrt".
 }
 -- X ^ N for a whole number N, by squaring; X ^ 0 is 1 and does not ask for X. For another exponent: exp (Y * log X), if X > 0
 func ^  creal -> int -> creal.
@@ -60,12 +64,6 @@ private func raised  creal -> int -> creal.                -- N > 0
 raised X N = Z :-
     ( N = 1 -> Z = X
     ; Y = raised X (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
-func min  creal -> creal -> creal.
-min (made X) (made Y) = made (new_node (smaller X Y)).
-func max  creal -> creal -> creal.
-max (made X) (made Y) = made (new_node (larger X Y)).
-func sqrt  creal -> creal.
-sqrt (made X) = made (new_node (root X)).
 func exp  creal -> creal.
 exp (made X) = made (new_node (power X)).
 func log  creal -> creal.

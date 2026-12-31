@@ -701,6 +701,46 @@ Ball squareBall(const Ball &x, int64_t bits) { // the same as mulBalls(x, x, bit
 edoxaTerm *mulBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits) {
   return termOf(deref(a) == deref(b) ? squareBall(getBall(a), bits) : mulBalls(getBall(a), getBall(b), bits), a);
 }
+// A positive number, about f * 2^e
+struct Rough {
+  double f;
+  int64_t e;
+};
+Rough roughly(const Mag &m) { // cut off after 53 bits or more: too small by less than 2^-52 of it
+  size_t n = m.size();
+  double f = (double)(m[n - 1] >> 11) * 0x1p-53;
+  int64_t e = 64 * (int64_t)n;
+  if (f < 0x1p-11) { // few bits in the first limb
+    f = (double)m[n - 1] * 0x1p-64 + (n > 1 ? (double)(m[n - 2] >> 11) * 0x1p-117 : 0);
+  }
+  return {f, e};
+}
+// The error of the quotient in divBalls, (|M| S + |N| R) 2^k / (|N| (|N| - S)) rounded up; or 0 if it is not plain from the first
+// digits, which is rare. Exactly, it takes a product and a division with all digits, as much work as the quotient itself
+uint64_t errorOfQuotient(const Ball &x, const Ball &y, int64_t k) {
+  constexpr double Sure = 0x1p-44; // all errors here together are below 2^-46 of the result
+  if (x.m.m.empty() || lengthOf(y.m.m) < 192 || y.r.size() > 1 || x.r.size() > 1 || (y.r.empty() && x.r.empty())) {
+    return 0; // |N| - S is N, but for less than 2^-120 of it
+  }
+  const Rough n = roughly(y.m.m), m = roughly(x.m.m);
+  const double r = x.r.empty() ? 0 : (double)x.r[0], s = y.r.empty() ? 0 : (double)y.r[0];
+  // m s / n^2 and r / n, with their exponents made small again
+  const int64_t e1 = m.e - 2 * n.e + k, e2 = k - n.e;
+  if (std::abs(e1) > 900 || std::abs(e2) > 900) {
+    return 0;
+  }
+  const double v = std::ldexp(m.f * s / (n.f * n.f), (int)e1) + std::ldexp(r / n.f, (int)e2);
+  if (!(v > 0x1p-40 && v < 0x1p40)) {
+    return 0;
+  }
+  const double low = std::ceil(v * (1 - Sure)), high = std::ceil(v * (1 + Sure));
+  return low == high ? (uint64_t)low : 0;
+}
+
+// How many bits of a quotient mean something, if b is an operand: more of them would be work for nothing. The error of the quotient
+// still has about 35 bits, more than roundTo leaves of it
+int64_t goodBits(const Ball &b, int64_t bits) { return b.r.empty() ? bits : std::min(bits, lengthOf(b.m.m) - lengthOf(b.r) + 34); }
+
 // The distance of (M +- R) / (N +- S) to M / N is at most (|M| S + |N| R) / (|N| (|N| - S))
 Ball divBalls(const Ball &x, const Ball &y, int64_t bits) {
   Ball z;
@@ -710,12 +750,15 @@ Ball divBalls(const Ball &x, const Ball &y, int64_t bits) {
   if (bits < 0 ? y.m.m.empty() : cmpMag(y.m.m, y.r) <= 0) {
     tooFew();
   }
-  int64_t k = std::max<int64_t>(0, std::abs(bits) + lengthOf(y.m.m) - lengthOf(x.m.m) + 2);
+  int64_t k = std::max<int64_t>(0, (bits < 0 ? -bits : std::min(goodBits(x, bits), goodBits(y, bits))) + lengthOf(y.m.m) - lengthOf(x.m.m) + 2);
   Mag rest;
   divMag(magnitudeShifted(x.m.m, k), y.m.m, z.m.m, rest);
   z.m.neg = x.m.neg != y.m.neg && !z.m.m.empty();
-  Mag t = magnitudeShifted(addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r)), k);
-  if (!t.empty()) { // divided, and rounded up
+  const uint64_t near = bits > 0 ? errorOfQuotient(x, y, k) : 0;
+  Mag t = near ? Mag() : magnitudeShifted(addMag(mulMag(x.m.m, y.r), mulMag(y.m.m, x.r)), k);
+  if (near) {
+    z.r = {near};
+  } else if (!t.empty()) { // divided, and rounded up
     Mag d = mulMag(y.m.m, bits < 0 ? y.m.m : subMag(y.m.m, y.r)), over;
     divMag(t, d, z.r, over);
     if (!over.empty()) {
@@ -774,10 +817,8 @@ edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like) {
   return d == 1 ? termOf(Ball{ofInt(n), {}, 0}, like) : divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits, like);
 }
 
-// The balls of a run (nodes.cc), as words in the heap: how many limbs there is room for, E, whether M is negative, the numbers of limbs of
-// M and of R, and these. An operation overwrites the ball that its place had, so a long run leaves no garbage. The terms stay out of it
+// The balls of a run (nodes.cc), as words in the heap (RawHead in rt.h). An operation overwrites the ball that its place had, so a long run leaves no garbage. The terms stay out of it
 namespace {
-constexpr size_t RawHead = 5;
 Ball unpack(const BallArg &a) {
   if (!a.words) {
     return {ofInt(a.whole), {}, 0};

@@ -6,7 +6,7 @@ computation is any function from the number of bits (or n) to a ball or a stop. 
 
 * `limit_sound`      if every F n is within 2^-n of x, and the balls of F hold F n, the ball of `limit` holds x
 * `approx_sound`     **the interval of `approximate` holds a number for which the goal holds, and is no wider than Eps**.
-                     The result of the trial run is any number here, so it cannot spoil an answer
+                     The result of the trial run and the hints are any numbers here, so they cannot spoil an answer
 * `approx_ends`      the loop comes to an end: each run has more bits than the one before, up to 2^20
 
 That G only computes, and so means the same in each run, is an assumption; the compiler checks it. If G has no solution,
@@ -64,14 +64,19 @@ def moreBits (p k w : Int) (last : Option (Int × Int)) : Int :=
     | none => p + k + len k.natAbs + 8
   if p < most then Min.min n most else n
 
-/-- The number of bits after a run that stopped. -/
-def afterStop (p t : Int) (trial : Option Int) : Int :=
+/-- The number of bits after a run that stopped, without a hint. -/
+def afterTrial (p t : Int) (trial : Option Int) : Int :=
   match trial with
   | some w =>
     let k := w - t - 2
     let n := 64 + k + k / 32 + 16
     if p = 64 ∧ 64 < n ∧ n ≤ most then n else 2 * p
   | none => 2 * p
+
+/-- The same with one: for a graph, how far two runs came before they stopped tells how many bits the rest takes, about. -/
+def afterStop (p t : Int) (trial : Option Int) (hint : Int) : Int :=
+  let n := afterTrial p t trial
+  if n < hint ∧ hint ≤ most then hint else n
 
 inductive Answer where
   | between (i : Interval)
@@ -80,7 +85,7 @@ inductive Answer where
   | unfinished
 
 /-- `approximate_from`. After `fuel` runs it is unfinished; `approx_ends` says that this does not happen. -/
-def approxFrom (run : Int → Result Ball) (trial : Option Int) (eps : Eps) (t : Int) :
+def approxFrom (run : Int → Result Ball) (trial : Option Int) (eps : Eps) (t : Int) (hint : Int → Int) :
     Nat → Int → Option (Int × Int) → Answer
   | 0, _, _ => .unfinished
   | fuel + 1, p, last =>
@@ -91,15 +96,16 @@ def approxFrom (run : Int → Result Ball) (trial : Option Int) (eps : Eps) (t :
         if i.within eps then .between i
         else
           let w := len b.r + 1 + b.e
-          approxFrom run trial eps t fuel (moreBits p (w - t - 2) w last) (some (p, w))
-      | .error .tooFew => approxFrom run trial eps t fuel (afterStop p t trial) none
+          approxFrom run trial eps t hint fuel (moreBits p (w - t - 2) w last) (some (p, w))
+      | .error .tooFew => approxFrom run trial eps t hint fuel (afterStop p t trial (hint p)) none
       | .error s => .stopped s
 
 def Eps.unit (eps : Eps) : Int := len eps.num - len eps.den - 4
 
-/-- `approximate`: `run p` is what the goal computes with p bits, `trial` the width in the trial run, if it came to an end. -/
-def approx (run : Int → Result Ball) (trial : Option Int) (eps : Eps) : Answer :=
-  approxFrom run trial eps eps.unit (most.toNat + 1) 64 none
+/-- `approximate`: `run p` is what the goal computes with p bits, `trial` the width in the trial run, if it came to an end;
+`hint p` a guess after a run with p bits that stopped (only for the numbers of creals). -/
+def approx (run : Int → Result Ball) (trial : Option Int) (eps : Eps) (hint : Int → Int := fun _ => 0) : Answer :=
+  approxFrom run trial eps eps.unit hint (most.toNat + 1) 64 none
 
 /-! ### `limit` -/
 
@@ -187,8 +193,8 @@ theorem within_width {i : Interval} {eps : Eps} (h : i.within eps) :
     grind
 
 theorem approxFrom_sound {S : K → Prop} {run : Int → Result Ball} (hr : ∀ p b, run p = .ok b → ∃ x, S x ∧ Holds x b)
-    {trial : Option Int} {eps : Eps} {t : Int} (fuel : Nat) (p : Int) (last : Option (Int × Int)) {i : Interval}
-    (h : approxFrom run trial eps t fuel p last = .between i) :
+    {trial : Option Int} {eps : Eps} {t : Int} {hint : Int → Int} (fuel : Nat) (p : Int) (last : Option (Int × Int)) {i : Interval}
+    (h : approxFrom run trial eps t hint fuel p last = .between i) :
     i.within eps ∧ ∃ x, S x ∧ (i.lo : K) * 2 ^ i.f ≤ x ∧ x ≤ (i.hi : K) * 2 ^ i.f := by
   induction fuel generalizing p last with
   | zero => cases h
@@ -208,9 +214,9 @@ theorem approxFrom_sound {S : K → Prop} {run : Int → Result Ball} (hr : ∀ 
     · exact ih _ _ h
     · cases h
 
-/-- S x: the goal holds for x. Whatever the trial says, an interval that is found holds such an x, and Hi - Lo <= Eps. -/
+/-- S x: the goal holds for x. Whatever the trial and the hints say, an interval that is found holds such an x, and Hi - Lo <= Eps. -/
 theorem approx_sound {S : K → Prop} {run : Int → Result Ball} (hr : ∀ p b, run p = .ok b → ∃ x, S x ∧ Holds x b)
-    (trial : Option Int) {eps : Eps} {i : Interval} (h : approx run trial eps = .between i) :
+    (trial : Option Int) {eps : Eps} (hint : Int → Int) {i : Interval} (h : approx run trial eps hint = .between i) :
     (∃ x, S x ∧ (i.lo : K) * 2 ^ i.f ≤ x ∧ x ≤ (i.hi : K) * 2 ^ i.f) ∧
       ((i.hi : K) * 2 ^ i.f - (i.lo : K) * 2 ^ i.f) * ((eps.den : Int) : K) ≤ ((eps.num : Int) : K) := by
   have := approxFrom_sound hr _ _ _ h
@@ -323,11 +329,14 @@ theorem missing {eps : Eps} (hn : 0 < eps.num) {b : Ball} (h : ¬(narrow b eps.u
     rw [Int.add_mul] at this
     omega
 
-theorem afterStop_more {p t : Int} {trial : Option Int} (h : 64 ≤ p) : p < afterStop p t trial := by
+theorem afterStop_more {p t : Int} {trial : Option Int} {hint : Int} (h : 64 ≤ p) : p < afterStop p t trial hint := by
+  have : p < afterTrial p t trial := by
+    unfold afterTrial
+    split
+    · dsimp only; split <;> omega
+    · omega
   unfold afterStop
-  split
-  · dsimp only; split <;> omega
-  · omega
+  dsimp only; split <;> omega
 
 theorem moreBits_more {p k w : Int} {last : Option (Int × Int)} (h : 64 ≤ p) (hp : p ≤ most) (hk : 1 ≤ k)
     (hl : ∀ p0 w0, last = some (p0, w0) → p0 < p) : p < moreBits p k w last := by
@@ -346,10 +355,10 @@ theorem moreBits_more {p k w : Int} {last : Option (Int × Int)} (h : 64 ≤ p) 
         Int.ediv_nonneg (Int.mul_nonneg (by omega) (by omega)) (by omega)
       split <;> omega
 
-theorem approxFrom_ends {run : Int → Result Ball} {trial : Option Int} {eps : Eps} (hn : 0 < eps.num)
+theorem approxFrom_ends {run : Int → Result Ball} {trial : Option Int} {eps : Eps} {hint : Int → Int} (hn : 0 < eps.num)
     (fuel : Nat) (p : Int) (last : Option (Int × Int)) (h : 64 ≤ p) (hf : most + 1 < p + fuel)
     (hl : ∀ p0 w0, last = some (p0, w0) → p0 < p) :
-    approxFrom run trial eps eps.unit fuel p last ≠ .unfinished ∨ fuel = 0 := by
+    approxFrom run trial eps eps.unit hint fuel p last ≠ .unfinished ∨ fuel = 0 := by
   induction fuel generalizing p last with
   | zero => exact .inr rfl
   | succ fuel ih =>
@@ -359,7 +368,7 @@ theorem approxFrom_ends {run : Int → Result Ball} {trial : Option Int} {eps : 
     · intro c; cases c
     next pm =>
     have go : ∀ q l, p < q → (∀ p0 w0, l = some (p0, w0) → p0 < q) →
-        approxFrom run trial eps eps.unit fuel q l ≠ .unfinished := by
+        approxFrom run trial eps eps.unit hint fuel q l ≠ .unfinished := by
       intro q l pq hl
       rcases ih q l (by omega) (by omega) hl with g | g
       · exact g
@@ -377,9 +386,9 @@ theorem approxFrom_ends {run : Int → Result Ball} {trial : Option Int} {eps : 
     · intro c; cases c
 
 /-- `approximate` ends if each run of the goal does: with an interval, with `unknown`, or with an error. -/
-theorem approx_ends (run : Int → Result Ball) (trial : Option Int) {eps : Eps} (hn : 0 < eps.num) :
-    approx run trial eps ≠ .unfinished := by
-  rcases approxFrom_ends (run := run) (trial := trial) hn (most.toNat + 1) 64 none (by decide) (by decide)
+theorem approx_ends (run : Int → Result Ball) (trial : Option Int) {eps : Eps} (hint : Int → Int) (hn : 0 < eps.num) :
+    approx run trial eps hint ≠ .unfinished := by
+  rcases approxFrom_ends (run := run) (trial := trial) (hint := hint) hn (most.toNat + 1) 64 none (by decide) (by decide)
     (by intro _ _ e; cases e) with h | h
   · exact h
   · omega

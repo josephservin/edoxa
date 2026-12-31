@@ -27,7 +27,7 @@ enum edoxaTag : int32_t {
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
-enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE, HD_CHOICES, HD_PLAN };
+enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE, HD_CHOICES, HD_PLAN, HD_WATCH };
 
 struct Channel;
 struct Env;
@@ -291,6 +291,7 @@ bool shortFraction(edoxaTerm *t, int64_t &n, int64_t &d); // false if t is anoth
 edoxaTerm *fractionTerm(int64_t n, int64_t d);
 // The same for the runs of nodes.cc, whose balls are words in the heap and no terms. room: where there is a ball already, to be overwritten if
 // it is large enough, or null. What they return is to be used from then on
+constexpr size_t RawHead = 5; // how many limbs there is room for, E, whether M is negative, the numbers of limbs of M and of R; then these
 struct BallArg {
   const uint64_t *words; // or null: the point whole
   int64_t whole;

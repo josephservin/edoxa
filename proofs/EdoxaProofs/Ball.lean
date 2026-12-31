@@ -100,12 +100,15 @@ def sub (x y : Ball) (p : Int) : Result Ball := add x (neg y) p
 def mul (x y : Ball) (p : Int) : Result Ball :=
   round { m := x.m * y.m, r := x.m.natAbs * y.r + y.m.natAbs * x.r + x.r * y.r, e := x.e + y.e } p
 
+/-- `goodBits`: how many bits of a quotient mean something, if b is an operand. -/
+def goodBits (b : Ball) (p : Int) : Int := if b.r = 0 then p else Min.min p (len b.m.natAbs - len b.r + 34)
+
 /-- `edoxa_ball_div`. -/
 def div (x y : Ball) (p : Int) : Result Ball :=
   if y.isZero then .error .zeroDivisor
   else if y.m.natAbs ≤ y.r then .error .tooFew
   else
-    let k := (Max.max 0 (p + len y.m.natAbs - len x.m.natAbs + 2)).toNat
+    let k := (Max.max 0 (Min.min (goodBits x p) (goodBits y p) + len y.m.natAbs - len x.m.natAbs + 2)).toNat
     let a := x.m * 2 ^ k
     let t := (x.m.natAbs * y.r + y.m.natAbs * x.r) * 2 ^ k
     let d := y.m.natAbs * (y.m.natAbs - y.r)
@@ -181,8 +184,9 @@ theorem mul_fits {e f k n : Int} (he : Small e) (hf : Small f) (hk : Short k) (h
   simp only [Small, Short, Fits, maxExponent] at *
   omega
 
-/-- `edoxa_ball_div`: the digits added to the dividend, and the exponent. -/
-theorem div_fits {e f l n p : Int} (he : Small e) (hf : Small f) (hl : Short l) (hn : Short n) (hp : Short p) :
+/-- `edoxa_ball_div`: the digits added to the dividend, and the exponent. Here p may be `goodBits`. -/
+theorem div_fits {e f l n p : Int} (he : Small e) (hf : Small f) (hl : Short l) (hn : Short n)
+    (hp : -2 ^ 33 ≤ p ∧ p < 2 ^ 33) :
     let k := Max.max 0 (p + n - l + 2)
     Fits (p + n - l + 2) ∧ Fits (-f) ∧ Fits (e + -f) ∧ Fits (e + -f + -k) := by
   simp only [Small, Short, Fits, maxExponent] at *
@@ -522,7 +526,7 @@ theorem div_sound {x y : K} {a b c : Ball} {p : Int} (hx : Holds x a) (hy : Hold
   have yn : v * 2 ^ b.e ≠ 0 := by
     intro z; rcases Field.of_mul_eq_zero z with z | z <;> grind
   refine ⟨yn, round_sound ?_ r⟩
-  generalize (Max.max 0 (p + len b.m.natAbs - len a.m.natAbs + 2)).toNat = k
+  generalize (Max.max 0 (Min.min (goodBits a p) (goodBits b p) + len b.m.natAbs - len a.m.natAbs + 2)).toNat = k
   have P := pow_pos (K := K) k
   refine holds_iff.mpr ⟨u * 2 ^ k / v, ?_, ?_⟩
   · -- the exponents

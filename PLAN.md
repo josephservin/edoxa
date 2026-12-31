@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.13 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 5.3 times faster in long loops with short numbers (harmonic sum, nested roots), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.13 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 4.2 times faster (Simpson's rule), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1163,6 +1163,26 @@ The sum of a million terms, the sum of 100,000 roots, nested roots and Fibonacci
 **Goal.** Ackermann 2 80 in less than 0.4 ms, that is less than five times the time of iRRAM; no other program slower by more than 5%. After steps 1 and 2 it takes 0.38 to 0.47 ms at best, about 4.5 times iRRAM; after step 3 0.25 ms, 2.8 times: reached.
 
 **What it does not do.** iRRAM computes with one global precision and starts the whole program again when it does not suffice. So a real number there is little more than two machine numbers on the stack. A `creal` can be kept, sent and asked again, so it stays an object of the heap. A factor of two to four on such programs will probably remain.
+
+### Long loops with `creal`
+
+*Status: built 2026-12-30, asked for by the user on that day.* In the race, iRRAM was up to 5.3 times faster in long loops with short numbers. Three causes, each found by measuring:
+
+1. *A run with 65 to 120 bits computed with long integers*, although 20 places after 100,000 steps take about 100 bits, and each root went back to the library. Now `edoxac/runtime/ball128.h` does `+ - * /`, `min`, `max` and `sqrt` in machine numbers, the same balls to the last bit; where something does not fit, the long way is taken.
+2. *A quotient had all bits of the run*, also if its operands were good for fewer (`goodBits` in `edoxac/runtime/bigint.cc`). The rule is in the Lean model too (`goodBits` in `Ball.lean`); the proof did not depend on the number of digits.
+3. *Too many runs*, where the trial run is misled. Now a run writes down how far it came (`Watch`, `node_hint` in `edoxac/runtime/nodes.cc`), and two that stopped tell how many bits to try, eight times as many at most. In `Loop.lean` such a hint is any number.
+
+And `creal N`, `min`, `max` and `sqrt` make their node without a formula, as `+` does.
+
+| | before | now | iRRAM |
+|---|---:|---:|---:|
+| harmonic sum, 100,000 terms, ms | 59.9 | 23.4 | 10.8 |
+| 10,000 nested roots, ms | 17.7 | 2.85 | 3.29 |
+| sorting 10,000 roots, ms | 30.5 | 15.6 | 55.5 |
+| Muller, 1,000 steps, ms | 23.1 | 6.7 | 5.4 |
+| Muller, 10,000 steps, ms | 3,720 | 1,127 | 1,296 |
+
+*Checked:* 11 million random operations against GMP (`edoxac/tests/ball128_test.cc`; run it after each change of `ball128.h`), `edoxac/tests/short_runs_test.edoxa`, three deliberate mistakes noticed; all suites. *What is left:* `exp` with few places (Simpson's rule 4.2 times slower), Ackermann (3), and the memory of the graph (47 MB for 100,000 terms).
 
 ### Numbers given by a cut
 

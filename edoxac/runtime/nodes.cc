@@ -17,6 +17,7 @@
 //
 // The arithmetic nodes, H * X + M among them, are computed here (node_go, node_advance), all others in Edoxa. So a formula with one of the names in Operations
 // has to mean what it says, whichever module it is from.
+#include "ball128.h"
 #include "ball64.h"
 #include "rt.h"
 
@@ -485,14 +486,15 @@ static edoxaTerm *madeOf(Node *N) {
 }
 // Y is null for an operation with one operand; cid is its constructor in lib/creals.edoxa
 static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
-  Node *N = folded(op, X, Y ? Y : X);
+  const bool simple = op != '<' && op != '>' && op != 'v'; // those only have a first ball, see Operation
+  Node *N = simple ? folded(op, X, Y ? Y : X) : nullptr;
   if (!N) {
     N = newNode();
     N->cid = cid;
     N->arity = Y ? 2 : 1;
     N->arg[0] = X->term();
     N->arg[1] = Y ? Y->term() : nullptr;
-    N->simple = op;
+    N->simple = simple ? op : 0;
     N->careful = Y ? std::max(X->careful, Y->careful) : X->careful;
     makeFirst(N, op);
   }
@@ -522,6 +524,17 @@ CREAL2(edoxa_creal_mul, '*', "times", 4)
 CREAL2(edoxa_creal_div, '/', "over", 5)
 CREAL1(edoxa_creal_neg, '~', "negated", 6)
 CREAL1(edoxa_creal_abs, '|', "absolute", 7)
+CREAL2(edoxa_creal_min, '<', "smaller", 8)
+CREAL2(edoxa_creal_max, '>', "larger", 9)
+CREAL1(edoxa_creal_sqrt, 'v', "root", 10)
+EDOXA_FN edoxa_creal_whole_n(int64_t n, edoxaTerm **out) {
+  *out = madeOf(constantNode(n, 1));
+  return 1;
+}
+EDOXA_FN edoxa_creal_whole(edoxaTerm **a) {
+  edoxaTerm *r;
+  return edoxa_creal_whole_n(edoxa_int_value(deref(a[0])), &r) && edoxa_unify(a[1], r);
+}
 #undef CREAL1
 #undef CREAL2
 
@@ -738,6 +751,11 @@ EDOXA_FN edoxa_node_bits(edoxaTerm **a) {
 // asked for before; and for a moment the operands of a node that Edoxa computes. PLAN.md, "Smaller and faster creal", step 4
 namespace {
 
+// How far the last two runs of a request came before they stopped, if they did
+struct Watch {
+  int64_t bitsBefore, atBefore, bits, at, count;
+};
+
 struct Plan {
   Node *root;        // on it hang all the others
   Node **order;      // no pointers for the collector
@@ -745,6 +763,7 @@ struct Plan {
   uint64_t **balls;  // see rawOperation. A free place keeps its words, for the next ball
   uint32_t *free;    // a stack of places
   edoxaTerm *result; // the ball of root, at the end
+  Watch *watch;      // or null
   uint32_t count, at, top;
   uint8_t lent;      // operands whose balls are in their slots only for the node that is computed now
   static constexpr uint32_t LAST = 1u << 31, INLINE = LAST - 1; // INLINE: a whole number, whose ball is made when it is needed
@@ -890,6 +909,44 @@ EDOXA_FN edoxa_node_plan(edoxaTerm **a) {
   return edoxa_unify(a[2], handle);
 }
 
+static Watch *watchArg(edoxaTerm *t) {
+  t = deref(t);
+  if (t->tag != T_HANDLE || t->ctor() != HD_WATCH) {
+    edoxa_fatal("expected what is known of the runs, found " + showTerm(t));
+  }
+  return (Watch *)const_cast<char *>(t->cname);
+}
+// node_new_watch 0 W
+EDOXA_FN edoxa_node_new_watch(edoxaTerm **a) {
+  Watch *W = (Watch *)heapAlloc(H_DATA, sizeof(Watch));
+  *W = {};
+  return edoxa_unify(a[1], newHandle(HD_WATCH, 0, W));
+}
+// node_watch R W P: the run R, with P bits, writes into W how far it is. A trial does not, for it has other numbers
+EDOXA_FN edoxa_node_watch(edoxaTerm **a) {
+  Plan *R = planArg(a[0]);
+  Watch *W = watchArg(a[1]);
+  if (int64_t P = bitsArg(a[2]); P > 0) {
+    *W = {W->bits, W->at, P, 0, R->count};
+    R->watch = W;
+    edoxa_remember(&R->watch);
+  }
+  return 1;
+}
+// node_hint W P T Q: after a run with P bits that stopped, Q bits may do for an error of 2^T. In a long loop each step costs about as many
+// bits as the one before, so the steps that the last bits have won tell what the rest takes; and a few to spare. As the steps may
+// differ, no more than 8 P. Or 0: it cannot be said
+EDOXA_FN edoxa_node_hint(edoxaTerm **a) {
+  const Watch W = *watchArg(a[0]);
+  const int64_t P = bitsArg(a[1]), T = edoxa_int_value(deref(a[2])), won = W.at - W.atBefore, more = W.bits - W.bitsBefore;
+  int64_t Q = 0;
+  if (W.bits == P && W.bitsBefore > 0 && more > 0 && won >= 8) {
+    const double all = (double)P + (double)(W.count - W.at) * (double)more / (double)won;
+    Q = (int64_t)std::min(all * 1.0625 + 16 + (double)std::max<int64_t>(0, -T), 8.0 * (double)P);
+  }
+  return edoxa_unify(a[3], edoxa_int(Q));
+}
+
 // The places of the last operands of the node that is computed now are free again. Then a place for its own ball
 static uint64_t *&ownPlace(Plan *R) {
   const uint32_t *places = R->places + 2 * R->at;
@@ -910,6 +967,58 @@ static void keepBall(Plan *R, edoxaTerm *ball, int64_t good) {
   keep(N, good, ball);
 }
 
+// Most runs have no more than 120 bits, and compute with machine numbers (ball128.h) as long as all fits
+static bool shortBall(const BallArg &a, Ball128 &b) {
+  if (!a.words) {
+    b = ball128::whole(a.whole);
+    return true;
+  }
+  const uint64_t *w = a.words, *m = w + RawHead;
+  const size_t n = w[3];
+  const uint64_t r = w[4] ? m[n] : 0;
+  const int64_t e = (int64_t)w[1];
+  if (n > 2 || w[4] > 1 || r >> 32 || e > ball128::MostExponent || e < -ball128::MostExponent) {
+    return false;
+  }
+  b = {(unsigned __int128)(n > 1 ? m[1] : 0) << 64 | (n ? m[0] : 0), (uint32_t)r, e, w[2] != 0};
+  return !(b.m >> ball128::MostBits);
+}
+// The same words as pack of bigint.cc
+static void storeBall(const Ball128 &b, uint64_t *&room) {
+  constexpr size_t Limbs = 3;
+  if (!room || room[0] < Limbs) {
+    room = (uint64_t *)heapAlloc(H_DATA, (RawHead + Limbs) * sizeof(uint64_t));
+    room[0] = Limbs;
+  }
+  const uint64_t low = (uint64_t)b.m, high = (uint64_t)(b.m >> 64);
+  const size_t n = high ? 2 : low ? 1 : 0;
+  room[1] = (uint64_t)b.e;
+  room[2] = b.neg;
+  room[3] = n;
+  room[4] = b.r != 0;
+  room[RawHead] = low;
+  room[RawHead + 1] = high;
+  if (b.r) {
+    room[RawHead + n] = b.r;
+  }
+}
+static bool shortOperation(char op, const BallArg *a, int64_t bits, Ball128 &z) {
+  Ball128 x, y;
+  if (!shortBall(a[0], x) || (op != 'v' && op != '~' && op != '|' && !shortBall(a[1], y))) {
+    return false;
+  }
+  switch (op) {
+  case '+': return ball128::add(x, y, false, bits, z);
+  case '-': return ball128::add(x, y, true, bits, z);
+  case '*': return ball128::multiply(x, y, bits, z);
+  case '/': return ball128::divide(x, y, bits, z);
+  case '<': return ball128::smaller(x, y, bits, z);
+  case '>': return ball128::larger(x, y, bits, z);
+  case 'v': return ball128::root(x, bits, z);
+  }
+  return false;
+}
+
 // node_go R P B S: goes on with the run R, for P bits by a run that has B. S: 0 all is computed; 1 the next node is not for the runtime: its
 // operands are in their slots, and node_give takes its ball; 2 go on, but others may have their turn first
 EDOXA_FN edoxa_node_go(edoxaTerm **a) {
@@ -918,6 +1027,9 @@ EDOXA_FN edoxa_node_go(edoxaTerm **a) {
   for (int n = 0; R->at < R->count; ++n, ++R->at) {
     if (n == 1000) {
       return edoxa_unify(a[3], edoxa_int(2));
+    }
+    if (R->watch) {
+      R->watch->at = R->at;
     }
     Node *N = R->order[R->at];
     const uint32_t *places = R->places + 2 * R->at;
@@ -932,6 +1044,19 @@ EDOXA_FN edoxa_node_go(edoxaTerm **a) {
       ownPlace(R);
       keepBall(R, N->known(P), Exact);
       continue;
+    }
+    if (bits >= 64 && bits <= ball128::MostBits) {
+      Ball128 z;
+      const char op = constant || N->lrt ? 0 : N->simple ? N->simple : N->arity > 0 ? operationOf(N->cid, N->arity).first : 0;
+      if (constant ? ball128::fraction(N->n, N->d, bits, z) : op && shortOperation(op, x, bits, z)) {
+        uint64_t *&own = ownPlace(R);
+        storeBall(z, own);
+        if (isKept(R)) {
+          edoxaTerm *ball = ballOfRaw(own);
+          keepBall(R, ball, worth(ball, P, bits));
+        }
+        continue;
+      }
     }
     if (constant || (N->simple && !N->lrt && N->simple != 'q')) {
       uint64_t *&own = ownPlace(R); // of an operand, perhaps: the operation reads before it writes

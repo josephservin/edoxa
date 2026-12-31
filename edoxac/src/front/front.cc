@@ -1224,7 +1224,8 @@ public:
                                             "edoxa_big_div", "edoxa_big_mod", "edoxa_big_lt",
                                             "edoxa_big_gt", "edoxa_big_le", "edoxa_big_ge",
                                             "edoxa_creal_add", "edoxa_creal_sub", "edoxa_creal_mul",
-                                            "edoxa_creal_div", "edoxa_creal_neg", "edoxa_creal_abs",
+                                            "edoxa_creal_div", "edoxa_creal_neg", "edoxa_creal_abs", "edoxa_creal_min", "edoxa_creal_max",
+                                            "edoxa_creal_sqrt", "edoxa_creal_whole",
                                             "edoxa_creal_tells"};
     return S.count(Sym);
   }

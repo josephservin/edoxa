@@ -261,11 +261,11 @@ theorem reach_sound {g : Graph} {v : Nat → K} (hv : Valued g v) {s : State} (h
 /-! ### Requests -/
 
 /-- `approximation`: `run p` is the ball for the node i with which the run with p bits ends, in some state that can be reached. The first
-number of bits is any one. -/
+number of bits is any one, and the hints are any numbers. -/
 theorem request_sound {g : Graph} {v : Nat → K} (hv : Valued g v) {i : Nat} {run : Int → Result Ball}
     (hr : ∀ p b, run p = .ok b → 0 < p ∧ ∃ s, Reach g s ∧ s.hand p i b)
-    {trial : Option Int} {eps : Eps} {fuel : Nat} {start : Int} {a : Interval}
-    (h : approxFrom run trial eps eps.unit fuel start none = .between a) :
+    {trial : Option Int} {eps : Eps} {hint : Int → Int} {fuel : Nat} {start : Int} {a : Interval}
+    (h : approxFrom run trial eps eps.unit hint fuel start none = .between a) :
     Defined g v i ∧ ((a.lo : K) * 2 ^ a.f ≤ v i ∧ v i ≤ (a.hi : K) * 2 ^ a.f) ∧
       ((a.hi : K) * 2 ^ a.f - (a.lo : K) * 2 ^ a.f) * ((eps.den : Int) : K) ≤ ((eps.num : Int) : K) := by
   have := approxFrom_sound (S := fun x => x = v i ∧ Defined g v i) (fun p b e => by
@@ -283,9 +283,9 @@ theorem compare_sound {x y lo hi least eps : K} (h1 : lo ≤ x - y) (h2 : x - y 
 
 end
 
-theorem request_ends (run : Int → Result Ball) (trial : Option Int) {eps : Eps} (hn : 0 < eps.num) {start : Int} (h : 64 ≤ start) :
-    approxFrom run trial eps eps.unit (most.toNat + 1) start none ≠ .unfinished := by
-  rcases approxFrom_ends (run := run) (trial := trial) hn (most.toNat + 1) start none h
+theorem request_ends (run : Int → Result Ball) (trial : Option Int) {eps : Eps} (hint : Int → Int) (hn : 0 < eps.num) {start : Int} (h : 64 ≤ start) :
+    approxFrom run trial eps eps.unit hint (most.toNat + 1) start none ≠ .unfinished := by
+  rcases approxFrom_ends (run := run) (trial := trial) (hint := hint) hn (most.toNat + 1) start none h
     (by have : most = 1048576 := rfl; omega) (by intro _ _ e; cases e) with h | h
   · exact h
   · omega

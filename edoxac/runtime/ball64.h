@@ -146,11 +146,12 @@ inline bool multiply(const Ball64 &x, const Ball64 &y, Ball64 &z) {
   return rounded((Wide)x.m * y.m, x.neg != y.neg, (Wide)x.m * y.r + (Wide)y.m * x.r + (Wide)x.r * y.r, (int64_t)x.e + y.e, z);
 }
 
+inline int goodBits(const Ball64 &b) { return b.r ? std::min(64, length(b.m) - length((uint64_t)b.r) + 34) : 64; } // as in bigint.cc
 inline bool divide(const Ball64 &x, const Ball64 &y, Ball64 &z) {
   if (y.m <= y.r) { // 0 may be in it
     return false;
   }
-  const int64_t k = 66 + length(y.m) - length(x.m);
+  const int64_t k = std::max(0, std::min(goodBits(x), goodBits(y)) + 2 + length(y.m) - length(x.m));
   Wide m, r = 0;
   bool rest, over;
   if (!divide(x.m, k, y.m, m, rest)) {

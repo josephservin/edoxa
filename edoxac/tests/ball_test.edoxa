@@ -43,10 +43,14 @@ func times  ball -> ball -> int -> ball.
 times (ball M R E) (ball N S F) P = rounded (M * N) (abs M * S + abs N * R + R * S) (E + F) P.
 
 -- The distance of (M +- R) / (N +- S) to M/N is at most (|M| S + |N| R) / (|N| (|N| - S))
+-- With more bits than the operands are good for, a quotient would only be longer
+func good  integer -> integer -> int -> int.
+good M R P = ( if R = big 0 then P else min P (bit_length M - bit_length R + 34) ).
 func over  ball -> ball -> int -> ball.
 over (ball M R E) (ball N S F) P = X :-
+    L = min (good M R P) (good N S P),
     ( N = big 0, S = big 0 -> error "division by zero" ; abs N =< S -> error too_few ; true ),
-    K = max 0 (P + bit_length N - bit_length M + 2), A = shift M K, Q = A div N,
+    K = max 0 (L + bit_length N - bit_length M + 2), A = shift M K, Q = A div N,
     D = abs N * (abs N - S), T = shift (abs M * S + abs N * R) K,
     ( Q * N = A -> C = big 0 ; C = big 1 ),          -- div cuts off less than 1
     X = rounded Q ((T + D - big 1) div D + C) (E - F - K) P.

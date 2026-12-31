@@ -1,0 +1,82 @@
+-- The runs of a graph with 65 to 120 bits (node_go in runtime/nodes.cc, runtime/ball128.h) against the operations of runtime/bigint.cc: the
+-- same to the last bit. Random graphs of + - * / min max sqrt. tests/ball128_test.cc compares many more, one by one.
+module short_runs_test.
+accumulate integers, rationals, lists.
+
+kind precise  type.
+incomparable precise.
+type ball  integer -> integer -> int -> precise.
+kind node  type.
+kind run  type.
+kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node | negated node | absolute node | root node | smaller node node | larger node node.
+extern runtime {
+    func new_node  formula -> node = "edoxa_node_new".
+    type known  node -> int -> precise -> o = "edoxa_node_known".
+    func plan  node -> int -> run = "edoxa_node_plan".
+    func go  run -> int -> int -> int = "edoxa_node_go".
+    func result  run -> precise = "edoxa_node_result".
+    func ball_add  precise -> precise -> int -> precise = "edoxa_ball_add".
+    func ball_sub  precise -> precise -> int -> precise = "edoxa_ball_sub".
+    func ball_mul  precise -> precise -> int -> precise = "edoxa_ball_mul".
+    func ball_div  precise -> precise -> int -> precise = "edoxa_ball_div".
+    func ball_round  precise -> int -> precise = "edoxa_ball_round".
+}
+func next  int -> int.
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func pick  int -> int -> int.
+pick S N = S div 1024 mod N.
+
+-- min, max and sqrt as lib/precise_reals.edoxa has them, for P bits
+func common  int -> precise -> precise -> int.
+common P (ball M R E) (ball N S F) =
+    ( if (M = 0, R = 0) then F else ( if (N = 0, S = 0) then E else max (min E F) (max (E + bit_length M) (F + bit_length N) - P - 2) ) ).
+type moved  precise -> int -> integer -> integer -> o.
+moved (ball M R E) G M1 R1 :-
+    K = E - G,
+    ( M = 0, R = 0 -> M1 = M, R1 = R
+    ; M1 = shift M K, ( K >= 0 -> R1 = shift R K ; R1 = ~ (shift (~ R) K) + 1 ) ).
+func flipped  precise -> precise.
+flipped (ball M R E) = ball (~ M) R E.
+func lower  int -> precise -> precise -> precise.
+lower P X Y = ball_round (ball (A + B) (B - A) (G - 1)) P :-
+    G = common P X Y, moved X G M R, moved Y G N S, A = min (M - R) (N - S), B = min (M + R) (N + S).
+func rooted  int -> precise -> precise.                       -- for M > R
+rooted P (ball M R E) = ball_round (ball S (((shift R K) + S - 1) div S + C) ((E - K) div 2)) P :-
+    K = 2 * max 0 (P - bit_length M div 2 + 2) + E mod 2, A = shift M K, S = isqrt A, ( S * S = A -> C = big 0 ; C = big 1 ).
+
+-- A number of the graph with its ball
+kind first ::= first node precise.
+type same  precise -> precise -> o.
+same (ball M R E) (ball N S F) :- M = N, R = S, E = F.
+type made  int -> int -> first -> first -> formula -> precise -> o.
+made P K (first X A) (first Y B) F C :-
+    ( K < 3 -> F = plus X Y, C = ball_add A B P ; K < 6 -> F = minus X Y, C = ball_sub A B P
+    ; K < 9 -> F = times X Y, C = ball_mul A B P ; K < 11 -> F = over X Y, C = ball_div A B P
+    ; K = 11 -> F = smaller X Y, C = lower P A B ; K = 12 -> F = larger X Y, C = flipped (lower P (flipped A) (flipped B)) ; F = root X, C = rooted P A ).
+-- Only numbers with a first ball: others may stop the program
+type grow  int -> int -> int -> list first -> int -> int -> int -> int -> o.
+grow P N S L There0 There Bad0 Bad :-
+    ( N = 0 -> There = There0, Bad = Bad0
+    ; length L Len, S1 = next S, S2 = next S1, S3 = next S2, nth (pick S1 Len + 1) L (first X A), nth (pick S2 Len + 1) L (first Y B), K = pick S3 15,
+      ( K < 3 -> F = plus X Y ; K < 6 -> F = minus X Y ; K < 9 -> F = times X Y ; K < 11 -> F = over X Y ; K = 11 -> F = smaller X Y ; K = 12 -> F = larger X Y ; F = root X ), Z = new_node F,
+      ( known Z 64 _ -> made P K (first X A) (first Y B) _ D, R = plan Z P,
+          ( go R P P = 0, C = result R -> ( same C D -> Bad1 = Bad0 ; Bad1 = Bad0 + 1 ), grow P (N - 1) S3 (first Z D :: L) (There0 + 1) There Bad1 Bad
+          ; grow P (N - 1) S3 L There0 There Bad0 Bad )                        -- too long for the short balls: the library would go on
+      ; grow P (N - 1) S3 L There0 There Bad0 Bad ) ).
+func point  integer -> precise.
+point N = ball N 0 0.
+-- hidden behind a sum with 2^-70, as in first_balls_test
+func leaf  int -> int -> int -> first.
+leaf P N D = first Z B :-
+    T = new_node (fraction (ratio 1 1073741824)), T2 = new_node (times T T), T3 = new_node (times T2 (new_node (fraction (ratio 1 1024)))),
+    Z = new_node (plus T3 (new_node (fraction (ratio (big N) (big D))))),
+    A = ball_div (point 1) (point 1073741824) P, A3 = ball_mul (ball_mul A A P) (ball_div (point 1) (point 1024) P) P,
+    B = ball_add A3 (ball_div (point (big N)) (point (big D)) P) P.
+type graphs  int -> int -> int -> int -> int -> int -> o.
+graphs N S T0 T B0 B :-
+    ( N = 0 -> T = T0, B = B0
+    ; P = 65 + pick (next (S + 7)) 56,
+      grow P 40 S [leaf P 3 7, leaf P (~ 5) 11, leaf P 1000003 2, leaf P 17 (pick (next S) 100000 * 2 + 19), leaf P 1 3] T0 T1 B0 B1,
+      graphs (N - 1) (next (S + N)) T1 T B1 B ).
+type main  o.
+main :- graphs 500 1 0 T 0 B, ( T > 12000 -> print "many" ; print T ), printf " runs, %d wrong\n" [i B].
