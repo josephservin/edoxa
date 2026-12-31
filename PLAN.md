@@ -1038,7 +1038,7 @@ The answers agree. The tests give 438 passed and 5 failed; the five are `integer
 1. *The short form in the runtime.* `get`, `termOf`, the comparisons, the standard order and the list above. No change in the compiler. A test program runs each operation on numbers near the borders and compares with the long way.
 2. *Operations inline.* `+`, `-`, `*`, `<` and the other comparisons: two short arguments and no overflow are done in place, everything else calls the runtime. The compiler already does this for `str_byte` (`inlineForeign`). `S < 0` gained little in the prototype; find out why.
 3. *Literals.* A literal that fits is the cell itself instead of a constant that is kept and looked up, so `N = 0` is one comparison.
-4. *Long numbers.* X + X with 65,536 bits takes 1,745 ns against 329 in GMP, and 2 X + 3 takes 3,539 against 669: about five times. The bytes are turned around and copied on the way in and on the way out, and there are temporary numbers besides. Instead: words of 64 bits, the lowest first, in one object of the heap, read where they are and written directly into the new object. The order of the bytes then no longer gives the order of the numbers, so `compareTerms` and `edoxa_unify` need a case for them. This is the largest change and has no prototype yet; it needs one before it is built.
+4. *Long numbers.* X + X with 65,536 bits takes 1,745 ns against 329 in GMP, and 2 X + 3 takes 3,539 against 669: about five times. The bytes are turned around and copied on the way in and on the way out, and there are temporary numbers besides. Instead: words of 64 bits, the lowest first, in one object of the heap, read where they are and written directly into the new object. The order of the bytes then no longer gives the order of the numbers, so `compareTerms` needs a case for them.
 
 **Built: steps 1 to 3.** The same measurements, the last row from the race, the median of 5:
 
@@ -1056,6 +1056,27 @@ The answers agree. The tests give 438 passed and 5 failed; the five are `integer
 - *The test* (`tests/short_integers_test.edoxa`) needs no second way in the runtime: X + Y is compared with (X + K) + (Y - K) for K = 2^200, and so on for the other operations. It takes 24 numbers at the borders in all pairs and signs, and 4,096 random pairs of 9 to 72 bits, and checks also the order, `sort` and the keys of maps.
 
 Steps 1 to 3 belong together and are worth it alone. Step 4 is independent of them and touches the balls of `creal`, whose mantissas are the same long numbers.
+
+**What the prototype of step 4 shows** (2026-12-30, outside the repository, not built in):
+
+| nanoseconds | before | prototype | GMP |
+|---|---:|---:|---:|
+| X + X, 100 bits | 42 | 19 | 22 |
+| X + X, 1,000 bits | 116 | 20 | 24 |
+| X + X, 8,000 bits | 281 | 56 | 50 |
+| X + X, 65,536 bits | 1,775 | 430 | 327 |
+| 2 X + 3, 1,000 bits | 199 | 43 | 29 |
+| 2 X + 3, 8,000 bits | 474 | 106 | 117 |
+| 2 X + 3, 65,536 bits | 3,344 | 826 | 621 |
+
+GMP makes and frees a number for each result here, as Edoxa does. Ackermann 4 2 in the race goes from 125-145 ms to 58 ms (GMP, which changes one number in place: 9.7), the exact logistic map from 8.4 to 7.5 ms. The cases with `creal` do not change.
+
+- *The representation is simpler than expected.* `$big` keeps its string: the words, the lowest first, and one last byte for the sign. Equal numbers have equal strings, so `edoxa_unify`, maps and hashes need nothing; only `compareTerms` asks `compareBig`.
+- *`+`, `-` and `*` read the words where they are and write into the new string.* All other operations still copy (`get`, `termOf`), but no longer turn the bytes around. They can follow one by one, where a measurement asks for it.
+- *The heap was a part of the problem.* An object of more than 8 KB took a block of 64 KB of its own, so numbers just above 65,536 bits caused eight times as many collections. Classes of 7, 6, 5, 4, 3 and 2 objects in a block (up to 32 KB) take 2 X + 3 from 1,400 to 990 ns; a product by one word without the general way takes it to 826.
+- *Correct as far as tested:* a random program of 6,000 rounds with numbers of 1 to 70,000 bits and all operations gives the same checksum as the present version. All 444 tests pass.
+
+*To do when it is built:* the debugger (`show_big` in `debug/edoxa_lldb.py`) reads the old bytes; a test for the order of long numbers with the same length and different signs; the size classes as a commit of their own, since they concern all objects.
 
 **Goal.** After step 3: Ackermann 3 9 in less than 150 ms in the race, faster than GMP. After step 4: 2 X + 3 with 65,536 bits at most twice the time of GMP. No program slower than today by more than 5%.
 
