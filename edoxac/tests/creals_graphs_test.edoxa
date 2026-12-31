@@ -9,6 +9,10 @@ sum N X S = (if N = 0 then S else sum (N - 1) X (S + X)).
 func doubled  int -> creal -> creal.
 doubled N X = (if N = 0 then X else doubled (N - 1) (X + X)).
 
+-- the number Q, but no constant: operations with constants alone are computed at once, and here the runs are to be tested
+func hidden  rational -> creal.
+hidden Q = min (creal_ratio Q) (creal_ratio Q).
+
 -- Random graphs: each number is made from two of the numbers before it, and its exact value is known as a rational
 kind both ::= both creal rational.
 func next  int -> int.
@@ -27,7 +31,8 @@ type right  rational -> both -> o.                      -- the answer holds the 
 right Eps (both X Q) :- approximation X Eps = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< Eps.
 type graphs  int -> int -> int -> o.                    -- few digits, many, and few again, of every number of the graph
 graphs N S Bad :- ( N = 0 -> print Bad, print " wrong", nl
-  ; grow 12 S [both 3 (ratio 3 1), both (creal_ratio (ratio (~ 5) 7)) (ratio (~ 5) 7), both 0.3 (ratio 3 10)] L, rev L M,
+  ; ( N mod 5 = 0 -> Ns = [both 3 (ratio 3 1), both (creal_ratio (ratio (~ 5) 7)) (ratio (~ 5) 7), both 0.3 (ratio 3 10)]
+    ; Ns = [both (hidden (ratio 3 1)) (ratio 3 1), both (hidden (ratio (~ 5) 7)) (ratio (~ 5) 7), both (hidden (ratio 3 10)) (ratio 3 10)] ), grow 12 S Ns L, rev L M,
     ( forall (member E [ratio 1 10, ratio 1 10 ^ 40, ratio 1 1000]) (forall (member B L) (right E B), forall (member B M) (right E B)) -> Bad1 = Bad
     ; printf "wrong: %d\n" [i S], Bad1 = Bad + 1 ),
     graphs (N - 1) (next (S + N)) Bad1 ).
@@ -35,6 +40,6 @@ graphs N S Bad :- ( N = 0 -> print Bad, print " wrong", nl
 type main  o.
 main :-
     graphs 60 1 0,
-    orbit 1000 (creal_ratio (ratio 43 64)) O, forall (member N [7, 30, 7]) (print (digits O N), print " "), nl,
+    orbit 1000 (hidden (ratio 43 64)) O, forall (member N [7, 30, 7]) (print (digits O N), print " "), nl,
     print (digits (sum 100000 (creal_ratio (ratio 1 3)) 0) 5), nl,
     Z = doubled 200 (creal_ratio (ratio 1 3)), print (digits (Z / Z) 10), nl.

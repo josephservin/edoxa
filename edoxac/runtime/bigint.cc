@@ -618,6 +618,9 @@ static Ball ballOfRat(edoxaTerm *t, int64_t bits) {
   }
   return divBalls(n, d, bits);
 }
+edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like) {
+  return d == 1 ? termOf(Ball{ofInt(n), {}, 0}, like) : divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits, like);
+}
 edoxaTerm *ballImage(edoxaTerm *h, edoxaTerm *m, edoxaTerm *x, int64_t bits, bool cut) {
   Ball z = addBalls(mulBalls(ballOfRat(h, bits), getBall(x), bits), ballOfRat(m, bits), bits, false);
   if (cut && lengthOf(addMag(z.m.m, z.r)) + z.e > 0) {
@@ -785,6 +788,21 @@ Big floorOf(const Rat &r) {
 
 bool isRat(const edoxaTerm *t) {
   return t->tag == T_STRUCT && t->arity == 2 && t->cid == EDOXA_CTOR("$rat", 0);
+}
+bool shortFraction(edoxaTerm *t, int64_t &n, int64_t &d) {
+  Short r;
+  if (!isRat(t) || !shortRat(t, r)) {
+    return false;
+  }
+  n = r.n;
+  d = r.d;
+  return true;
+}
+edoxaTerm *fractionTerm(int64_t n, int64_t d) {
+  edoxaTerm *x[2];
+  x[0] = termOfWide(n < 0, (Wide)(n < 0 ? -n : n));
+  x[1] = termOfWide(false, (Wide)d);
+  return structOf(EDOXA_CTOR("$rat", 0), 2, x);
 }
 int compareRat(edoxaTerm *a, edoxaTerm *b) {
   if (Short s, t; shortRat(a, s) && shortRat(b, t)) {

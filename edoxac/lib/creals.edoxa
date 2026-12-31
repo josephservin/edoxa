@@ -155,8 +155,9 @@ consed_value P H M G T = X :-
     ( store_known T 1 (link H1 M1 Y) -> X = linked_value P H1 M1 Y T
     ; P + graph_exponent H =< 0 -> X = graph_between (M - H) (M + H)                     -- [A, B] is narrow enough
     ; goal_link H M G T (link H1 M1 Y), X = linked_value P H1 M1 Y T ).
+-- The node is only a place for the choices of this run, so none that others may have too, as a whole number is
 private type goal_link  rational -> rational -> (creal -> o) -> link_store -> link -> o.
-goal_link H M G T L :- made Y = graph_solution (new_node (whole 0)) G, store_keep T 1 (link H M Y), store_known T 1 L.
+goal_link H M G T L :- made Y = graph_solution (new_node pi) G, store_keep T 1 (link H M Y), store_known T 1 L.
 -- An rcons whose goal gives an rcons is one rcons (rule 1 of LRT): this one remembers how far the others have come
 private func linked_value  int -> rational -> rational -> creal_node -> link_store -> precise.
 linked_value P H M Y T = X :-

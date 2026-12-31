@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <numeric>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -47,7 +48,7 @@ Known *newKnown(int64_t bits, edoxaTerm *ball) {
 }
 
 // The cell of the handle itself, with all that a node has. The operands of a formula with one or two arguments stand in it; it is made
-// again as a term when Edoxa asks for it. Any other formula stands there as a term. A store of a pointer has to be followed by edoxa_remember:
+// again as a term when Edoxa asks for it. A short fraction stands there as two numbers. Any other formula stands there as a term. A store of a pointer has to be followed by edoxa_remember:
 // a minor collection looks at an old node only if it was changed
 struct Node {
   int32_t tag, none; // as in edoxaTerm, up to number
@@ -58,8 +59,14 @@ struct Node {
   std::atomic<uint8_t> flags;
   int64_t number;
   std::atomic<Known *> trial, proven;
-  int32_t cid, arity; // of the formula: its constructor and up to two arguments; or arity -1, and it is arg[0]
-  edoxaTerm *arg[2];  // the second one, if it is not used: the first Choices, never dropped
+  int32_t cid, arity; // of the formula: its constructor and up to two arguments; or TERM, and it is arg[0]; or CONSTANT
+  union {
+    edoxaTerm *arg[2]; // the second one, if it is not used: the first Choices, never dropped
+    struct {
+      int64_t n, d;    // CONSTANT: n / d in lowest terms, d > 0: whole n if d is 1, else fraction n / d, and then both are short
+    };
+  };
+  static constexpr int32_t TERM = -1, CONSTANT = -2;
 
   enum : uint8_t {
     ASKED = 1,  // somebody wanted this number: its ball is kept
@@ -71,13 +78,24 @@ struct Node {
 
   edoxaTerm *term() const { return (edoxaTerm *)this; }
   // The arguments of the formula, if it is a structure
-  bool isStruct() const { return arity >= 0 || arg[0]->tag == T_STRUCT; }
-  int32_t count() const { return arity >= 0 ? arity : arg[0]->tag == T_STRUCT ? arg[0]->arity : 0; }
-  edoxaTerm *at(int32_t i) const { return deref(arity >= 0 ? arg[i] : arg[0]->args()[i]); }
-  const char *name() const { return arity >= 0 ? edoxaCtorName[cid] : arg[0]->name(); }
-  edoxaTerm *formula() const { return arity >= 0 ? structOf(cid, arity, (edoxaTerm **)arg) : arg[0]; }
+  bool isStruct() const { return arity != TERM || arg[0]->tag == T_STRUCT; }
+  int32_t count() const { return arity >= 0 ? arity : arity == CONSTANT ? 1 : arg[0]->tag == T_STRUCT ? arg[0]->arity : 0; }
+  edoxaTerm *at(int32_t i) const {
+    if (arity == CONSTANT) {
+      return d == 1 ? edoxa_int(n) : fractionTerm(n, d);
+    }
+    return deref(arity >= 0 ? arg[i] : arg[0]->args()[i]);
+  }
+  const char *name() const { return arity != TERM ? edoxaCtorName[cid] : arg[0]->name(); }
+  edoxaTerm *formula() const {
+    if (arity == CONSTANT) {
+      edoxaTerm *x[1] = {at(0)};
+      return structOf(cid, 1, x);
+    }
+    return arity >= 0 ? structOf(cid, arity, (edoxaTerm **)arg) : arg[0];
+  }
   std::atomic<struct Choices *> *choices() {
-    if (arity > 1) {
+    if (arity > 1 || arity == CONSTANT) {
       edoxa_fatal("the formula of a number that is given by a goal has one argument");
     }
     return (std::atomic<Choices *> *)&arg[1];
@@ -203,7 +221,7 @@ public:
 // is an int, and its slot holds link H M N once the goal has been run. Its operand is N. The store itself is never emptied, for
 // the goal must not run twice: with other choices it could give another number
 template <class F> void operands(Node *N, F each) {
-  for (int32_t i = 0, n = N->count(); i < n; ++i) {
+  for (int32_t i = 0, n = N->arity == Node::CONSTANT ? 0 : N->count(); i < n; ++i) {
     edoxaTerm *x = N->at(i);
     if (x->tag != T_HANDLE || x->ctor() != HD_NODE) {
       continue;
@@ -257,31 +275,100 @@ static edoxaTerm *lasting(edoxaTerm *t, edoxaTerm *formula) {
   }
   return copyTerm(t);
 }
-EDOXA_FN edoxa_node_new(edoxaTerm **a) {
+static Node *newNode() {
   static std::atomic<int64_t> Counter{0};
+  Node *N = (Node *)heapAlloc(H_CELL, sizeof(Node));
+  memset((void *)N, 0, sizeof(Node));
+  N->tag = T_HANDLE;
+  N->handle = HD_NODE;
+  N->number = Counter.fetch_add(1, std::memory_order_relaxed) + 1;
+  return N;
+}
+// n / d as a node. The whole numbers from SmallMin to SmallMax exist once: all they ever get is the ball that is a point
+static Node *constantNode(int64_t n, int64_t d) {
+  constexpr int64_t SmallMin = -256, SmallMax = 1023;
+  static std::atomic<std::atomic<Node *> *> Table{nullptr}; // no static object made at the first call: others would wait for it, and a collection for them
+  std::atomic<Node *> *Small = Table.load(std::memory_order_acquire);
+  if (!Small) {
+    void *fresh = edoxa_alloc((SmallMax - SmallMin + 1) * sizeof(Node *)); // all zero; every collection looks at it
+    if (Table.compare_exchange_strong(Small, (std::atomic<Node *> *)fresh, std::memory_order_acq_rel)) {
+      gcRoot(fresh);
+      Small = (std::atomic<Node *> *)fresh;
+    }
+  }
+  const bool small = d == 1 && n >= SmallMin && n <= SmallMax;
+  Node *there = small ? Small[n - SmallMin].load(std::memory_order_acquire) : nullptr;
+  if (there) {
+    return there;
+  }
+  Node *N = newNode();
+  N->cid = d == 1 ? EDOXA_CTOR("whole", 0) : EDOXA_CTOR("fraction", 1); // as in lib/creals.edoxa
+  N->arity = Node::CONSTANT;
+  N->simple = d == 1 ? 'i' : 'q';
+  N->n = n;
+  N->d = d;
+  if (small && !Small[n - SmallMin].compare_exchange_strong(there, N, std::memory_order_acq_rel)) {
+    return there;
+  }
+  return N;
+}
+// The operation with constants is a constant, if it is short. Not if something is divided by 0: that is an error only when somebody
+// asks for the number. And not if fractions give 0: 1 / (1/3 - 1/3) has to stay unknown, and must not stop who asks for it
+static Node *folded(char op, const Node *X, const Node *Y) {
+  auto isShort = [](const Node *N) { return N->arity == Node::CONSTANT && N->n < ShortEnd && N->n > -ShortEnd; };
+  if (!isShort(X) || !isShort(Y) || (op == '/' && !Y->n)) {
+    return nullptr;
+  }
+  __int128 a = X->n, b = X->d, c = Y->n, d = Y->d, n, m;
+  switch (op) {
+  case '+': n = a * d + c * b, m = b * d; break;
+  case '-': n = a * d - c * b, m = b * d; break;
+  case '*': n = a * c, m = b * d; break;
+  case '/': n = c < 0 ? -a * d : a * d, m = c < 0 ? -b * c : b * c; break;
+  case '~': n = -a, m = b; break;
+  case '|': n = a < 0 ? -a : a, m = b; break;
+  default: return nullptr;
+  }
+  constexpr __int128 Wide = (__int128)1 << 63;
+  if ((!n && (X->d != 1 || Y->d != 1)) || n >= Wide || n <= -Wide || m >= Wide) { // a long one could be short after the division, but seldom is
+    return nullptr;
+  }
+  int64_t g = std::gcd((int64_t)n, (int64_t)m);
+  n /= g;
+  m /= g;
+  return n < ShortEnd && n > -ShortEnd && m < ShortEnd ? constantNode((int64_t)n, (int64_t)m) : nullptr;
+}
+
+EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   edoxaTerm *t = deref(a[0]), *arg[2] = {nullptr, nullptr};
   const bool plain = t->tag == T_STRUCT && t->cid >= 0;
   const bool inside = plain && t->arity <= 2;
+  static constexpr Operation None{"", 0, 0, 0};
+  const Operation &O = plain ? operationOf(t->cid, t->arity) : None;
+  if (O.simple && !O.lrt) {
+    edoxaTerm *x = deref(t->args()[0]), *y = O.arity == 2 ? deref(t->args()[1]) : x;
+    int64_t n, d;
+    Node *N = O.simple == 'i' && x->tag == T_INT          ? constantNode(x->i, 1)
+              : O.simple == 'q' && shortFraction(x, n, d) ? constantNode(n, d)
+              : x->tag == T_HANDLE && y->tag == T_HANDLE  ? folded(O.simple, nodeArg(x), nodeArg(y))
+                                                          : nullptr;
+    if (N) {
+      return edoxa_unify(a[1], N->term());
+    }
+  }
   for (int32_t i = 0; inside && i < t->arity; ++i) {
     arg[i] = lasting(t->args()[i], t);
   }
   if (!inside) {
     arg[0] = lasting(t, t);
   }
-  Node *N = (Node *)heapAlloc(H_CELL, sizeof(Node));
-  memset((void *)N, 0, sizeof(Node));
-  N->tag = T_HANDLE;
-  N->handle = HD_NODE;
-  N->number = Counter.fetch_add(1, std::memory_order_relaxed) + 1;
+  Node *N = newNode();
   N->cid = inside ? t->cid : 0;
-  N->arity = inside ? t->arity : -1;
+  N->arity = inside ? t->arity : Node::TERM;
   N->arg[0] = arg[0];
   N->arg[1] = arg[1];
-  if (plain) {
-    const Operation &O = operationOf(t->cid, t->arity);
-    N->simple = O.simple;
-    N->lrt = O.lrt;
-  }
+  N->simple = O.simple;
+  N->lrt = O.lrt;
   uint8_t careful = N->lrt == 'c' ? 2 : N->lrt ? 1 : 0;
   operands(N, [&](edoxaTerm *x) { careful = std::max(careful, nodeArg(x)->careful); });
   N->careful = careful;
@@ -393,8 +480,11 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
       break;
     }
     int64_t bits = P > all && P + 16 > run ? P + 16 : run; // graph_bits
-    edoxaTerm *x = N->at(0), *y = nullptr, *ball;
-    if (N->simple == 'm' || N->simple == 't') {
+    edoxaTerm *x = N->arity == Node::CONSTANT ? nullptr : N->at(0), *y = nullptr, *ball;
+    if (!x) {
+      ball = ballOfFraction(N->n, N->d, bits, last);
+      keep(N, N->d == 1 ? Exact : worth(ball, P, bits), ball);
+    } else if (N->simple == 'm' || N->simple == 't') {
       if (P < 0 || (N->simple == 't' && tailWaits(N))) {
         break;
       }

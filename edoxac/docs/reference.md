@@ -2909,7 +2909,8 @@ main :-
 - **Every answer is true of the number**, but the interval may be narrower than asked for, if more is known from a request before.
 - **A literal needs a type.** In `X * 2` the 2 is a `creal` because X is one. Where nothing says so, write `creal 2`: `sqrt (creal 2)`.
 - **There is no `<`**, `=` between two numbers is an error, and so is sorting them (§13.10): for equal numbers no number of digits suffices. Use `compare_within`.
-- **`print` shows the formula** and computes nothing: `print X` above writes `sqrt 2 + exp 1`, and 0.1 is shown as `1/10`. So do `term_to_string`, traces and error messages. A formula
+- **Constants with constants** are computed when the number is made, as long as numerator and denominator stay below 2^56: `creal 1 / 3 + 1 / 2` is the fraction 5/6, and is printed as that.
+- **`print` shows the formula** and computes nothing more: `print X` above writes `sqrt 2 + exp 1`, and 0.1 is shown as `1/10`. So do `term_to_string`, traces and error messages. A formula
   has at most 200 characters; what is too deep is shown as `...`, as in `4 * ... * (1 - ...)`. A number that is used twice is written twice. For the value use `digits` or `approximation`.
 - **1/0 can be made**; the requests for it give `unknown`, `undecided` or an error. So does a divisor that is 0 without being known to be, as X - X.
 - **A number that is used twice is computed once** in each run, also if the uses are far apart. When a request ends, only the numbers that were asked for keep

@@ -280,6 +280,11 @@ std::string showCreal(edoxaTerm *t);    // "" if it is none
 edoxaTerm *ballOperation(char op, edoxaTerm *x, edoxaTerm *y, int64_t bits, edoxaTerm *like);
 // h * x + m for rationals h, m, as image_of in lib/creals.edoxa computes it. If cut, nullptr if it is not plain that it lies in [-1, 1]
 edoxaTerm *ballImage(edoxaTerm *h, edoxaTerm *m, edoxaTerm *x, int64_t bits, bool cut);
+edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like); // n / d, a point if d is 1
+// Fractions of whole numbers below ShortEnd, in lowest terms, d > 0
+constexpr int64_t ShortEnd = (int64_t)1 << 56;
+bool shortFraction(edoxaTerm *t, int64_t &n, int64_t &d); // false if t is another one, or none
+edoxaTerm *fractionTerm(int64_t n, int64_t d);
 int64_t ballErrorBits(edoxaTerm *t); // the error is below 2^this; INT64_MIN if there is none
 std::string showArg(edoxaTerm *t);      // in parentheses, if it needs them as an argument
 int compareRat(edoxaTerm *a, edoxaTerm *b);

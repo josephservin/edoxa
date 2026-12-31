@@ -946,6 +946,10 @@ So the memory grows with the number of operations. For loops that need only the 
    The memory became half, not a third.
 2. **Fewer nodes.** The whole numbers from -256 to 1023 exist once. Constants with constants are computed at once, if numerator and denominator stay below 2^56: `1 / creal N` is then the fraction 1/N. A division by 0 stays a node. It prints as `1/3` either way.
    *Expected:* two nodes for each term of the sum instead of four.
+   *Done 2026-12-30* (`folded`, `constantNode` in `edoxac/runtime/nodes.cc`; `edoxac/tests/creals_constants_test.edoxa`; before that 30,000 random pairs against exact rationals). A short fraction stands in the node as two machine numbers.
+   The sum: building 0.26 s and 221 MB, with 10 places 0.96 s and 732 MB (before step 1, measured again in the same hour: 0.70 s and 767 MB, 2.05 s and 1,676 MB). Ackermann 2 80 of the race: 5.0 ms instead of 22.7; the logistic map gains about 10%.
+   Two things were found. *Fractions that give 0 are not computed ahead:* `1 / (1/3 - 1/3)` would be a division by exactly 0, an error that stops the program, where `approximation` has answered `unknown` so far. *The place for the choices of an `rcons` was a node `whole 0`*,
+   and would have been one place for all of them, now that this number exists once; it is a node of its own again. A constant prints as its value: `73/30`, not `1 / (3/7) + 1/10`.
 3. **A first ball in the node itself.** What a run with 64 bits gives, computed at once when the node is made, in machine words: M (64 bits and a sign), R (32 bits), E (32 bits), 16 bytes in the cell. So most small requests, and most `rtest`, need no run at all.
    - *Not `double`.* It was my first proposal, but its rounding would have to be proved anew, and 53 bits are too few for the sum above. M, R, E are the balls that exist already. The operations are those of `edoxac/runtime/bigint.cc` with 64 bits, so they have to give the same ball to the last bit.
      This can be compared with random numbers, and `proofs/EdoxaProofs/Ball.lean` holds for them. What does not fit into the words gets no first ball, and is computed as today.

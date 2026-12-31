@@ -1,4 +1,5 @@
--- How a creal is printed: its formula, as Edoxa writes it, of at most 200 characters, and without computing anything.
+-- How a creal is printed: its formula, as Edoxa writes it, of at most 200 characters, and without computing anything but short
+-- operations with constants.
 module creals_print_test.
 accumulate creals, precise_reals.
 func map  int -> creal -> creal.
@@ -9,13 +10,17 @@ kind box ::= some creal.
 type p  creal -> o.
 p X :- print X, nl.
 type main  o.
-main :- X = 1 / creal_ratio (ratio 3 7) + 0.1, Two = sqrt (creal 2),
+main :- X = 1 / cos (creal_ratio (ratio 3 7)) + 0.1, Two = sqrt (creal 2),
  p X, print [X, X], nl, p (X * X), p (X - (X - X)), p ((X - X) - X), p (X / (X / X)), p (- X * 2), p (- (- Two)), p (creal (~ 3)), p (creal (~ 3) + creal_ratio (ratio (~ 1) 2)),
  p (creal_ratio (ratio (~ 1) 2)), p (2 * creal_ratio (ratio 1 2)), p (creal_ratio (ratio 1 2) / 2), p (creal_ratio (ratio 1 2) + 2),
  p (exp (Two * creal_pi)), p (sin (cos 1) + arctan (log 2)), p (min X (max 1 (abs (~ 2)))), p (sin 1 * sin 1), p (sin (creal_ratio (ratio 1 2))),
  p (from_exact (exact 1 / exact 3)), p (limit (n\ creal_ratio (ratio 1 2 ^ n))), p (limit (n\ Two)), p (number (x\ x = precise 1)),
- p (map 2 0.3), p (map 60 0.3), p (map 200 0.3), p (sum 200 0), p (sum 200 0 * Two),
+ p (map 2 (sin 0.3)), p (map 60 0.3), p (map 200 (sin 0.3)), p (sum 200 Two), p (sum 200 Two * Two),
  p (creal_ratio (ratio 10 1 ^ 250)), p (creal_ratio (ratio 10 1 ^ 250) + 1),
  
  p (1 / (X - X)), p (creal 3 / (2 * creal_pi)), p (2 - (Two + 1)), p (2 - Two * 3),
- print (some X), nl, print (some (creal 2)), nl, print (some (creal (~ 2))), nl, print (some Two), nl, print (term_to_text [map 5 0.3, X, Two]), nl, printf "%s\n" [s (term_to_string (map 1 Two))].
+ print (some X), nl, print (some (creal 2)), nl, print (some (creal (~ 2))), nl, print (some Two), nl, print (term_to_text [map 5 0.3, X, Two]), nl, printf "%s\n" [s (term_to_string (map 1 Two))],
+ -- constants with constants, while they are short; not a division by 0
+ Q = 1 / creal_ratio (ratio 3 7) + 0.1, p Q, p (Q - 3), p (Q * Q), p (- Q), p (abs (~ Q)), p (Q / ~ 2), p (Q - Q), p (1 / (Q - Q)), p (1 / (creal 3 - 3)),
+ p (map 3 0.3), p (map 5 0.3), p (creal 72057594037927935 + 1), p (creal 72057594037927935 + creal 0), p (creal 9223372036854775807 * 1), p (sum 200 0),
+ p (creal_ratio (ratio 1 72057594037927935) / 2), p (creal_ratio (ratio 1 72057594037927936) * 2), p (creal (~ 9223372036854775807) - 1).
