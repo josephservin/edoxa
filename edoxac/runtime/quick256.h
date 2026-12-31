@@ -1,7 +1,7 @@
 #pragma once
-// exp, sin and cos for up to 244 bits, where quick.h ends: the same steps with 256 bits behind the point and longer series, and for exp one table more.
-// proofs/EdoxaProofs/QuickExp256.lean and QuickTrig256.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
-#include "ball64.h"
+// exp, log, sin and cos for up to 244 bits, where quick.h ends: the same steps with 256 bits behind the point and longer series, and for exp one table more.
+// proofs/EdoxaProofs/QuickExp256.lean, QuickTrig256.lean and QuickLog256.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
+#include "quick.h"
 #include "quick256_tables.h"
 
 namespace quick256 {
@@ -177,6 +177,79 @@ inline bool sinCos(const uint64_t *m, size_t n, int64_t e, bool neg, int64_t p, 
   below = ((!turned && under) != half) != neg;
   left = (turned && !under) != half;
   return true;
+}
+
+// s + a or s - a for a number s of 5 limbs, below 0 as in two's complement
+inline void add(uint64_t (&s)[5], const Quad &a, bool subtract) {
+  Wide c = subtract;
+  for (int i = 0; i < 5; ++i) {
+    const uint64_t b = i < 4 ? a.v[i] : 0;
+    c += (Wide)s[i] + (subtract ? ~b : b);
+    s[i] = (uint64_t)c;
+    c >>= 64;
+  }
+}
+
+// z = log x * 2^256 for x = m * 2^e > 0, wrong by less than LogError, for p bits. False if x is not for this; log 1 is not, it is exact
+constexpr uint64_t LogError = 240;
+inline bool log(const uint64_t *m, size_t n, int64_t e, int64_t p, uint64_t (&z)[5], bool &neg) {
+  if (!n || n > 4 || e < -((int64_t)1 << 40) || e > (int64_t)1 << 40) {
+    return false;
+  }
+  const int64_t l = (int64_t)(n - 1) * 64 + ball64::length(m[n - 1]), k = l + e;
+  if (k > 1048576 || k < -1048576) {
+    return false;
+  }
+  // x = 2^k A / 2^256. The first t is that of quick.h, the second is right to about 120 bits, and then log x is k log 2 - t + d - d^2/2 as there
+  Quad A{};
+  const int bits = (int)((256 - l) & 63);
+  for (size_t i = 0; i < n; ++i) {
+    A.v[4 - n + i] = m[i] << bits | (bits && i ? m[i - 1] >> (64 - bits) : 0);
+  }
+  if (k == 1 && !(A.v[0] | A.v[1] | A.v[2] | A.v[3] << 1)) {
+    return false;
+  }
+  const Wide top = (Wide)A.v[3] << 64 | A.v[2], T = quick::logGuess(top);
+  __int128 rest;
+  if (!quick::logRest(top, T, rest)) { // never
+    return false;
+  }
+  const Wide t = rest > 0 && (Wide)rest > T ? 0 : T - (Wide)rest;
+  if (t >> 123 >= 23) { // never
+    return false;
+  }
+  const Quad t2{{0, 0, (uint64_t)t, (uint64_t)(t >> 64)}}, one{{0, 0, 0, (uint64_t)1 << 62}}, y = high(A, expPart(t2));
+  Quad d;
+  const bool below = minus(y, one, d);
+  if (below) {
+    minus(one, y, d);
+  }
+  if (d.v[3] || d.v[2] >> 16) { // never
+    return false;
+  }
+  const uint64_t q = d.v[2] << 48 | d.v[1] >> 16;
+  uint64_t M;
+  const Quad low = times(Log2, (uint64_t)(k < 0 ? -k : k), M), square{{(uint64_t)((Wide)q * q >> 95) * 4, 0, 0, 0}};
+  uint64_t s[5] = {0, 0, 0, 0, k < 0 ? -M : M};
+  add(s, low, k < 0);
+  add(s, t2, true);
+  d = plus(d, d);
+  add(s, plus(d, d), below);
+  add(s, square, true);
+  neg = s[4] >> 63;
+  if (neg) {
+    uint64_t c = 1;
+    for (uint64_t &a : s) {
+      a = ~a + c;
+      c = c && !a;
+    }
+  }
+  int length = 5;
+  while (length && !s[length - 1]) {
+    --length;
+  }
+  std::copy(s, s + 5, z);
+  return length && 64 * (length - 1) + ball64::length(s[length - 1]) >= p + 12; // next to 1 too few bits are left here
 }
 
 } // namespace quick256

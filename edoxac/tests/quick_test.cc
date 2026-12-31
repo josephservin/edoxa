@@ -13,6 +13,7 @@
 
 using Wide = unsigned __int128;
 static std::mt19937_64 rnd;
+static long missed = 0;
 static int64_t below(int64_t n) { return (int64_t)(rnd() % (uint64_t)n); }
 static void set(arb_t v, Wide m, int64_t e, bool neg) {
   fmpz_t z;
@@ -45,8 +46,8 @@ static bool holds(const char *what, const Ball128 &z, const arb_t v, const Ball1
   return d <= z.r;
 }
 
-// e^x, sin x and cos x with 256 bits for a random x, or one next to a multiple of 1/32768, of log 2 or of pi/4. Is it right? tried: was x for it?
-static bool with256(bool &tried, double &worst, double &worst2) {
+// e^x, sin x, cos x and log |x| with 256 bits for a random x, or one next to a multiple of 1/32768, of log 2 or of pi/4. Is it right? tried: was x for it?
+static bool with256(bool &tried, double &worst, double &worst2, double &worst3) {
   const int kind = (int)below(5);
   uint64_t m[4] = {rnd(), rnd(), rnd(), rnd()};
   size_t n = 1 + (size_t)below(4);
@@ -112,12 +113,43 @@ static bool with256(bool &tried, double &worst, double &worst2) {
     arb_exp(y, x, 600);
     check("exp", q, false, k, worst);
   }
-  bool below, left;
-  if (quick256::Quad c; quick256::sinCos(m, n, e, neg, 4, q, below, c, left)) {
+  bool minus, left;
+  if (quick256::Quad c; quick256::sinCos(m, n, e, neg, 4, q, minus, c, left)) {
     arb_sin(y, x, 600);
-    check("sin", q, below, 0, worst2);
+    check("sin", q, minus, 0, worst2);
     arb_cos(y, x, 600);
     check("cos", c, left, 0, worst2);
+  }
+  uint64_t s[5];
+  if (kind == 4 && below(2)) { // a little below 1, or below a power of 2
+    m[3] = m[2] = ~(uint64_t)0;
+    n = 4;
+    e = -256 + below(3);
+  } else if (kind == 4) { // a little above
+    m[3] = 1;
+    m[2] = below(2) ? 0 : (uint64_t)below(1 << 20);
+    m[1] = below(2) ? 0 : m[1];
+    m[0] = m[1] || below(2) ? m[0] : 0;
+    n = 4;
+    e = -193 + below(3);
+  } else if (kind == 0) {
+    e += below(4000) - 2000;
+  }
+  const bool done = n && quick256::log(m, n, e, -1000, s, minus);
+  missed += !done; // only 0, 1 and what is far away
+  if (done) {
+    put(x, m, (slong)n, e, false);
+    arb_log(y, x, 700);
+    put(z, s, 5, -256, minus);
+    arb_sub(y, y, z, 700);
+    arb_mul_2exp_si(y, y, 256);
+    const double d = std::abs(arf_get_d(arb_midref(y), ARF_RND_UP)) / (double)quick256::LogError;
+    worst3 = std::max(worst3, d);
+    if (d > 1) {
+      right = false;
+      printf("log with 256 bits outside: 2^%lld * %016llx%016llx%016llx%016llx\n", (long long)e, (unsigned long long)(n > 3 ? m[3] : 0),
+             (unsigned long long)(n > 2 ? m[2] : 0), (unsigned long long)(n > 1 ? m[1] : 0), (unsigned long long)m[0]);
+    }
   }
   arb_clear(x);
   arb_clear(y);
@@ -134,7 +166,7 @@ int main(int argc, char **argv) {
   arb_init(y);
   arb_init(w);
   long cases = 0, turns = 0, logs = 0, arcs = 0, more = 0, others = 0, wrong = 0;
-  double worst = 0, worse = 0, most = 0, far = 0, long256 = 0, trig256 = 0;
+  double worst = 0, worse = 0, most = 0, far = 0, long256 = 0, trig256 = 0, log256 = 0;
   while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds && wrong < 5) {
     Ball128 a, z, c;
     const int kind = (int)below(5), len = 1 + (int)below(120);
@@ -189,7 +221,7 @@ int main(int argc, char **argv) {
       ++others;
     }
     bool tried;
-    wrong += !with256(tried, long256, trig256);
+    wrong += !with256(tried, long256, trig256, log256);
     ++(tried ? more : others);
     if (quick::sinCos(a, p, z, c)) {
       ++turns;
@@ -201,6 +233,6 @@ int main(int argc, char **argv) {
   }
   printf("exp %ld, sin and cos %ld, log %ld, arctan %ld, not for quick.h %ld: %ld outside of the ball; the largest distance is %.2f, %.2f, %.2f and %.2f of the error\n", cases, turns,
          logs, arcs, others, wrong, worst, worse, most, far);
-  printf("exp, sin and cos with 256 bits %ld: the largest distance is %.2f and %.2f of the error\n", more, long256, trig256);
+  printf("exp, sin, cos and log with 256 bits %ld: the largest distance is %.2f, %.2f and %.2f of the error; %ld logarithms not for quick256.h\n", more, long256, trig256, log256, missed);
   return wrong != 0;
 }

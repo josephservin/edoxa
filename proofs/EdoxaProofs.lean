@@ -14,6 +14,7 @@ import EdoxaProofs.Quick
 import EdoxaProofs.QuickExp256
 import EdoxaProofs.Log
 import EdoxaProofs.QuickLog
+import EdoxaProofs.QuickLog256
 import EdoxaProofs.Trig
 import EdoxaProofs.QuickTrig
 import EdoxaProofs.QuickTrig256

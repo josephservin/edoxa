@@ -410,10 +410,32 @@ Ball logLong(const Ball &x, int64_t p) { // log_here of the library
   }
   return all.add(z, x.r.empty() ? whole(0) : all.div(around(x.r, 0), exactly({false, subMag(x.m.m, x.r)})));
 }
+// log of the middle, not yet rounded. False if x is not for quick256.h
+bool logMiddle(const Ball &x, int64_t p, Ball &z) {
+  uint64_t s[5];
+  bool neg;
+  if (p < 4 || p > quick256::MostBits || x.m.neg || cmpMag(x.m.m, x.r) <= 0 || !quick256::log(x.m.m.data(), x.m.m.size(), x.e, p, s, neg)) {
+    return false;
+  }
+  Mag m(s, s + 5);
+  trim(m);
+  z = {{neg, std::move(m)}, {quick256::LogError}, -256};
+  return true;
+}
+// What does not fit into 128 bits
+Ball log256(const Ball &x, int64_t p) {
+  Ball z;
+  if (!logMiddle(x, p, z)) {
+    return logLong(x, p); // also the errors, and log 1
+  }
+  z = rounded(std::move(z), p + 8);
+  const With all{p};
+  return all.add(z, x.r.empty() ? whole(0) : all.div(around(x.r, 0), exactly({false, subMag(x.m.m, x.r)})));
+}
 Ball log(const Ball &x, int64_t p) {
   Ball128 a, z, y, d;
   if (!isShort(p) || !shortOf(x, a) || a.neg || a.m <= a.r || (a.m & (a.m - 1)) == 0 || !quick::log(a, p, z)) {
-    return logLong(x, p); // also the errors, and log 1
+    return log256(x, p);
   }
   if (!a.r ? ball128::add(z, ball128::whole(0), false, p, y)
            : ball128::divide({0, a.r, 0, false}, {a.m - a.r, 0, 0, false}, p, d) && ball128::add(z, d, false, p, y)) {
@@ -453,6 +475,10 @@ Ball compute(char f, const Ball &x, int64_t p) {
       return ballOf(f == 'M' ? s : c, false, -254);
     }
     return ballOf(quick256::expPart(t), false, -254);
+  }
+  case 'O': { // log with 256 bits by itself, or 0
+    Ball z;
+    return logMiddle(x, p, z) ? z : whole(0);
   }
   case 'P': return expPieces(magnitude(x), x.m.neg, x.e, p);
   }

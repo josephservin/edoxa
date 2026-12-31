@@ -1,12 +1,11 @@
 /-
-`log` of `precise` for up to 112 bits (edoxac/runtime/quick.h), and `log` for all.
+`log` of `precise` for up to 112 bits (edoxac/runtime/quick.h). QuickLog256.lean goes on to 244 bits, and has `log` for all.
 
 For x between 2^(k-1) and 2^k, some t near log (2^k / x) is found with whole numbers of 64 bits, a table and six terms. With x e^t = 2^k (1 + d), log x is
 k log 2 - t + log (1 + d), and that is d - d^2/2, wrong by at most |d|^3. Nothing is assumed of t: that d is small is tested.
 
 * `guess_free`     whatever t is, the number computed from it is near log x, if d is below 2^-44
 * `log_near_quick` log x for the middle of a ball
-* `log_sound`      **if x is in the ball a, and `log` of a gives a ball, then x > 0 and log x is in it**
 
 `check.sh` compares the balls with those of the runtime.
 -/
@@ -61,18 +60,6 @@ def quickLog (m : Nat) (e p : Int) : Option Ball :=
     | some z => some { m := z, r := 80, e := -128 }
     | none => none
   else none
-
-/-- `log`. -/
-def log (x : Ball) (p : Int) : Result Ball :=
-  if x.m + x.r ≤ 0 then .error .negative
-  else if x.m ≤ x.r then .error .tooFew
-  else if len x.r ≤ 32 then
-    match quickLog x.m.toNat x.e p with
-    | some z => do
-      let z ← round z (p + 8)
-      logRest x z p
-    | none => logLong x p
-  else logLong x p
 
 /-! ### The number from t -/
 
@@ -305,25 +292,6 @@ theorem log_near_quick {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl 
   dsimp only
   rw [show (-128 : Int) = (-(128 : Nat) : Int) by rfl, hu, Ring.intCast_sub, Ring.intCast_add, show (((80 : Nat) : Int) : K) = 80 from Ring.intCast_ofNat 80]
   constructor <;> grind
-
-/-- **The ball of `log` holds log x**, for each x in the ball it was given; and all these are above 0. -/
-theorem log_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl : IsLog e ln) {x : K} {a c : Ball} {p : Int} (hp : 0 < p)
-    (hx : Holds x a) (r : log a p = .ok c) : 0 < x ∧ Holds (ln x) c := by
-  unfold log at r
-  split at r
-  · cases r
-  split at r
-  · cases r
-  next h1 =>
-  split at r
-  · split at r
-    · next z hz =>
-      obtain ⟨y, hy, r⟩ := bind_ok r
-      have n := log_near_quick he ar hl (by omega) hz
-      rw [show ((a.m.toNat : Nat) : Int) = a.m by omega] at n
-      exact logRest_sound he ar hl h1 hx (round_sound n hy) r
-    · exact logLong_sound he ar hl hp hx r
-  · exact logLong_sound he ar hl hp hx r
 
 end
 end Edoxa.Ball

@@ -113,6 +113,21 @@ inline Wide logGuess(Wide A) {
   return (Wide)std::max<int64_t>(0, LogNear[i] - times(r, s)) << 66;
 }
 
+// rest = (d - d^2/2) * 2^128 for x e^t = 1 + d, x = A / 2^128 and t = T / 2^128. False if d is not small
+inline bool logRest(Wide A, Wide T, __int128 &rest) {
+  if (T >> 123 >= 23) {
+    return false;
+  }
+  const __int128 d = (__int128)high(A, expPart(T)) - ((__int128)1 << 126);
+  const Wide size = d < 0 ? -(Wide)d : (Wide)d;
+  if (size >> 82) {
+    return false;
+  }
+  const uint64_t q = (uint64_t)(size >> 30);
+  rest = 4 * (d - (__int128)((Wide)q * q >> 67));
+  return true;
+}
+
 // z = log x for the middle of the ball x > 0, with p bits. False if x is not for this
 inline bool log(const Ball128 &x, int64_t p, Ball128 &z) {
   const int l = ball64::length(x.m);
@@ -122,16 +137,11 @@ inline bool log(const Ball128 &x, int64_t p, Ball128 &z) {
   }
   // x = 2^k A / 2^128. With x e^t = 2^k (1 + d), log x is k log 2 - t + d - d^2/2, and d^3 is too small to matter
   const Wide A = x.m << (128 - l), T = logGuess(A);
-  if (T >> 123 >= 23) { // never
+  const uint64_t n = (uint64_t)(k < 0 ? -k : k);
+  __int128 rest;
+  if (!logRest(A, T, rest)) { // never
     return false;
   }
-  const __int128 d = (__int128)high(A, expPart(T)) - ((__int128)1 << 126);
-  const Wide size = d < 0 ? -(Wide)d : (Wide)d;
-  if (size >> 82) { // never
-    return false;
-  }
-  const uint64_t q = (uint64_t)(size >> 30), n = (uint64_t)(k < 0 ? -k : k);
-  const __int128 rest = 4 * (d - (__int128)((Wide)q * q >> 67));
   const Wide a = (Wide)Log2[0] * n, b = (Wide)Log2[1] * n + (uint64_t)(a >> 64), c = (Wide)Log2[2] * n + (uint64_t)(b >> 64);
   using ball128::Long, ball128::minus, ball128::plus;
   Long s{c >> 64, c << 64 | (uint64_t)b}; // below 0 as in two's complement

@@ -1,7 +1,7 @@
 /- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library: reads the lines of balls.edoxa,
 loops.edoxa, slots.edoxa, exacts.edoxa and tells.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
-import EdoxaProofs.QuickLog
+import EdoxaProofs.QuickLog256
 import EdoxaProofs.QuickArctan
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Gosper
@@ -30,6 +30,7 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "cpart" => some (.ok { m := (trigPart x.m.toNat).2, r := 20, e := -126 })
   | "epart" => some (.ok { m := expPart x.m.toNat, r := 20, e := -126 })
   | "wpart" => some (.ok { m := expPart256 x.m.toNat, r := 56, e := -254 })
+  | "wlog" => some (.ok (if x.m + x.r ≤ 0 ∨ x.m ≤ x.r then lit 0 else (log256 x.m.toNat x.e p).getD (lit 0)))
   | "wsin" => some (.ok { m := (trigPart256 x.m.toNat).1, r := 56, e := -254 })
   | "wcos" => some (.ok { m := (trigPart256 x.m.toNat).2, r := 56, e := -254 })
   | "log" => some (log x p)
