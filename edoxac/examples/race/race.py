@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""A race: creal against iRRAM, and integer against GMP, on classic algorithms.
+"""A race: creal against iRRAM, integer against GMP, and both against FLINT (with Arb), on classic algorithms.
 
-  examples/race/race.py [ROUNDS] [--tex FILE]     the median of ROUNDS runs (5), the two programs in turn
+  examples/race/race.py [ROUNDS] [--tex FILE]     the median of ROUNDS runs (5), the three programs in turn
 
 --tex writes the table and the plot of the paper (dokumentation/lrt-in-edoxa.md) to FILE.
 
-It builds the runners in build/race. Needed: edoxac (make), a C and a C++ compiler, GMP (gmp.h) and iRRAM
-(https://github.com/norbert-mueller/iRRAM). Where they are installed can be said with GMP=... and IRRAM=...; a runner that
-cannot be built does not take part. Each runner measures its own time, without its start. The answers have to agree."""
+It builds the runners in build/race. Needed: edoxac (make), a C and a C++ compiler, GMP (gmp.h), FLINT 3
+(flint/arb.h) and iRRAM (https://github.com/norbert-mueller/iRRAM). Where they are installed can be said with GMP=...,
+FLINT=... and IRRAM=...; a runner that cannot be built does not take part. Each runner measures its own time, without its start. The answers have to agree."""
 import decimal, os, re, statistics, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +47,7 @@ def first_dir(*names):
 def build():
     gmp = first_dir(os.environ.get("GMP"), "/opt/homebrew/opt/gmp", "/usr/local/opt/gmp")
     irram = first_dir(os.environ.get("IRRAM"), "~/.local/irram", "/usr/local/irram")
+    flint = first_dir(os.environ.get("FLINT"), "/opt/homebrew/opt/flint", "/usr/local/opt/flint")
     brew = first_dir("/opt/homebrew", "/usr/local")
     dirs = [f"-I{gmp}/include", f"-L{gmp}/lib", f"-I{brew}/include", f"-L{brew}/lib"]
     commands = {
@@ -54,6 +55,8 @@ def build():
         "gmp": ["cc", "-O2", f"{HERE}/race_gmp.c", *dirs, "-lgmp", "-o", f"{OUT}/gmp"],
         "irram": ["c++", "-std=c++11", "-O2", "-w", f"{HERE}/race_irram.cc", f"-I{irram}/include", f"-L{irram}/lib", *dirs,
                   "-liRRAM", "-lmpfr", "-lgmp", f"-Wl,-rpath,{irram}/lib", "-o", f"{OUT}/irram"],
+        "flint": ["c++", "-std=c++20", "-O2", f"{HERE}/race_flint.cc", f"-I{flint}/include", f"-L{flint}/lib", *dirs,
+                  "-lflint", "-lmpfr", "-lgmp", "-o", f"{OUT}/flint"],
     }
     os.makedirs(OUT, exist_ok=True)
     ready = set()
@@ -82,15 +85,15 @@ def run(runner, case, n):
 
 
 def race(runners, ready, case, n, rounds):
-    """For each of the two: the median time, and the answer"""
-    times, answers = [[], []], [None, None]
+    """For each runner: the median time, and the answer; or None, and why there is none"""
+    times, answers = [[] for _ in runners], [None for _ in runners]
     for _ in range(rounds):
         for i, runner in enumerate(runners):
+            if times[i] is None:
+                continue
             t, answers[i] = run(runner, case, n) if runner in ready else (None, "not built")
-            if t is None:
-                return [(None, a) for a in answers]
-            times[i].append(t)
-    return [(statistics.median(t), a) for t, a in zip(times, answers)]
+            times[i] = None if t is None else times[i] + [t]
+    return [(t and statistics.median(t), a) for t, a in zip(times, answers)]
 
 
 def same(a, b, places):
@@ -112,12 +115,21 @@ def factor(x):
 
 
 def table(rows, ours, theirs):
-    lines = [f"| Task | Size | {ours} | {theirs} | {ours} / {theirs} |", "|:---|---:|---:|---:|---:|"]
+    lines = [f"| Task | Size | {ours} | {theirs} | FLINT | / {theirs} | / FLINT |", "|:---|---:|---:|---:|---:|---:|---:|"]
     for name, unit, results in rows:
-        for k, (n, t, u) in enumerate(results):
+        for k, (n, t, *others) in enumerate(results):
             title = f"{name}, {unit}" if k == 0 else ""
-            lines.append(f"| {title} | {n:,} | {number(t)} | {number(u)} | {factor(t / u)} |")
+            cells = [number(t)] + [u and number(u) or "" for u in others] + [u and factor(t / u) or "" for u in others]
+            lines.append(f"| {title} | {n:,} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def summary(results, ours, theirs):
+    for i, other in enumerate(theirs):
+        f = [r[1] / r[2 + i] for r in results if r[2 + i]]
+        if f:
+            print(f"{ours} / {other}: {min(f):.2f} to {max(f):.2f}, {statistics.geometric_mean(f):.2f} in the mean, "
+                  f"{ours} faster in {sum(x < 1 for x in f)} of {len(f)}")
 
 
 def plot(rows, label, low, high, last):
@@ -127,7 +139,7 @@ def plot(rows, label, low, high, last):
            f"  ytick={{1,...,{len(rows)}}}, yticklabels={{{names}}}, xlabel={{{label}}}]",
            f"\\draw[thick, black!60] (axis cs:1,0.4) -- (axis cs:1,{len(rows)}.6);"]
     for y, (_, _, results) in enumerate(rows, 1):
-        f = [t / u for _, t, u in results]
+        f = [t / u for _, t, u, _ in results]
         out.append(f"\\draw[black!30, line width=1.2pt] (axis cs:{min(f):.3f},{y}) -- (axis cs:{max(f):.3f},{y});")
     for k, style in enumerate(("small", "middle", "large")):
         points = " ".join(f"({r[k][1] / r[k][2]:.3f},{y})" for y, (_, _, r) in enumerate(rows, 1) if len(r) == 3 or k < len(r))
@@ -148,21 +160,28 @@ def main():
     for case, sizes, title, name, unit in CASES:
         kind = case.rsplit("_", 1)[1]
         ours, other, theirs = ("creal", "irram", "iRRAM") if kind == "real" else ("integer", "gmp", "GMP")
-        print(f"\n{title}\n{'N':>8} {ours + ' ms':>12} {theirs + ' ms':>12}  winner")
+        print(f"\n{title}\n{'N':>8} {ours + ' ms':>12} {theirs + ' ms':>12} {'FLINT ms':>12}  winner")
         results = []
         for n in sizes:
-            (t, a), (u, b) = race(("edoxa", other), ready, case, n, rounds)
-            show = lambda x: "-" if x is None else f"{x:.3f}"
-            if t is None or u is None:
-                verdict = f"{ours}: {a}" if t is None else f"{theirs}: {b}"
-            elif not same(a, b, n if case in PLACES else 5 if case.startswith("ackermann") else 20):
+            found = race(("edoxa", other, "flint"), ready, case, n, rounds)
+            names = (ours, theirs, "FLINT")
+            t, a = found[0]
+            finished = [(u, name, b) for (u, b), name in zip(found, names) if u is not None]
+            missing = [f"{name}: {b}" for (u, b), name in zip(found, names) if u is None and b != "not built"]
+            bad = [f"{a} / {name}: {b}" for u, name, b in finished
+                   if t is not None and not same(a, b, n if case in PLACES else 5 if case.startswith("ackermann") else 20)]
+            if bad:
                 wrong += 1
-                verdict = f"DIFFERENT ANSWERS: {a} / {b}"
+                verdict = "DIFFERENT ANSWERS: " + "; ".join(bad)
             else:
-                results.append((n, max(t, 1e-3), max(u, 1e-3)))
-                verdict = f"{ours if t < u else theirs}, {max(t, u) / max(min(t, u), 1e-3):.1f} times faster"
-            print(f"{n:>8} {show(t):>12} {show(u):>12}  {verdict}", flush=True)
+                verdict = "; ".join(([min(finished)[1]] if finished else []) + missing)
+                if t is not None:
+                    results.append((n, *(u if u is None else max(u, 1e-3) for u, _ in found)))
+            print(f"{n:>8} " + " ".join(f"{'-' if u is None else f'{u:.3f}':>12}" for u, _ in found) + f"  {verdict}", flush=True)
         done[kind].append((name, unit, results))
+    print()
+    summary([r for _, _, results in done["real"] for r in results], "creal", ("iRRAM", "FLINT"))
+    summary([r for _, _, results in done["whole"] for r in results], "integer", ("GMP", "FLINT"))
     if tex:
         with open(tex, "w") as f:
             f.write(table(done["real"], "`creal`", "iRRAM") + "\n\n" + table(done["whole"], "`integer`", "GMP") + "\n\n")

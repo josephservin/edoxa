@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.5 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
+*Since 2026-12-31 FLINT with Arb takes part too: `creal` takes 1.1 times its time in the mean (0.17 to 11; most lost with `exp` of few places, 4.5 microseconds against 0.4), `integer` 1.7 times (0.74 to 3.7).* *Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.5 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1117,7 +1117,7 @@ In the mean `integer` takes 1.2 times the time of GMP, before 1.6, and at most 3
 
 ### The running number of a loop in place
 
-*Status: designed 2026-12-30, asked for by the user on that day; not built. To come after Ackermann's function with `creal`, since it does nothing for `creal`, whose long arithmetic is in the runtime.*
+*Status: designed 2026-12-30, asked for by the user on that day; prototype 2026-12-31 (step 1, below); the compiler part is not built. It does nothing for `creal`, whose long arithmetic is in the runtime.*
 
 **Goal.** `integer` with numbers of a few hundred to a few thousand bits, now 2.5 to 3.7 times slower than GMP in the factorial and Fibonacci's numbers, in less than twice its time. (A hope, not measured.) With long numbers there is less to gain: a bare loop in C++ that changes one number takes 3.0 to 3.7 ms for the factorial of 10,000, Edoxa 4.3 to 5.5; for Fibonacci 100,000 it takes 15 to 20 ms, Edoxa about 20.
 
@@ -1134,6 +1134,19 @@ In the mean `integer` takes 1.2 times the time of GMP, before 1.6, and at most 3
 **Steps.** (1) A prototype by hand: the factorial with a second version written in C++ or in the IR, to see what is to be gained at 100, 1,000 and 10,000. Stop here if it is less than a factor of 1.5. (2) Last uses, and the second version for functions with one equation. (3) More clauses, if a program asks for it.
 
 **Checks.** Each loop once more with all numbers on the way kept in a list, which must be unchanged at the end; choices and failing clauses after a change; the number of the caller after the loop; `--gc-stress` and 8 workers; deliberate mistakes in each of the three rules.
+
+**The prototype** (2026-12-31). A copy of the runtime in which each sum and product overwrites its first argument, and a new number gets a quarter more room than it needs. That is right for these two loops only, so it shows the gain and not a way to build it. It also showed that `big N` is slow: it makes a variable, calls the runtime and unifies, although the cell of an `int` is a short `integer` already; and the product then misses its short way. This was put right by hand in the LLVM IR of the factorial. Microseconds, best of 2 runs, each the mean of many turns in one process:
+
+| | today | `big N` direct | in place | both |
+|---|---:|---:|---:|---:|
+| factorial 100 | 4.0 | 2.4 | 2.9 | 1.3 |
+| factorial 1,000 | 66 | 49 | 52 | 36 |
+| factorial 10,000 | 4,260 | 4,120 | 3,700 | 3,610 |
+| Fibonacci 1,000 | 29 | | 15 | |
+| Fibonacci 10,000 | 395 | | 225 | |
+| Fibonacci 100,000 | 20,800 | | 15,800 | |
+
+In place alone gains 1.4, 1.3 and 1.2 for the factorial, below the 1.5 that was asked for, and 1.9, 1.8 and 1.3 for Fibonacci's numbers. `big N` alone gains 1.7, 1.3 and 1.0, and needs no analysis that can go wrong. *It is built (2026-12-31):* `inlineInteger` in `codegen.cc` makes the cell and calls nothing; test `big_of_int_test`. The rest waits.
 
 ### `creal` with short numbers
 

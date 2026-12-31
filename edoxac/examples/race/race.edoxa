@@ -1,5 +1,5 @@
 -- The runners creal and integer of race.py: race CASE N prints the milliseconds and the answer. The same programs are in
--- race_irram.cc and race_gmp.c, step by step.
+-- race_irram.cc, race_gmp.c and race_flint.cc, step by step.
 module race.
 accumulate integers, dates, lists.
 
