@@ -16,7 +16,7 @@ const std::set<std::string> Kept = {"integer", "rational", "creal"};
 
 // The function of the runtime gives the same for the same arguments, and an equal term is as good as a new one
 bool sameAlways(const std::string &F) {
-  for (const char *Prefix : {"edoxa_int_", "edoxa_big_", "edoxa_rat_", "edoxa_str_"}) {
+  for (const char *Prefix : {"edoxa_int_", "edoxa_big_", "edoxa_rat_", "edoxa_creal_", "edoxa_str_"}) {
     if (F.rfind(Prefix, 0) == 0) {
       return true;
     }

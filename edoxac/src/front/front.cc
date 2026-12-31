@@ -1222,7 +1222,10 @@ public:
                                             "edoxa_str_index_from", "edoxa_str_byte",
                                             "edoxa_big_add", "edoxa_big_sub", "edoxa_big_mul",
                                             "edoxa_big_div", "edoxa_big_mod", "edoxa_big_lt",
-                                            "edoxa_big_gt", "edoxa_big_le", "edoxa_big_ge"};
+                                            "edoxa_big_gt", "edoxa_big_le", "edoxa_big_ge",
+                                            "edoxa_creal_add", "edoxa_creal_sub", "edoxa_creal_mul",
+                                            "edoxa_creal_div", "edoxa_creal_neg", "edoxa_creal_abs",
+                                            "edoxa_creal_tells"};
     return S.count(Sym);
   }
 

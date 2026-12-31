@@ -1,0 +1,65 @@
+-- Goals with rtest where the first ball of a number answers some tests at once, and others need more bits. Only those are written
+-- down, and it stays one number: for few and for many digits, and for processes that ask at the same time (PLAN.md, "creal with
+-- short numbers"; proofs/EdoxaProofs/Tests.lean).
+module creals_first_test.
+accumulate creals, precise_reals, exact_reals, lists, processes.
+
+func small  int -> rational.
+small K = ratio 1 2 ^ K.
+-- Three ways to 1/4. The first has no first ball; that of the second is about 2^-64 wide, that of the third 2^-44
+func quarter  creal.
+quarter = sqrt 2 * sqrt 2 / 8.
+func nearly  creal.
+nearly = 1 / 4 + (creal_ratio (ratio 1 3) - creal_ratio (ratio 1 3)).
+func roughly  creal.
+roughly = 1 / 4 + 1048576 * (creal_ratio (ratio 1 3) - creal_ratio (ratio 1 3)).
+
+-- Both answers are right in all of these; which of them is seen first depends on the bits, if the first ball does not say it
+type ask  int -> creal -> creal -> creal -> side -> o.
+ask I Q N R S :-
+    J = I mod 7, K = 38 + I mod 17,
+    ( J = 0 -> rtest (ratio 0 1) (ratio 1 4 + small K) Q S
+    ; J = 1 -> rtest (ratio 0 1) (ratio 1 4 + small K) N S
+    ; J = 2 -> rtest (ratio 1 4 - small K) (ratio 1 4 + small (92 - K)) R S            -- for some of them at once
+    ; J = 3 -> rtest (ratio 1 4 - small 80) (ratio 1 4 + small (60 + I)) N S
+    ; J = 4 -> rtest (ratio 1 5) (ratio 1 2) (creal_ratio (ratio 1 4)) S
+    ; J = 5 -> rtest (ratio 1 4 - small (92 - K)) (ratio 1 4 + small K) R S
+    ; rtest (ratio 1 4 - small (100 + I)) (ratio 1 2) Q S ).
+type walk  int -> int -> creal -> creal -> creal -> precise -> precise -> o.
+walk I M Q N R X Y :-
+    ( I = M -> Y = X
+    ; once (ask I Q N R S), ( S = left -> Z = X / 2 ; Z = (X + 1) / 2 ), walk (I + 1) M Q N R Z Y ).
+func made_by  int -> creal -> creal -> creal -> creal.
+made_by M Q N R = number (Y\ walk 0 M Q N R (sqrt (precise 2)) Y).
+
+-- 20 places: each of the 60 answers halves what the ones before it have made, so all of them are seen.
+-- The same number for few and for many digits, whichever is asked for first
+type same  string -> creal -> list int -> o.
+same Name X Ns :-
+    map (K\ S\ S = digits X K) Ns Ss, map (S\ T\ T = substring S 0 22) Ss Ts, Ts = [T | Us],
+    printf "%s: " [s Name], ( forall (member U Us) (U = T) -> print "one number" ; print Ts ), nl.
+
+type at_once  int -> creal -> creal -> creal -> o.
+at_once W Q N R :-
+    P = made_by 60 Q N R, buffered 8 C,
+    -- these compute the numbers in the tests too, with other numbers of bits: that must not change what is seen at once
+    forall (member X [Q, N, R]) (start (sigma d\ (d = digits X (W * 7), C ! "")) _),
+    forall (member K [21, 100, 40, 200, 21]) (start (sigma d\ (d = digits P K, C ! substring d 0 22)) _),
+    collect 8 C Ds, filter (D\ size D > 0) Ds Es, Es = [E | Fs],
+    ( length Es 5, forall (member F Fs) (F = E) -> true ; print "different numbers: ", print Es, nl ).
+type collect  int -> channel string -> list string -> o.
+collect N C L :- ( N = 0 -> L = [] ; C ? D, L = D :: L1, collect (N - 1) C L1 ).
+
+type main  o.
+main :-
+    Q = quarter, N = nearly, R = roughly,
+    same "few first" (made_by 60 Q N R) [21, 40, 200, 21],
+    same "many first" (made_by 60 Q N R) [200, 40, 21, 200],
+    -- the numbers in the tests are known with more bits now
+    X = made_by 60 quarter nearly roughly, A = digits X 21, same "known better in between" X [21, 90],
+    print (digits (X - X) 60), nl,
+    -- what is seen at once does not change with what is asked in between
+    ( rtest (ratio 1 4 - small 50) (ratio 1 4 + small 50) R S0 -> true ), print (digits R 60), nl,
+    forall (rtest (ratio 0 1) (ratio 1 4 + small 54) nearly S) (print S, print " "), nl,
+    forall (member W [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) (at_once W quarter nearly roughly),
+    print "side by side", nl.

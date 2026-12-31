@@ -43,14 +43,16 @@ private func creal_decimal  string -> int -> creal.  -- creal_decimal "25" (~ 2)
 creal_decimal S K = X :-
     string_to_big S M, ( K >= 0 -> X = creal_ratio (ratio (M * (big 10 ^ K)) (big 1)) ; X = creal_ratio (ratio M (big 10 ^ (~ K))) ).
 
-func +  creal -> creal -> creal.
-made X + made Y = made (new_node (plus X Y)).
-func -  creal -> creal -> creal.
-made X - made Y = made (new_node (minus X Y)).
-func *  creal -> creal -> creal.
-made X * made Y = made (new_node (times X Y)).
-func /  creal -> creal -> creal.
-made X / made Y = made (new_node (over X Y)).
+-- As new_node (plus X Y) and so on, but without making the formula
+extern runtime {
+    func +    creal -> creal -> creal = "edoxa_creal_add".
+    func -    creal -> creal -> creal = "edoxa_creal_sub".
+    func *    creal -> creal -> creal = "edoxa_creal_mul".
+    func /    creal -> creal -> creal = "edoxa_creal_div".
+    func ~    creal -> creal          = "edoxa_creal_neg".
+    func -    creal -> creal          = "edoxa_creal_neg".
+    func abs  creal -> creal          = "edoxa_creal_abs".
+}
 -- X ^ N for a whole number N, by squaring; X ^ 0 is 1 and does not ask for X. For another exponent: exp (Y * log X), if X > 0
 func ^  creal -> int -> creal.
 X ^ N = ( if N = 0 then creal 1 else ( if N < 0 then creal 1 / raised X (~ N) else raised X N ) ).
@@ -58,12 +60,6 @@ private func raised  creal -> int -> creal.                -- N > 0
 raised X N = Z :-
     ( N = 1 -> Z = X
     ; Y = raised X (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
-func ~  creal -> creal.
-~ made X = made (new_node (negated X)).
-func -  creal -> creal.
-- X = ~ X.
-func abs  creal -> creal.
-abs (made X) = made (new_node (absolute X)).
 func min  creal -> creal -> creal.
 min (made X) (made Y) = made (new_node (smaller X Y)).
 func max  creal -> creal -> creal.
@@ -220,17 +216,23 @@ peek_formula F Lo Hi :-
 private type image  rational -> rational -> rational -> rational -> rational -> rational -> o.   -- H > 0
 image H M L U (H * L + M) (H * U + M).
 
+-- What a constant, or the first ball of the number, tells rtest at once: 1 left, 2 right, 3 both; or it fails. That depends on nothing
+-- but how the number is made, so in a goal that is run again it need not be written down (proofs/EdoxaProofs/Tests.lean). What was
+-- computed for an earlier request may not be used here
+extern runtime {
+    private type creal_tells (in, in, in, out)  rational -> rational -> creal -> int -> o = "edoxa_creal_tells".
+}
 -- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L. X is asked for one bit after the other, never for more
 -- than the test takes: a program that never ends for one more must not be asked for it
 type rtest  rational -> rational -> creal -> side -> o.
-rtest L R (made N) S :- tested L R N A, ( A mod 2 = 1, S = left ; A >= 2, S = right ).
+rtest L R X S :- ( creal_tells L R X A0 -> A = A0 ; X = made N, tested L R N A ), ( A mod 2 = 1, S = left ; A >= 2, S = right ).
 -- rtest L R X: the same as a condition, if rtest 0 (1/2) X then ... else ... True is left, also where both are right
 type rtest  rational -> rational -> creal -> o.
-rtest L R (made N) :- tested L R N A, A mod 2 = 1.
+rtest L R X :- ( creal_tells L R X A -> A mod 2 = 1 ; X = made N, tested L R N B, B mod 2 = 1 ).
 private type tested  rational -> rational -> creal_node -> int -> o.
 tested L R N A :- ( L >= R -> error "rtest: the first bound must be below the second" ; true ), graph_test (a\ offered L R N a) A.
 private type offered  rational -> rational -> creal_node -> int -> o.
-offered L R N A :- ( graph_tells L R N A0 -> A = A0 ; peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
+offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
 private type told  rational -> rational -> rational -> rational -> int -> o.
 told L R Lo Hi A :- A = ( if Hi < R then 1 else 0 ) + ( if Lo > L then 2 else 0 ), A > 0.
 -- limit under its name among these

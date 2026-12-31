@@ -354,6 +354,21 @@ static Node *folded(char op, const Node *X, const Node *Y) {
   if (!isShort(X) || !isShort(Y) || (op == '/' && !Y->n)) {
     return nullptr;
   }
+  if (int64_t w; X->d == 1 && Y->d == 1 && op != '/') { // whole numbers
+    switch (op) {
+    case '+': w = X->n + Y->n; break;
+    case '-': w = X->n - Y->n; break;
+    case '*':
+      if (__builtin_mul_overflow(X->n, Y->n, &w)) {
+        return nullptr;
+      }
+      break;
+    case '~': w = -X->n; break;
+    case '|': w = X->n < 0 ? -X->n : X->n; break;
+    default: return nullptr;
+    }
+    return w < ShortEnd && w > -ShortEnd ? constantNode(w, 1) : nullptr;
+  }
   __int128 a = X->n, b = X->d, c = Y->n, d = Y->d, n, m;
   switch (op) {
   case '+': n = a * d + c * b, m = b * d; break;
@@ -369,8 +384,8 @@ static Node *folded(char op, const Node *X, const Node *Y) {
     return nullptr;
   }
   int64_t g = std::gcd((int64_t)n, (int64_t)m);
-  n /= g;
-  m /= g;
+  n = (int64_t)n / g;
+  m = (int64_t)m / g;
   return n < ShortEnd && n > -ShortEnd && m < ShortEnd ? constantNode((int64_t)n, (int64_t)m) : nullptr;
 }
 
@@ -434,6 +449,59 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   makeFirst(N);
   return edoxa_unify(a[1], N->term());
 }
+
+// The operations of creal: as edoxa_node_new, without a formula. A creal is made N, for a node N
+static Node *crealArg(edoxaTerm *t) {
+  t = deref(t);
+  if (t->tag != T_STRUCT || t->arity != 1) {
+    edoxa_fatal(t->tag == T_REF ? "instantiation error: a creal is needed, but the argument is an unbound variable"
+                                : "expected a creal, found " + showTerm(t));
+  }
+  return nodeArg(t->args()[0]);
+}
+// Y is null for an operation with one operand; cid is its constructor in lib/creals.edoxa
+static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
+  Node *N = folded(op, X, Y ? Y : X);
+  if (!N) {
+    N = newNode();
+    N->cid = cid;
+    N->arity = Y ? 2 : 1;
+    N->arg[0] = X->term();
+    N->arg[1] = Y ? Y->term() : nullptr;
+    N->simple = op;
+    N->careful = Y ? std::max(X->careful, Y->careful) : X->careful;
+    makeFirst(N);
+  }
+  edoxaTerm *x[1] = {N->term()};
+  return structOf(EDOXA_CTOR("made", IncomparableIndex), 1, x);
+}
+#define CREAL2(name, op, ctor, index)                                              \
+  EDOXA_FN name##_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {                 \
+    *out = operation(op, EDOXA_CTOR(ctor, index), crealArg(a), crealArg(b));       \
+    return 1;                                                                      \
+  }                                                                                \
+  EDOXA_FN name(edoxaTerm **a) {                                                   \
+    edoxaTerm *r;                                                                  \
+    return name##_n(a[0], a[1], &r) && edoxa_unify(a[2], r);                       \
+  }
+#define CREAL1(name, op, ctor, index)                                              \
+  EDOXA_FN name##_n(edoxaTerm *a, edoxaTerm **out) {                               \
+    *out = operation(op, EDOXA_CTOR(ctor, index), crealArg(a), nullptr);           \
+    return 1;                                                                      \
+  }                                                                                \
+  EDOXA_FN name(edoxaTerm **a) {                                                   \
+    edoxaTerm *r;                                                                  \
+    return name##_n(a[0], &r) && edoxa_unify(a[1], r);                             \
+  }
+CREAL2(edoxa_creal_add, '+', "plus", 2)
+CREAL2(edoxa_creal_sub, '-', "minus", 3)
+CREAL2(edoxa_creal_mul, '*', "times", 4)
+CREAL2(edoxa_creal_div, '/', "over", 5)
+CREAL1(edoxa_creal_neg, '~', "negated", 6)
+CREAL1(edoxa_creal_abs, '|', "absolute", 7)
+#undef CREAL1
+#undef CREAL2
+
 EDOXA_FN edoxa_node_formula(edoxaTerm **a) { return edoxa_unify(a[1], nodeArg(a[0])->formula()); }
 
 EDOXA_FN edoxa_node_careful(edoxaTerm **a) { return nodeArg(a[0])->careful != 0; }
@@ -507,21 +575,37 @@ static int compareShifted(__int128 a, int64_t e, __int128 b) {
   }
   return !b || fits(b, -e) ? sign(a - (b ? b * ((__int128)1 << -e) : 0)) : -sign(b);
 }
-// node_tells L R N A: what the first ball, or a constant, says to rtest L R: 1 that N < R, 2 that N > L, 3 both. Fails if it
-// says neither, or if L or R is a long fraction
+// What a constant, or the first ball, says to rtest n/d m/c: 1 that N < m/c, 2 that N > n/d, 3 both, 0 neither
+static int tells(Node *N, int64_t n, int64_t d, int64_t m, int64_t c) {
+  if (N->arity == Node::CONSTANT) {
+    return ((__int128)N->n * c < (__int128)m * N->d ? 1 : 0) + ((__int128)N->n * d > (__int128)n * N->d ? 2 : 0);
+  }
+  if (Ball64 b; N->first(b)) {
+    const __int128 M = b.neg ? -(__int128)b.m : (__int128)b.m;
+    return (compareShifted((M + b.r) * c, b.e, m) < 0 ? 1 : 0) + (compareShifted((M - b.r) * d, b.e, n) > 0 ? 2 : 0);
+  }
+  return 0;
+}
+// creal_tells L R X A: this, for a creal. Fails if it says nothing, if L or R is a long fraction, or if not L < R
+EDOXA_FN edoxa_creal_tells_n(edoxaTerm *l, edoxaTerm *r, edoxaTerm *x, int64_t *A) {
+  int64_t n, d, m, c;
+  if (!shortFraction(deref(l), n, d) || !shortFraction(deref(r), m, c) || (__int128)n * c >= (__int128)m * d) {
+    return 0;
+  }
+  *A = tells(crealArg(x), n, d, m, c);
+  return *A != 0;
+}
+EDOXA_FN edoxa_creal_tells(edoxaTerm **a) {
+  int64_t A;
+  return edoxa_creal_tells_n(a[0], a[1], a[2], &A) && edoxa_unify(a[3], edoxa_int(A));
+}
+// node_tells L R N A: the same for a node, and for any L and R (proofs/tells.edoxa)
 EDOXA_FN edoxa_node_tells(edoxaTerm **a) {
-  Node *N = nodeArg(a[2]);
   int64_t n, d, m, c;
   if (!shortFraction(deref(a[0]), n, d) || !shortFraction(deref(a[1]), m, c)) {
-    return false;
+    return 0;
   }
-  int A = 0;
-  if (N->arity == Node::CONSTANT) {
-    A = ((__int128)N->n * c < (__int128)m * N->d ? 1 : 0) + ((__int128)N->n * d > (__int128)n * N->d ? 2 : 0);
-  } else if (Ball64 b; N->first(b)) {
-    const __int128 M = b.neg ? -(__int128)b.m : (__int128)b.m;
-    A = (compareShifted((M + b.r) * c, b.e, m) < 0 ? 1 : 0) + (compareShifted((M - b.r) * d, b.e, n) > 0 ? 2 : 0);
-  }
+  const int A = tells(nodeArg(a[2]), n, d, m, c);
   return A && edoxa_unify(a[3], edoxa_int(A));
 }
 

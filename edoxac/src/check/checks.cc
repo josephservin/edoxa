@@ -58,7 +58,8 @@ PredDecl *predOf(const Found &F) { return F.M->findPred(F.C->Pred, F.C->Never ? 
 // (edoxa_node_: what is kept in a node is always right, so it only saves the work of computing it again)
 bool computes(const std::string &F) {
   for (const char *Prefix : {"edoxa_int_", "edoxa_big_", "edoxa_rat_", "edoxa_ball_", "edoxa_float_", "edoxa_str_", "edoxa_map_", "edoxa_array_", "edoxa_list_",
-                             "edoxa_json_", "edoxa_regex_", "edoxa_csv_", "edoxa_term_", "edoxa_tm_", "edoxa_hex_", "edoxa_fd_", "edoxa_buf_", "edoxa_node_"}) {
+                             "edoxa_json_", "edoxa_regex_", "edoxa_csv_", "edoxa_term_", "edoxa_tm_", "edoxa_hex_", "edoxa_fd_", "edoxa_buf_", "edoxa_node_",
+                             "edoxa_creal_"}) {
     if (F.rfind(Prefix, 0) == 0) {
       return true;
     }

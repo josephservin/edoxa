@@ -354,7 +354,6 @@ extern runtime {
     -- the same as compute_one, for all up to the first that is not + - * / and the like: it and those after it are left, or the last ball is given
     private type node_advance  list creal_node -> list int -> int -> int -> precise -> list creal_node -> list int -> precise -> o = "edoxa_node_advance".
     type graph_constant  creal_node -> rational -> o = "edoxa_node_constant".  -- plainly this number
-    type graph_tells  rational -> rational -> creal_node -> int -> o = "edoxa_node_tells".  -- what is seen for rtest at once, as offered
     func graph_node_bits     creal_node -> int = "edoxa_node_bits".  -- 0 if nothing is known
     private type node_careful  creal_node -> o = "edoxa_node_careful".  -- there is an rcons or rtail in it
     type graph_tail_waits  creal_node -> o = "edoxa_node_tail_waits".  -- an rtail with an rcons in it, where something may be cut off
