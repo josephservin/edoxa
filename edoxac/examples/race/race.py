@@ -1,24 +1,43 @@
 #!/usr/bin/env python3
-"""A race: creal against iRRAM, and integer against GMP, on Ackermann's function and the logistic map.
+"""A race: creal against iRRAM, and integer against GMP, on classic algorithms.
 
-  examples/race/race.py [ROUNDS]        best time of ROUNDS runs (5)
+  examples/race/race.py [ROUNDS] [--tex FILE]     the median of ROUNDS runs (5), the two programs in turn
+
+--tex writes the table and the plot of the paper (dokumentation/lrt-in-edoxa.md) to FILE.
 
 It builds the runners in build/race. Needed: edoxac (make), a C and a C++ compiler, GMP (gmp.h) and iRRAM
 (https://github.com/norbert-mueller/iRRAM). Where they are installed can be said with GMP=... and IRRAM=...; a runner that
 cannot be built does not take part. Each runner measures its own time, without its start. The answers have to agree."""
-import os, re, subprocess, sys
+import decimal, os, re, statistics, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(TOP, "build", "race")
-CASES = [  # case, N, what it is
-    ("ackermann2_real", [20, 40, 80], "Ackermann 2 N, N a real number"),
-    ("ackermann3_real", [2, 3, 4], "Ackermann 3 N, N a real number"),
-    ("logistic_real", [100, 1000, 10000], "logistic map, N steps, 20 places"),
-    ("ackermann3_whole", [5, 7, 9], "Ackermann 3 N, naive recursion"),
-    ("ackermann4_whole", [1, 2], "Ackermann 4 N, up to 65536 bits"),
-    ("logistic_whole", [10, 16, 20], "logistic map, N steps, exact fraction"),
+CASES = [  # case, N, what it is, its short name in the paper and what N is
+    ("ackermann2_real", [20, 40, 80], "Ackermann 2 N, N a real number", "Ackermann 2", "argument"),
+    ("ackermann3_real", [2, 3, 4], "Ackermann 3 N, N a real number", "Ackermann 3", "argument"),
+    ("harmonic_real", [1000, 10000, 100000], "1 + 1/2 + ... + 1/N, 20 places", "Harmonic sum", "terms"),
+    ("roots_real", [100, 1000, 10000], "N square roots inside of each other, 20 places", "Nested roots", "roots"),
+    ("sort_real", [100, 1000, 10000], "sorting N square roots", "Sorting", "numbers"),
+    ("simpson_real", [10, 100, 1000], "exp(-x^2) from 0 to 1 by Simpson's rule, 2 N pieces, 20 places", "Simpson", "double pieces"),
+    ("logistic_real", [100, 1000, 10000], "logistic map, N steps, 20 places", "Logistic map", "steps"),
+    ("muller_real", [100, 1000, 10000], "Muller's recurrence, N steps, 20 places", "Muller", "steps"),
+    ("hilbert_real", [10, 20, 40], "Hilbert's matrix N x N by elimination, 20 places", "Hilbert matrix", "rows"),
+    ("newton_real", [50, 1000, 10000], "root of 2 by Newton's method, N places", "Newton", "places"),
+    ("mean_real", [50, 1000, 10000], "pi by the arithmetic-geometric mean, N places", "Gauss and Legendre", "places"),
+    ("functions_real", [50, 1000, 10000], "exp, sin, log, arctan and roots, N places", "Functions", "places"),
+    ("ackermann3_whole", [5, 7, 9], "Ackermann 3 N, naive recursion", "Ackermann 3", "argument"),
+    ("ackermann4_whole", [1, 2], "Ackermann 4 N, up to 65536 bits", "Ackermann 4", "argument"),
+    ("logistic_whole", [10, 16, 20], "logistic map, N steps, exact fraction", "Logistic map", "steps"),
+    ("factorial_whole", [100, 1000, 10000], "N!, one factor after the other", "Factorial", "factors"),
+    ("fibonacci_whole", [1000, 10000, 100000], "the N-th Fibonacci number by N sums", "Fibonacci", "sums"),
+    ("machin_whole", [100, 1000, 10000], "N places of pi by Machin's formula", "Machin", "places"),
+    ("lucas_whole", [500, 2000, 8000], "Lucas-Lehmer test of 2^N - 1", "Lucas and Lehmer", "bits"),
+    ("euclid_whole", [100, 1000, 10000], "steps of Euclid's algorithm for 3^N and 2^(3N/2)", "Euclid", "power"),
 ]
+
+
+PLACES = ("newton_real", "mean_real", "functions_real")  # N is the number of places
 
 
 def first_dir(*names):
@@ -50,48 +69,105 @@ def build():
     return ready
 
 
-def run(runner, case, n, rounds):
-    """The best time in ms, and the answer; or why there is none"""
-    best = answer = None
+def run(runner, case, n):
+    """The time in ms, and the answer; or why there is none"""
+    try:
+        r = subprocess.run([f"{OUT}/{runner}", case, str(n)], capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "more than 60 s"
+    if r.returncode:
+        return None, (r.stderr.strip().splitlines() or ["stopped"])[-1]
+    t, a = r.stdout.strip().split(" ", 1)
+    return float(t), a.strip()
+
+
+def race(runners, ready, case, n, rounds):
+    """For each of the two: the median time, and the answer"""
+    times, answers = [[], []], [None, None]
     for _ in range(rounds):
-        try:
-            r = subprocess.run([f"{OUT}/{runner}", case, str(n)], capture_output=True, text=True, timeout=60)
-        except subprocess.TimeoutExpired:
-            return None, "more than 60 s"
-        if r.returncode:
-            return None, (r.stderr.strip().splitlines() or ["stopped"])[-1]
-        t, a = r.stdout.strip().split(" ", 1)
-        best = float(t) if best is None else min(best, float(t))
-        answer = a.strip()
-    return best, answer
+        for i, runner in enumerate(runners):
+            t, answers[i] = run(runner, case, n) if runner in ready else (None, "not built")
+            if t is None:
+                return [(None, a) for a in answers]
+            times[i].append(t)
+    return [(statistics.median(t), a) for t, a in zip(times, answers)]
 
 
-def same(a, b):
+def same(a, b, places):
+    """The same number; of reals, up to the last places, which are rounded. iRRAM counts them from the first digit"""
     if "bits" in a:
         return a == b
-    digits = lambda s: float(re.sub(r"\s", "", s))
-    return abs(digits(a) - digits(b)) <= 1e-6 * max(1, abs(digits(a)))
+    decimal.getcontext().prec = places + 40
+    x, y = (decimal.Decimal(re.sub(r"\s", "", s)) for s in (a, b))
+    return abs(x - y) <= decimal.Decimal(10) ** (2 - places) * max(1, abs(x))
+
+
+def number(t):
+    """Three digits, as the tables of the paper have them"""
+    return f"{t:,.0f}" if t >= 100 else f"{t:.1f}" if t >= 10 else f"{t:.2f}" if t >= 1 else f"{t:.3f}"
+
+
+def factor(x):
+    return f"{x:.1f}" if x >= 0.95 else f"{x:.2f}"
+
+
+def table(rows, ours, theirs):
+    lines = [f"| Task | Size | {ours} | {theirs} | {ours} / {theirs} |", "|:---|---:|---:|---:|---:|"]
+    for name, unit, results in rows:
+        for k, (n, t, u) in enumerate(results):
+            title = f"{name}, {unit}" if k == 0 else ""
+            lines.append(f"| {title} | {n:,} | {number(t)} | {number(u)} | {factor(t / u)} |")
+    return "\n".join(lines)
+
+
+def plot(rows, label, low, high, last):
+    """One panel: a row for each task, and a mark for each size at the factor between the two times"""
+    names = ",".join("{" + name + "}" for name, *_ in rows)
+    out = [f"\\nextgroupplot[xmin={low}, xmax={high}, ymin=0.4, ymax={len(rows)}.6, y dir=reverse, height={0.52 * len(rows) + 1.2:.2f}cm,",
+           f"  ytick={{1,...,{len(rows)}}}, yticklabels={{{names}}}, xlabel={{{label}}}]",
+           f"\\draw[thick, black!60] (axis cs:1,0.4) -- (axis cs:1,{len(rows)}.6);"]
+    for y, (_, _, results) in enumerate(rows, 1):
+        f = [t / u for _, t, u in results]
+        out.append(f"\\draw[black!30, line width=1.2pt] (axis cs:{min(f):.3f},{y}) -- (axis cs:{max(f):.3f},{y});")
+    for k, style in enumerate(("small", "middle", "large")):
+        points = " ".join(f"({r[k][1] / r[k][2]:.3f},{y})" for y, (_, _, r) in enumerate(rows, 1) if len(r) == 3 or k < len(r))
+        out.append(f"\\addplot[{style} size] coordinates {{{points}}};")
+        if last:
+            out.append(f"\\addlegendentry{{{style} size}}")
+    return "\n".join(out)
 
 
 def main():
-    rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 5
+    args = sys.argv[1:]
+    tex = args.pop(args.index("--tex") + 1) if "--tex" in args else None
+    args = [a for a in args if a != "--tex"]
+    rounds = int(args[0]) if args else 5
     ready = build()
     wrong = 0
-    for case, sizes, title in CASES:
-        ours, other, theirs = ("creal", "irram", "iRRAM") if case.endswith("real") else ("integer", "gmp", "GMP")
+    done = {"real": [], "whole": []}
+    for case, sizes, title, name, unit in CASES:
+        kind = case.rsplit("_", 1)[1]
+        ours, other, theirs = ("creal", "irram", "iRRAM") if kind == "real" else ("integer", "gmp", "GMP")
         print(f"\n{title}\n{'N':>8} {ours + ' ms':>12} {theirs + ' ms':>12}  winner")
+        results = []
         for n in sizes:
-            t, a = run("edoxa", case, n, rounds) if "edoxa" in ready else (None, "not built")
-            u, b = run(other, case, n, rounds) if other in ready else (None, "not built")
+            (t, a), (u, b) = race(("edoxa", other), ready, case, n, rounds)
             show = lambda x: "-" if x is None else f"{x:.3f}"
             if t is None or u is None:
                 verdict = f"{ours}: {a}" if t is None else f"{theirs}: {b}"
-            elif not same(a, b):
+            elif not same(a, b, n if case in PLACES else 5 if case.startswith("ackermann") else 20):
                 wrong += 1
                 verdict = f"DIFFERENT ANSWERS: {a} / {b}"
             else:
+                results.append((n, max(t, 1e-3), max(u, 1e-3)))
                 verdict = f"{ours if t < u else theirs}, {max(t, u) / max(min(t, u), 1e-3):.1f} times faster"
-            print(f"{n:>8} {show(t):>12} {show(u):>12}  {verdict}")
+            print(f"{n:>8} {show(t):>12} {show(u):>12}  {verdict}", flush=True)
+        done[kind].append((name, unit, results))
+    if tex:
+        with open(tex, "w") as f:
+            f.write(table(done["real"], "`creal`", "iRRAM") + "\n\n" + table(done["whole"], "`integer`", "GMP") + "\n\n")
+            f.write(plot(done["real"], "time of \\texttt{creal} / time of iRRAM", 0.1, 10, False) + "\n")
+            f.write(plot(done["whole"], "time of \\texttt{integer} / time of GMP", 0.1, 10, True) + "\n")
     sys.exit(wrong > 0)
 
 

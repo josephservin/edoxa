@@ -994,6 +994,8 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.13 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 5.3 times faster in long loops with short numbers (harmonic sum, nested roots), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
+
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
 **Goal:** the sum above in less than 0.25 s and 200 MB, that is faster than `precise`; no program slower than today by more than 5%.
@@ -1113,7 +1115,7 @@ The debugger reads the new form, and `tests/short_integers_test.edoxa` checks th
 | Ackermann 3 4, ms | 1.22 | 0.32 |
 | logistic map, 1,000 steps, ms | 2.20 | 2.18 |
 
-The sum of a million terms, sorting, roots and Fibonacci give the same digits and are not slower. All 444 tests of the prototype pass.
+The sum of a million terms, the sum of 100,000 roots, nested roots and Fibonacci give the same digits and are not slower. All 444 tests of the prototype pass.
 
 **Steps**
 
@@ -1135,7 +1137,7 @@ The sum of a million terms, sorting, roots and Fibonacci give the same digits an
    | Ackermann 3 4, ms | 0.291 | 0.185 | 0.070 |
    | logistic map, 1,000 steps, ms | 2.12 | 2.03 | 1.19 |
    | the same, 10,000 | 86.7 | 86.3 | 150 |
-   | Ackermann 3 9 with `integer`, ms | 113 | 79 | 76 |
+   | Ackermann 3 9 with `integer`, ms | 113 | 79 | (GMP: 227) |
    | `rtest`, ns | 24 | 13 | |
    | `X + 1`, ns | 13.4 | 8.0 | |
 
@@ -1151,7 +1153,7 @@ The sum of a million terms, sorting, roots and Fibonacci give the same digits an
    | `sqrt x` | 3,800 | 150 |
    | `creal_pi * x` | 34,000 | 120 |
 
-   Sorting 100,000 sums of roots takes 0.22 instead of 0.40 s, 20,000 roots inside of each other 0.04 instead of 0.07 s; sums and the logistic map are as fast as before. The digits are the same. To make a root takes 130 ns instead of 66, for the ball is computed at once.
+   Adding up 100,000 square roots takes 0.22 instead of 0.40 s, 20,000 roots inside of each other 0.04 instead of 0.07 s; sums and the logistic map are as fast as before. The digits are the same. To make a root takes 130 ns instead of 66, for the ball is computed at once.
    *Checked:* `edoxac/tests/first_balls_test.edoxa` compares more than 30,000 balls in random graphs to the last bit; the model and its proof have the four too (`proofs/EdoxaProofs/Tests.lean`), and that the ball of π is the one proved right (`pi_ball`, `pi_stands`); `proofs/tells.edoxa` compares them.
    *What one sees:* `rtail` knows of more numbers that nothing is cut off, so `rtail [0, 1] (sqrt (1/2))` prints as `2 * sqrt (1/2) - 1`, the same number. Tests that took `sqrt` for a number without a first ball take `exp (log x / 2)` now.
    *Left out:* `exp`, `log`, `sin`, `cos`, `arctan` (9 to 75 microseconds for a test). A ball computed at once would make each such number slow to make, also where nobody asks. H * X + M belongs to `rcons` and `rtail`, which must not be asked for a bit too many.

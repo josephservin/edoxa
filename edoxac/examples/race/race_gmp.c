@@ -50,6 +50,80 @@ static void orbit(mpz_t p, int n) {
   }
   mpz_clear(q);
 }
+static void factorial(mpz_t r, int n) {
+  mpz_set_ui(r, 1);
+  for (; n > 0; --n) {
+    mpz_mul_ui(r, r, (unsigned long)n);
+  }
+}
+static void fibonacci(mpz_t a, int n) {
+  mpz_t b;
+  mpz_set_ui(a, 0);
+  mpz_init_set_ui(b, 1);
+  for (; n > 0; --n) {
+    mpz_add(a, a, b);
+    mpz_swap(a, b);
+  }
+  mpz_clear(b);
+}
+/* s = t / 1 - t / (3 q) + t / (5 q^2) - ...; t is used up */
+static void arctan_of(mpz_t s, mpz_t t, unsigned long q) {
+  mpz_t u;
+  mpz_init(u);
+  mpz_set_ui(s, 0);
+  for (unsigned long k = 1; mpz_sgn(t); k += 2) {
+    mpz_fdiv_q_ui(u, t, k);
+    if (k % 4 == 1) {
+      mpz_add(s, s, u);
+    } else {
+      mpz_sub(s, s, u);
+    }
+    mpz_fdiv_q_ui(t, t, q);
+  }
+  mpz_clear(u);
+}
+static void machin(mpz_t r, int n) {
+  mpz_t one, t, s;
+  mpz_inits(one, t, s, NULL);
+  mpz_ui_pow_ui(one, 10, (unsigned long)n + 10);
+  mpz_fdiv_q_ui(t, one, 5);
+  arctan_of(r, t, 25);
+  mpz_mul_ui(r, r, 4);
+  mpz_fdiv_q_ui(t, one, 239);
+  arctan_of(s, t, 57121);
+  mpz_sub(r, r, s);
+  mpz_mul_ui(r, r, 4);
+  mpz_ui_pow_ui(t, 10, 10);
+  mpz_tdiv_q(r, r, t);
+  mpz_clears(one, t, s, NULL);
+}
+static void lucas(mpz_t s, int n) {
+  mpz_t m;
+  mpz_init_set_ui(m, 1);
+  mpz_mul_2exp(m, m, (unsigned long)n);
+  mpz_sub_ui(m, m, 1);
+  mpz_set_ui(s, 4);
+  for (int k = n - 2; k > 0; --k) {
+    mpz_mul(s, s, s);
+    mpz_sub_ui(s, s, 2);
+    mpz_mod(s, s, m);
+  }
+  mpz_clear(m);
+}
+static void euclid(mpz_t r, int n) {
+  mpz_t a, b;
+  unsigned long k = 0;
+  mpz_init(a);
+  mpz_init_set_ui(b, 1);
+  mpz_ui_pow_ui(a, 3, (unsigned long)n);
+  mpz_mul_2exp(b, b, 3 * (unsigned long)n / 2);
+  for (; mpz_sgn(b); ++k) {
+    mpz_mod(a, a, b);
+    mpz_swap(a, b);
+  }
+  mpz_set_ui(r, k);
+  mpz_clears(a, b, NULL);
+}
 static double now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -68,8 +142,18 @@ int main(int argc, char **argv) {
     ack(r, 3, r);
   } else if (!strcmp(argv[1], "ackermann4_whole")) {
     ack_4(r, n);
-  } else {
+  } else if (!strcmp(argv[1], "logistic_whole")) {
     orbit(r, n);
+  } else if (!strcmp(argv[1], "factorial_whole")) {
+    factorial(r, n);
+  } else if (!strcmp(argv[1], "fibonacci_whole")) {
+    fibonacci(r, n);
+  } else if (!strcmp(argv[1], "machin_whole")) {
+    machin(r, n);
+  } else if (!strcmp(argv[1], "lucas_whole")) {
+    lucas(r, n);
+  } else {
+    euclid(r, n);
   }
   t = now() - t;
   printf("%.3f %zu bits, %lu mod 1000000007\n", t, mpz_sizeinbase(r, 2), mpz_fdiv_ui(r, 1000000007));

@@ -1,14 +1,110 @@
 -- The runners creal and integer of race.py: race CASE N prints the milliseconds and the answer. The same programs are in
--- race_irram.cc and race_gmp.c, line by line.
+-- race_irram.cc and race_gmp.c, step by step.
 module race.
 accumulate integers, dates, lists.
+
+-- ---------------------------------------------------------------------------
+-- Real numbers
 
 -- Ackermann's function. M is an int. N is a real number: that it is 0 is found by a test between 1/4 and 3/4
 func ack_creal  int -> creal -> creal.
 ack_creal M N =
     ( if M = 0 then N + 1
       else ( if rtest (1 / 4) (3 / 4) N then ack_creal (M - 1) (creal 1) else ack_creal (M - 1) (ack_creal M (N - 1)) ) ).
--- the same with a whole number of any length
+
+-- The logistic map x := 4 x (1 - x) from 43/64
+func orbit  int -> creal -> creal.
+orbit N X = ( if N = 0 then X else orbit (N - 1) (4 * X * (1 - X)) ).
+
+-- 1 + 1/2 + ... + 1/N
+func harmonic  int -> creal -> creal.
+harmonic N S = ( if N = 0 then S else harmonic (N - 1) (S + 1 / creal N) ).
+
+-- sqrt (N + sqrt (N - 1 + ... + sqrt (1 + 1)))
+func nested  int -> int -> creal -> creal.
+nested I N X = ( if I > N then X else nested (I + 1) N (sqrt (X + creal I)) ).
+
+-- The recurrence of Muller and Kahan from 4 and 17/4. The limit is 5; with machine numbers of any fixed length it is 100
+func muller  int -> creal -> creal -> creal.
+muller N X Y = ( if N = 0 then Y else muller (N - 1) Y (108 - (815 - 1500 / X) / Y) ).
+
+-- The root of 2 by Newton's method, K steps
+func newton  int -> creal -> creal.
+newton K X = ( if K = 0 then X else newton (K - 1) ((X + 2 / X) / 2) ).
+
+-- pi by the arithmetic-geometric mean (Gauss, Legendre; Brent, Salamin), K steps
+func mean  int -> creal -> creal -> creal -> creal -> creal.
+mean K A B T P = R :-
+    ( K = 0 -> R = (A + B) * (A + B) / (4 * T)
+    ; C = (A + B) / 2, D = A - C, R = mean (K - 1) C (sqrt (A * B)) (T - P * D * D) (2 * P) ).
+
+-- exp (- x^2) from 0 to 1 by Simpson's rule with 2 N pieces
+func bell  creal -> creal.
+bell X = exp (- (X * X)).
+func simpson  int -> int -> creal -> creal.
+simpson I N S =
+    ( if I = 2 * N then (S + bell 1) / creal (6 * N)
+      else simpson (I + 1) N (S + creal (if I mod 2 = 1 then 4 else 2) * bell (creal I / creal (2 * N))) ).
+
+-- H x = (1, ..., 1) for the matrix of Hilbert, 1 / (i + j - 1), by elimination without a choice of the pivot. The sum of the x is N^2
+func hilbert_row  int -> int -> int -> list creal.
+hilbert_row I J N = ( if J > N then [creal 1] else (1 / creal (I + J - 1)) :: hilbert_row I (J + 1) N ).
+func hilbert  int -> int -> list (list creal).
+hilbert I N = ( if I > N then [] else hilbert_row I 1 N :: hilbert (I + 1) N ).
+func minus_row  creal -> list creal -> list creal -> list creal.          -- As - F Ps
+minus_row _ [] _ = [].
+minus_row F (A :: As) (P :: Ps) = (A - F * P) :: minus_row F As Ps.
+func eliminated  creal -> list creal -> list (list creal) -> list (list creal).
+eliminated _ _ [] = [].
+eliminated P Ps ((A :: As) :: Rs) = minus_row (A / P) As Ps :: eliminated P Ps Rs.
+func rest  list creal -> list creal -> creal -> creal.                    -- the right side, less what the known x give
+rest [B] [] S = B - S.
+rest (A :: As) (X :: Xs) S = rest As Xs (S + A * X).
+func solve  list (list creal) -> list creal.
+solve [] = [].
+solve ((P :: Ps) :: Rs) = X :: Xs :- Xs = solve (eliminated P Ps Rs), X = rest Ps Xs 0 / P.
+func total  list creal -> creal -> creal.
+total [] S = S.
+total (X :: Xs) S = total Xs (S + X).
+
+-- The roots of 1, ..., N in another order, sorted by merging. No two are nearer than 1/1024. Then x1/1 + x2/2 + ...
+func scattered  int -> int -> list creal.
+scattered I N = ( if I = N then [] else sqrt (creal (I * 7919 mod N + 1)) :: scattered (I + 1) N ).
+type halves  list creal -> list creal -> list creal -> o.
+halves [] [] [].
+halves (X :: Xs) (X :: As) Bs :- halves Xs Bs As.
+func merge  list creal -> list creal -> list creal.
+merge [] Ys = Ys.
+merge (X :: Xs) [] = X :: Xs.
+merge (X :: Xs) (Y :: Ys) = ( if rtest (~ 1 / 1024) (1 / 1024) (X - Y) then X :: merge Xs (Y :: Ys) else Y :: merge (X :: Xs) Ys ).
+func sorted  list creal -> list creal.
+sorted [] = [].
+sorted [X] = [X].
+sorted (X :: Y :: Xs) = merge (sorted As) (sorted Bs) :- halves (X :: Y :: Xs) As Bs.
+func weighted  int -> list creal -> creal -> creal.
+weighted _ [] S = S.
+weighted I (X :: Xs) S = weighted (I + 1) Xs (S + X / creal I).
+
+func steps  int -> int.                              -- for so many places, if each step doubles them
+steps N = bit_length (big N) + 1.
+
+type run  string -> int -> string -> o.
+run "ackermann2_real" N (digits (ack_creal 2 (creal N)) 5).
+run "ackermann3_real" N (digits (ack_creal 3 (creal N)) 5).
+run "logistic_real" N (digits (orbit N (43 / 64)) 20).
+run "harmonic_real" N (digits (harmonic N 0) 20).
+run "roots_real" N (digits (nested 1 N 1) 20).
+run "muller_real" N (digits (muller N 4 (17 / 4)) 20).
+run "hilbert_real" N (digits (total (solve (hilbert 1 N)) 0) 20).
+run "sort_real" N (digits (weighted 1 (sorted (scattered 0 N)) 0) 20).
+run "simpson_real" N (digits (simpson 1 N (bell 0)) 20).
+run "newton_real" N (digits (newton (steps N) (3 / 2)) N).
+run "mean_real" N (digits (mean (steps N) 1 (sqrt (1 / 2)) (1 / 4) 1) N).
+run "functions_real" N (digits (exp (sin (sqrt 2)) + log (1 + arctan (sqrt 3))) N).
+
+-- ---------------------------------------------------------------------------
+-- Whole numbers of any length
+
 func ack_integer  int -> integer -> integer.
 ack_integer M N =
     ( if M = 0 then N + 1
@@ -18,25 +114,36 @@ func ack_4  int -> integer.
 ack_4 N = ( if N = 0 then 13 else ack_3 (ack_4 (N - 1)) 5 ).
 func ack_3  integer -> integer -> integer.
 ack_3 K R = ( if K = 0 then R else ack_3 (K - 1) (2 * R + 3) ).
-
--- The logistic map x := 4 x (1 - x) from 43/64
-func orbit  int -> creal -> creal.
-orbit N X = ( if N = 0 then X else orbit (N - 1) (4 * X * (1 - X)) ).
--- the same exactly: x = P / 2^K, and each step doubles the length of P
+-- the logistic map exactly: x = P / 2^K, and each step doubles the length of P
 func orbit_integer  int -> integer -> int -> integer.
 orbit_integer N P K = ( if N = 0 then P else orbit_integer (N - 1) (shift (P * (shift 1 K - P)) 2) (2 * K) ).
+func factorial  int -> integer -> integer.
+factorial N R = ( if N = 0 then R else factorial (N - 1) (R * big N) ).
+func fibonacci  int -> integer -> integer -> integer.
+fibonacci N A B = ( if N = 0 then A else fibonacci (N - 1) B (A + B) ).
+-- pi * 10^N by Machin's formula, with ten places more: 4 (4 arctan 1/5 - arctan 1/239)
+func arctan_of  integer -> integer -> int -> integer -> integer.
+arctan_of T Q K S = ( if T = 0 then S else arctan_of (T div Q) Q (K + 2) (if K mod 4 = 1 then S + T div big K else S - T div big K) ).
+func machin  int -> integer.
+machin N = 4 * (4 * arctan_of (One div 5) 25 1 0 - arctan_of (One div 239) 57121 1 0) div (big 10 ^ 10) :- One = big 10 ^ (N + 10).
+-- the test of Lucas and Lehmer for 2^N - 1: N - 2 squares modulo this number
+func lucas  int -> integer -> integer -> integer.
+lucas K M S = ( if K = 0 then S else lucas (K - 1) M ((S * S - 2) mod M) ).
+-- Euclid's algorithm for 3^N and 2^(3 N / 2): the number of its steps
+func euclid  integer -> integer -> int -> integer.
+euclid A B K = ( if B = 0 then big K else euclid B (A mod B) (K + 1) ).
 
 func fingerprint  integer -> string.                 -- of a number that may be very long
 fingerprint A = int_to_string (bit_length A) ^ " bits, " ^ big_to_string (A mod 1000000007) ^ " mod 1000000007".
-
-type run  string -> int -> string -> o.
-run "ackermann2_real" N (digits (ack_creal 2 (creal N)) 5).
-run "ackermann3_real" N (digits (ack_creal 3 (creal N)) 5).
-run "logistic_real" N (digits (orbit N (43 / 64)) 20).
 type run_integer  string -> int -> integer -> o.
 run_integer "ackermann3_whole" N (ack_integer 3 (big N)).
 run_integer "ackermann4_whole" N (ack_4 N).
 run_integer "logistic_whole" N (orbit_integer N 43 6).
+run_integer "factorial_whole" N (factorial N 1).
+run_integer "fibonacci_whole" N (fibonacci N 0 1).
+run_integer "machin_whole" N (machin N).
+run_integer "lucas_whole" N (lucas (N - 2) (shift 1 N - 1) 4).
+run_integer "euclid_whole" N (euclid (3 ^ N) (shift 1 (3 * N div 2)) 0).
 
 type main  o.
 main :-
