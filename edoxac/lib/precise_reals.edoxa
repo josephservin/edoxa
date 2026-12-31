@@ -34,8 +34,8 @@ extern runtime {
     private func ball_mul    precise -> precise -> int -> precise = "edoxa_ball_mul".
     private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
 }
--- The functions below step by step in C++ (runtime/functions.h), the same to the last bit, but for exp, sin and cos with up to 112 bits: these are
--- computed with whole numbers and tables (runtime/quick.h, proved in proofs/EdoxaProofs/Quick.lean and QuickTrig.lean). With few bits the steps take longer than the
+-- The functions below step by step in C++ (runtime/functions.h), the same to the last bit, but for exp, log, sin and cos with up to 112 bits: these are
+-- computed with whole numbers and tables (runtime/quick.h, proved in proofs/EdoxaProofs/Quick.lean, QuickTrig.lean and QuickLog.lean). With few bits the steps take longer than the
 -- arithmetic. With many, the library itself goes on, and leaves other processes their turn
 extern runtime {
     private func ball_sqrt    precise -> int -> precise = "edoxa_ball_sqrt".

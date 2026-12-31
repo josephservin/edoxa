@@ -12,6 +12,7 @@ import EdoxaProofs.Tests
 import EdoxaProofs.Exp
 import EdoxaProofs.Quick
 import EdoxaProofs.Log
+import EdoxaProofs.QuickLog
 import EdoxaProofs.Trig
 import EdoxaProofs.QuickTrig
 import EdoxaProofs.Arctan

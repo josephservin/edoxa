@@ -1,6 +1,6 @@
 #pragma once
-// exp, sin and cos for up to 112 bits: 128 bits behind the point, tables and a short series, with nothing rounded on the way and all errors counted
-// at the end. proofs/EdoxaProofs/Quick.lean and QuickTrig.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
+// exp, log, sin and cos for up to 112 bits: 128 bits behind the point, tables and a short series, with nothing rounded on the way and all errors counted
+// at the end. proofs/EdoxaProofs/Quick.lean, QuickTrig.lean and QuickLog.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
 #include "ball128.h"
 #include "quick_tables.h"
 
@@ -98,6 +98,49 @@ inline bool sinCos(const Ball128 &x, int64_t p, Ball128 &sine, Ball128 &cosine) 
   const bool half = k >> 1 & 1;
   return ball128::rounded(turned ? v : u, (first != half) != x.neg, (Wide)Error, -126, p + 8, sine) &&
          ball128::rounded(turned ? u : v, second != half, (Wide)Error, -126, p + 8, cosine);
+}
+
+// log (2 / x) * 2^128 for x = A / 2^127 between 1 and 2, wrong by about 2^-51. Nothing depends on that: log below measures the error
+inline Wide logGuess(Wide A) {
+  const uint64_t a = (uint64_t)(A >> 64);
+  const unsigned i = (unsigned)(a >> 57) & 63;
+  const auto times = [](int64_t x, int64_t y) { return (int64_t)((__int128)x * y >> 62); };
+  const int64_t one = (int64_t)1 << 62, r = (int64_t)(((__int128)((Wide)a * ((1u << 23) / (129 + 2 * i))) - ((__int128)1 << 79)) >> 17);
+  int64_t s = one / 6; // log (1 + r) = r - r^2/2 + ... - r^6/6
+  for (int j = 5; j >= 1; --j) {
+    s = one / j - times(r, s);
+  }
+  return (Wide)std::max<int64_t>(0, LogNear[i] - times(r, s)) << 66;
+}
+
+// z = log x for the middle of the ball x > 0, with p bits. False if x is not for this
+inline bool log(const Ball128 &x, int64_t p, Ball128 &z) {
+  const int l = ball64::length(x.m);
+  const int64_t k = l + x.e;
+  if (p > MostBits || !x.m || k > 1048576 || k < -1048576) {
+    return false;
+  }
+  // x = 2^k A / 2^128. With x e^t = 2^k (1 + d), log x is k log 2 - t + d - d^2/2, and d^3 is too small to matter
+  const Wide A = x.m << (128 - l), T = logGuess(A);
+  if (T >> 123 >= 23) { // never
+    return false;
+  }
+  const __int128 d = (__int128)high(A, expPart(T)) - ((__int128)1 << 126);
+  const Wide size = d < 0 ? -(Wide)d : (Wide)d;
+  if (size >> 82) { // never
+    return false;
+  }
+  const uint64_t q = (uint64_t)(size >> 30), n = (uint64_t)(k < 0 ? -k : k);
+  const __int128 rest = 4 * (d - (__int128)((Wide)q * q >> 67));
+  const Wide a = (Wide)Log2[0] * n, b = (Wide)Log2[1] * n + (uint64_t)(a >> 64), c = (Wide)Log2[2] * n + (uint64_t)(b >> 64);
+  using ball128::Long, ball128::minus, ball128::plus;
+  Long s{c >> 64, c << 64 | (uint64_t)b}; // below 0 as in two's complement
+  if (k < 0) {
+    s = minus({0, 0}, s);
+  }
+  s = plus(minus(s, {0, T}), {rest < 0 ? ~(Wide)0 : 0, (Wide)rest});
+  const bool neg = s.hi >> 127;
+  return ball128::rounded(neg ? minus({0, 0}, s) : s, neg, Long{0, 4 * Error}, -128, p + 8, z);
 }
 
 } // namespace quick

@@ -52,8 +52,8 @@ int main(int argc, char **argv) {
   arb_init(x);
   arb_init(y);
   arb_init(w);
-  long cases = 0, turns = 0, others = 0, wrong = 0;
-  double worst = 0, worse = 0;
+  long cases = 0, turns = 0, logs = 0, others = 0, wrong = 0;
+  double worst = 0, worse = 0, most = 0;
   while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds && wrong < 5) {
     Ball128 a, z, c;
     const int kind = (int)below(5), len = 1 + (int)below(120);
@@ -68,6 +68,23 @@ int main(int argc, char **argv) {
     }
     a.neg = below(2);
     set(x, a.m, a.e, a.neg);
+    if (Ball128 b = a; b.m) {
+      b.neg = false;
+      if (kind == 0) { // of any size, or close to 1
+        b.e = below(4000) - 2000;
+      } else if (kind == 1) {
+        b.m = ((Wide)1 << 110) + (Wide)rnd() - ((Wide)1 << 63);
+        b.e = -110 + (below(2) ? below(3) - 1 : 0);
+      }
+      if (quick::log(b, p, z)) {
+        ++logs;
+        set(y, b.m, b.e, false);
+        arb_log(y, y, 500);
+        wrong += !holds("log", z, y, b, p, most);
+      } else {
+        ++others;
+      }
+    }
     if (quick::exp(a, p, z)) {
       ++cases;
       arb_exp(y, x, 500);
@@ -83,7 +100,7 @@ int main(int argc, char **argv) {
       ++others;
     }
   }
-  printf("exp %ld, sin and cos %ld, not for quick.h %ld: %ld outside of the ball; the largest distance is %.2f and %.2f of the error\n", cases, turns,
-         others, wrong, worst, worse);
+  printf("exp %ld, sin and cos %ld, log %ld, not for quick.h %ld: %ld outside of the ball; the largest distance is %.2f, %.2f and %.2f of the error\n", cases, turns,
+         logs, others, wrong, worst, worse, most);
   return wrong != 0;
 }

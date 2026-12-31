@@ -6,7 +6,7 @@ which comes from the same function with a third of the bits, or from the length 
 
 * `exp_ge`       1 + x <= e^x, so e grows and is positive
 * `log_step`     if e^v = (1 + u) / (1 - u) and |u| <= 1/2, then |v - 2u| <= |u|^3
-* `log_sound`    **if x is in the ball a, and `log` of a gives a ball, then x > 0 and log x is in it**
+* `logLong_sound`   **if x is in the ball a, and `logLong` of a gives a ball, then x > 0 and log x is in it**
 
 Assumed: a function e as for `exp` (`IsExp`), that each number is below some power of 2, and a function ln with e (ln x) = x for x > 0. The real numbers
 have them.
@@ -50,14 +50,18 @@ def logMiddle (m : Nat) (e p : Int) : Result Ball :=
     let k := if m * 4 < 3 * 2 ^ b.toNat then b + e - 1 else b + e
     logNear { m := m, r := 0, e := e } k p.toNat (p + len k.natAbs + 8)
 
-/-- `log`. A number that is not positive is an error, here `negative`. -/
-def log (x : Ball) (p : Int) : Result Ball :=
+/-- From the logarithm z of the middle to all of the ball x. -/
+def logRest (x z : Ball) (p : Int) : Result Ball :=
+  if x.r = 0 then add z (lit 0) p
+  else do add z (← div { m := 0, r := x.r, e := 0 } { m := x.m - x.r, r := 0, e := 0 } p) p
+
+/-- `log` for any number of bits. A number that is not positive is an error, here `negative`. For few bits QuickLog.lean has another way to the middle. -/
+def logLong (x : Ball) (p : Int) : Result Ball :=
   if x.m + x.r ≤ 0 then .error .negative
   else if x.m ≤ x.r then .error .tooFew
   else do
     let z ← logMiddle x.m.toNat x.e p
-    if x.r = 0 then add z (lit 0) p
-    else add z (← div { m := 0, r := x.r, e := 0 } { m := x.m - x.r, r := 0, e := 0 } p) p
+    logRest x z p
 
 /-! ### The exponential function grows -/
 
@@ -369,18 +373,9 @@ theorem logMiddle_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl
       omega
     · rw [hl _ pos]; exact point
 
-/-- **The ball of `log` holds log x**, for each x in the ball it was given; and all these are above 0. -/
-theorem log_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl : IsLog e ln) {x : K} {a c : Ball} {p : Int} (hp : 0 < p)
-    (hx : Holds x a) (r : log a p = .ok c) : 0 < x ∧ Holds (ln x) c := by
-  unfold log at r
-  split at r
-  · cases r
-  split at r
-  · cases r
-  next h1 =>
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have hz := logMiddle_sound he ar hl (by omega) hp hz
-  rw [show ((a.m.toNat : Nat) : Int) = a.m by omega] at hz
+/-- From the middle to all of the ball. -/
+theorem logRest_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl : IsLog e ln) {x : K} {a z c : Ball} {p : Int}
+    (h1 : ¬ a.m ≤ a.r) (hx : Holds x a) (hz : Holds (ln ((a.m : K) * 2 ^ a.e)) z) (r : logRest a z p = .ok c) : 0 < x ∧ Holds (ln x) c := by
   obtain ⟨v, rfl, v1, v2⟩ := holds_iff.mp hx
   have mr := lt_cast (K := K) (show (0 : Int) < a.m - a.r by omega)
   rw [Ring.intCast_zero, Ring.intCast_sub] at mr
@@ -394,6 +389,7 @@ theorem log_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl : IsL
   have em := hl _ pm
   generalize ln (v * 2 ^ a.e) = lx at *
   generalize ln ((a.m : K) * 2 ^ a.e) = lm at *
+  unfold logRest at r
   split at r
   · next r0 =>
     have : lx = lm := by
@@ -446,6 +442,19 @@ theorem log_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl : IsL
           have m2 := OrderedRing.mul_nonneg (show 0 ≤ E1 - (1 + δ) by grind) (show 0 ≤ M by grind)
           grind
     exact done (fin _ both.1 both.2)
+
+theorem logLong_sound {e ln : K → K} (he : IsExp e) (ar : Archimedean K) (hl : IsLog e ln) {x : K} {a c : Ball} {p : Int} (hp : 0 < p)
+    (hx : Holds x a) (r : logLong a p = .ok c) : 0 < x ∧ Holds (ln x) c := by
+  unfold logLong at r
+  split at r
+  · cases r
+  split at r
+  · cases r
+  next h1 =>
+  obtain ⟨z, hz, r⟩ := bind_ok r
+  have hz := logMiddle_sound he ar hl (by omega) hp hz
+  rw [show ((a.m.toNat : Nat) : Int) = a.m by omega] at hz
+  exact logRest_sound he ar hl h1 hx hz r
 
 end
 end Edoxa.Ball

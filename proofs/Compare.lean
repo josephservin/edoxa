@@ -1,7 +1,7 @@
 /- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library: reads the lines of balls.edoxa,
 loops.edoxa, slots.edoxa, exacts.edoxa and tells.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
-import EdoxaProofs.Log
+import EdoxaProofs.QuickLog
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Gosper
 import EdoxaProofs.Tests

@@ -347,7 +347,7 @@ Ball logNear(const Ball &x, int64_t k, int64_t w, const With &o) {
   const Ball z = o.mul(x, exp(negated(y), o.p)), u = o.div(o.sub(z, whole(1)), o.add(z, whole(1)));
   return o.add(o.add(o.add(y, u), u), cubeOf(u, o));
 }
-Ball log(const Ball &x, int64_t p) {
+Ball logLong(const Ball &x, int64_t p) { // log_here of the library
   const With all{p};
   const int c = cmpMag(x.m.m, x.r);
   if (x.m.neg ? c >= 0 : c == 0 && x.r.empty()) {
@@ -364,6 +364,18 @@ Ball log(const Ball &x, int64_t p) {
   }
   return all.add(z, x.r.empty() ? whole(0) : all.div(around(x.r, 0), exactly({false, subMag(x.m.m, x.r)})));
 }
+Ball log(const Ball &x, int64_t p) {
+  Ball128 a, z, y, d;
+  if (!isShort(p) || !shortOf(x, a) || a.neg || a.m <= a.r || (a.m & (a.m - 1)) == 0 || !quick::log(a, p, z)) {
+    return logLong(x, p); // also the errors, and log 1
+  }
+  if (!a.r ? ball128::add(z, ball128::whole(0), false, p, y)
+           : ball128::divide({0, a.r, 0, false}, {a.m - a.r, 0, 0, false}, p, d) && ball128::add(z, d, false, p, y)) {
+    return longOf(y);
+  }
+  const With all{p};
+  return all.add(longOf(z), x.r.empty() ? whole(0) : all.div(around(x.r, 0), exactly({false, subMag(x.m.m, x.r)})));
+}
 
 // P, S and C are the pieces by themselves, for the test: a mistake there is too small to be seen in most results
 Ball compute(char f, const Ball &x, int64_t p) {
@@ -372,6 +384,7 @@ Ball compute(char f, const Ball &x, int64_t p) {
   case 'e': return exp(x, p);
   case 'E': return expLong(x, p);
   case 'l': return log(x, p);
+  case 'L': return logLong(x, p);
   case 'a': return arctan(x, p);
   case 'p': return pi(p);
   case 'T': case 'U': case 'V': { // e^t, sin t and cos t with the error by themselves, t = X / 2^128, for the comparison with the proof
