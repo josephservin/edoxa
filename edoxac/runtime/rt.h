@@ -301,6 +301,8 @@ uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits
 // v e l s c a p for sqrt, exp, log, sin, cos, arctan and pi (functions.h). For more bits the library does it, FunctionBits is quick there
 constexpr int64_t FunctionBits = 2048;
 uint64_t *rawFunction(char f, const BallArg &x, int64_t bits, uint64_t *room);
+bool shortFunction(char f, const struct Ball128 &x, int64_t bits, struct Ball128 &z); // the same in machine numbers, or false
+bool firstFunction(char f, const struct Ball64 &x, struct Ball64 &z); // for the first ball of a node, or false
 uint64_t *rawFraction(int64_t n, int64_t d, int64_t bits, uint64_t *room);
 uint64_t *rawOfBall(edoxaTerm *ball, uint64_t *room);
 edoxaTerm *ballOfRaw(const uint64_t *words);

@@ -14,5 +14,16 @@ larger: yes
 pi: yes
 smaller than 1/0: no
 1/tiny: yes
+exp: yes
+log: yes
+sin: yes
+cos: yes
+arctan: yes
+sin 0: yes
+log of what may be 0: no
+log of a number below 0: no
+log 1: yes
+exp of a large number: no
+sin of a large number: no
 dropped, but not the first ball
 3 2 1 1 2 2 1 1 2 

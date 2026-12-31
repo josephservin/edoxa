@@ -1218,7 +1218,7 @@ The sum of a million terms, the sum of 100,000 roots, nested roots and Fibonacci
    Adding up 100,000 square roots takes 0.22 instead of 0.40 s, 20,000 roots inside of each other 0.04 instead of 0.07 s; sums and the logistic map are as fast as before. The digits are the same. To make a root takes 130 ns instead of 66, for the ball is computed at once.
    *Checked:* `edoxac/tests/first_balls_test.edoxa` compares more than 30,000 balls in random graphs to the last bit; the model and its proof have the four too (`proofs/EdoxaProofs/Tests.lean`), and that the ball of π is the one proved right (`pi_ball`, `pi_stands`); `proofs/tells.edoxa` compares them.
    *What one sees:* `rtail` knows of more numbers that nothing is cut off, so `rtail [0, 1] (sqrt (1/2))` prints as `2 * sqrt (1/2) - 1`, the same number. Tests that took `sqrt` for a number without a first ball take `exp (log x / 2)` now.
-   *Left out:* `exp`, `log`, `sin`, `cos`, `arctan` (9 to 75 microseconds for a test). A ball computed at once would make each such number slow to make, also where nobody asks. H * X + M belongs to `rcons` and `rtail`, which must not be asked for a bit too many.
+   *Left out then:* `exp`, `log`, `sin`, `cos`, `arctan` (9 to 75 microseconds for a test). A ball computed at once would have made each such number slow to make, also where nobody asks. They have one since they are fast, see "First balls for `exp` and the other functions". H * X + M belongs to `rcons` and `rtail`, which must not be asked for a bit too many.
 
 **Is it still right?** *The answers of a test inside `number` or a goal of `rcons` are written down,* so that each later run gives the same ones. With step 2 those that the first ball gives are not. They need not be: the first ball depends only on how the number is made, not on the bits of a run or on what other processes have found. So the same test in the next run finds the same ball and gives the same answer, and also leaves out its place in the list. This is proved in Lean (`proofs/EdoxaProofs/Tests.lean`, 2026-12-30; until then no proof covered the tests that are written down by their place): all runs of a goal that come to an end give the same number (`runs_agree`), in whatever order several processes run it, also if some tests are answered at once, and it is a number that the goal gives with right answers (`run_right`); what the first ball or a constant tells is right (`tells_right`); both together for `creal` are `creal_one`. The proof also shows the limit (`must_be_fixed`): a ball that is kept in a slot depends on what was asked before, so it may *not* be used in this way. The answers of the first ball are compared with those of the runtime on random formulas (`proofs/tells.edoxa`). Assumed, not proved: that a goal depends on nothing but the answers of its tests, which the compiler checks. A test program runs such goals with 8 workers (step 2).
 
@@ -1315,6 +1315,29 @@ In the race the sum takes 0.84 to 0.89 of the time of iRRAM, all of `creal` 0.68
 *Checked:* 360 million random operations against the code before, 0 differ. That found two mistakes, both where y ends exactly two places below x, so that nothing of it is cut off. `edoxac/tests/ball128_test.cc` now tests `+`, `-` and `n / d` of `ball64.h` too, and sums of this kind; 34 million operations against GMP. Ten deliberate mistakes: eight were noticed; one changes nothing for fractions in lowest terms, and one was a test that could never fail, which is gone.
 
 *What is left:* a term makes three cells (N, 1 / N and the sum), and a run looks for each node in memory twice.
+
+### First balls for `exp` and the other functions
+
+*Status: built 2026-12-31, asked for by the user on that day.* A test on a number with `exp`, `log`, `sin`, `cos` or `arctan` in it started a run, and so did a test on every number made of it. Since these functions take less than 0.1 µs with 64 bits (`edoxac/runtime/quick.h`), the first ball can be computed at once.
+
+- *The ball that a run with 64 bits gives*, to the last bit (`firstCase` in `functions.h`), in machine words. For what `quick.h` is not for (0, log 2, very small angles) it goes the long way.
+- *It must never stop the program.* There a function reports an error or asks for more bits. So there is no first ball for `exp`, `sin` and `cos` above 2^20 and `arctan` above 2^64, nor where little is known of the argument, or where `log` has no value. Such a number starts a run, as before, and there the error is reported.
+- *The node is made without a formula*, as for `sqrt`, and *a run with 64 to 112 bits* takes the function in machine words too (`shortCase`).
+
+| one number, ns | make, before | now | make and test | now | in a sum, 6 places | now | 15 places | now | 30 places | now |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `exp` | 53 | 92 | 2,780 | 125 | 323 | 165 | 492 | 323 | 883 | 708 |
+| `log` | 55 | 146 | 2,580 | 183 | 397 | 241 | 658 | 474 | 1,143 | 990 |
+| `sin` | 57 | 99 | 2,900 | 132 | 354 | 172 | 577 | 343 | 1,149 | 945 |
+| `cos` | 61 | 98 | 2,870 | 270 | 374 | 170 | 597 | 357 | 1,148 | 941 |
+| `arctan` | 61 | 136 | 2,860 | 166 | 404 | 223 | 665 | 445 | 1,126 | 932 |
+
+A sum is faster too, though each number takes longer to make: the first ball of the sum now says how many bits the run needs. In the race Simpson's rule with 1,000 double pieces takes 1.17 ms instead of 1.60, 0.12 of the time of iRRAM and 1.3 times that of Arb (1.8 before).
+
+*Proved:* the model of the first ball has the five functions (`Fn` in `proofs/EdoxaProofs/Tests.lean`), and `first_sound`, `tells_right` and `creal_one` hold with them (`fn_holds`).
+*Checked:* 10 million random balls against the code before, also wide ones and those next to the limits: 0 differ, and no first ball stops the program. This found one case that did: for an exact ball with an exponent above 0 these functions ask for more bits, though none are missing. `edoxac/tests/first_balls_test.edoxa` compares the balls in random graphs, `proofs/tells.edoxa` what they tell with the model.
+*What one sees:* `rtail [0, 1] (exp (-1))` prints as `2 * exp (-1) - 1`, the same number. Tests that need a number without a first ball take `sin 3000000` now.
+*Left out:* H * X + M, as before, `from_exact`, `limit` and `number`, whose goals only a run can compute.
 
 ### Counting with `creal`
 

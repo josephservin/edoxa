@@ -29,7 +29,7 @@ main :-
     rtest (ratio (~ 1) 2) (ratio 0 1) (rtail upper L1) S1, print S1, nl, flush,
     rcons [ratio (~ 1023) 1024, ratio 1 1024] loop E, show "a little inside" (rtail upper (E * creal 1)) 1,
     top T, show "top" (rtail upper T) 50, rcons unit top T1, show "top later" (rtail upper (T1 * creal 1)) 50,
-    rcons unit (z\ z = sqrt (creal 1 / creal 2)) R, show "chain" (chain 200 R) 20, show "chain without rcons" (chain 200 (exp (log (creal 1 / creal 2) / 2) * creal 1)) 20,
+    rcons unit (z\ z = sqrt (creal 1 / creal 2)) R, show "chain" (chain 200 R) 20, show "chain without rcons" (chain 200 (exp (log (creal 1 / creal 2) / 2) + (sin 3000000 - sin 3000000))) 20,
     -- a chain over an rcons, long enough that asking for one bit at a time tells nothing; and over digits that never end
     rcons unit (z\ z = creal 11 / creal 32) Q, show "long chain" (chain 3000 Q) 20,
     third T3, show "over digits" (chain 160 T3) 20,

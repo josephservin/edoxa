@@ -194,6 +194,27 @@ Ball ballOf(const quick256::Quad &a, bool neg, int64_t e) {
 }
 Ball rounded(Ball b, int64_t p) { return With{p}.rounded(std::move(b.m), std::move(b.r), b.e); }
 
+// exp, log, sin, cos and arctan of a ball in machine numbers, as compute gives them. False if quick.h is not for it, or if something does not fit
+bool shortCase(char f, const Ball128 &x, int64_t p, Ball128 &y) {
+  if (!isShort(p) || (f != 'l' && ball64::length((uint64_t)x.r) + x.e > 0)) {
+    return false;
+  }
+  const Ball128 zero, one = ball128::whole(1), off{0, x.r, x.e, false};
+  Ball128 z, c;
+  switch (f) {
+  case 'e':
+    return quick::exp(x, p, z) && (!x.r || ball128::add(one, {0, x.r, x.e + 1, false}, false, p, c)) && ball128::multiply(z, x.r ? c : one, p, y);
+  case 'l':
+    return !x.neg && x.m > x.r && (x.m & (x.m - 1)) && quick::log(x, p, z) &&
+           (!x.r || ball128::divide({0, x.r, 0, false}, {x.m - x.r, 0, 0, false}, p, c)) && ball128::add(z, x.r ? c : zero, false, p, y);
+  case 's': case 'c': // both must fit, as in sinCos
+    return quick::sinCos(x, p, z, c) && (!x.r || (ball128::add(z, off, false, p, z) && ball128::add(c, off, false, p, c))) &&
+           ball128::add(f == 's' ? z : c, zero, false, p, y);
+  case 'a': return quick::arctan(x, p, z) && ball128::add(z, x.r ? off : zero, false, p, y);
+  }
+  return false;
+}
+
 // What does not fit into 128 bits
 Ball exp256(const Ball &x, int64_t p) {
   quick256::Quad z;
@@ -206,13 +227,13 @@ Ball exp256(const Ball &x, int64_t p) {
   return all.mul(y, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
 }
 Ball exp(const Ball &x, int64_t p) {
-  Ball128 a, z, c, y;
-  if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::exp(a, p, z)) {
-    return exp256(x, p);
-  }
-  const Ball128 one = ball128::whole(1);
-  if ((!a.r || ball128::add(one, {0, a.r, a.e + 1, false}, false, p, c)) && ball128::multiply(z, a.r ? c : one, p, y)) {
+  Ball128 a, z, y;
+  const bool fits = isShort(p) && shortOf(x, a);
+  if (fits && shortCase('e', a, p, y)) {
     return longOf(y);
+  }
+  if (!fits || lengthOf(x.r) + x.e > 0 || !quick::exp(a, p, z)) {
+    return exp256(x, p);
   }
   const With all{p};
   return all.mul(longOf(z), x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
@@ -382,11 +403,12 @@ Ball arctan256(const Ball &x, int64_t p) { // what does not fit into 128 bits
 }
 Ball arctan(const Ball &x, int64_t p) {
   Ball128 a, z, y;
-  if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::arctan(a, p, z)) {
-    return arctan256(x, p);
-  }
-  if (ball128::add(z, a.r ? Ball128{0, a.r, a.e, false} : ball128::whole(0), false, p, y)) {
+  const bool fits = isShort(p) && shortOf(x, a);
+  if (fits && shortCase('a', a, p, y)) {
     return longOf(y);
+  }
+  if (!fits || lengthOf(x.r) + x.e > 0 || !quick::arctan(a, p, z)) {
+    return arctan256(x, p);
   }
   const With all{p};
   return all.add(longOf(z), x.r.empty() ? whole(0) : around(x.r, x.e));
@@ -453,13 +475,13 @@ Ball log256(const Ball &x, int64_t p) {
   return all.add(z, x.r.empty() ? whole(0) : all.div(around(x.r, 0), exactly({false, subMag(x.m.m, x.r)})));
 }
 Ball log(const Ball &x, int64_t p) {
-  Ball128 a, z, y, d;
-  if (!isShort(p) || !shortOf(x, a) || a.neg || a.m <= a.r || (a.m & (a.m - 1)) == 0 || !quick::log(a, p, z)) {
-    return log256(x, p);
-  }
-  if (!a.r ? ball128::add(z, ball128::whole(0), false, p, y)
-           : ball128::divide({0, a.r, 0, false}, {a.m - a.r, 0, 0, false}, p, d) && ball128::add(z, d, false, p, y)) {
+  Ball128 a, z, y;
+  const bool fits = isShort(p) && shortOf(x, a);
+  if (fits && shortCase('l', a, p, y)) {
     return longOf(y);
+  }
+  if (!fits || a.neg || a.m <= a.r || (a.m & (a.m - 1)) == 0 || !quick::log(a, p, z)) {
+    return log256(x, p);
   }
   const With all{p};
   return all.add(longOf(z), x.r.empty() ? whole(0) : all.div(around(x.r, 0), exactly({false, subMag(x.m.m, x.r)})));
@@ -520,6 +542,28 @@ Ball compute(char f, const Ball &x, int64_t p) {
     return f == 'x' ? s : c;
   }
   return With{p}.add(f == 's' ? s : c, whole(0));
+}
+
+// The same for the first ball of a node, with 64 bits. compute stops the program if it needs more bits, or if there is no such number; so what
+// may come near to that has no first ball: a wide ball that shortCase is not for, and numbers that are very large or very small
+bool firstCase(char f, const Ball64 &x, Ball64 &z) {
+  const Ball128 a{x.m, x.r, x.e, x.neg};
+  Ball128 y;
+  if (!shortCase(f, a, 64, y)) {
+    const int64_t l = ball64::length(x.m) + (int64_t)x.e;
+    if (f == 'l' ? x.neg || x.m <= x.r || (Wide)x.r * 16 > x.m || l > 1048576 || l < -1048576
+                 : ball64::length((uint64_t)x.r) + (int64_t)x.e > (x.r ? -4 : 0) || (x.m && l > (f == 'a' ? 64 : 20)) || x.e < -((int64_t)1 << 30)) {
+      return false;
+    }
+    if (!shortOf(compute(f, longOf(a), 64), y)) {
+      return false;
+    }
+  }
+  if (y.m >> 64 || y.e != (int32_t)y.e) {
+    return false;
+  }
+  z = {(uint64_t)y.m, y.r, (int32_t)y.e, y.neg};
+  return true;
 }
 
 } // namespace functions

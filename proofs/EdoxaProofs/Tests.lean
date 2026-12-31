@@ -23,6 +23,8 @@ Without quick answers (`seen` is none for all) it is what the runtime did before
 -/
 import EdoxaProofs.Graph
 import EdoxaProofs.PrecisePi
+import EdoxaProofs.QuickLog256
+import EdoxaProofs.QuickArctan256
 namespace Edoxa.Tests
 open Lean.Grind
 
@@ -301,6 +303,13 @@ inductive Two where
   | mul
   | div
 
+inductive Fn where
+  | exp
+  | log
+  | sin
+  | cos
+  | arctan
+
 /-- How a number is made. `other`: with an operation that gives no first ball. -/
 inductive Made where
   /-- n / d, for d > 0 -/
@@ -311,6 +320,7 @@ inductive Made where
   | min (s t : Made)
   | max (s t : Made)
   | sqrt (s : Made)
+  | fn (f : Fn) (s : Made)
   /-- with a first ball that is known: π -/
   | known (i : Nat) (b : Ball)
   | other (i : Nat)
@@ -321,7 +331,14 @@ def Two.run : Two → Ball → Ball → Result Ball
   | .mul, x, y => Ball.mul x y 64
   | .div, x, y => Ball.div x y 64
 
-/-- It fits into the words of a node. (The runtime leaves out a few more, whose way there does not fit.) -/
+def Fn.run : Fn → Ball → Result Ball
+  | .exp, x => Ball.exp x 64
+  | .log, x => Ball.log x 64
+  | .sin, x => Ball.sin x 64
+  | .cos, x => Ball.cos x 64
+  | .arctan, x => Ball.arctan x 64
+
+/-- It fits into the words of a node. (The runtime leaves out a few more, whose way there does not fit, and very large and wide balls for the functions.) -/
 def fits (b : Ball) : Bool := b.m.natAbs < 2 ^ 64 && b.r < 2 ^ 32
 def kept : Result Ball → Option Ball
   | .ok b => if fits b then some b else none
@@ -343,6 +360,9 @@ def Made.first : Made → Option Ball
     | _, _ => none
   | .sqrt s => match s.first with
     | some x => kept (Ball.sqrt x 64)
+    | none => none
+  | .fn f s => match s.first with
+    | some x => kept (f.run x)
     | none => none
   | .known _ b => some b
   | .other _ => none
@@ -401,6 +421,14 @@ def Two.fn : Two → K → K → K
   | .mul, x, y => x * y
   | .div, x, y => x / y
 
+/-- x is this function of y, where the functions are given by the laws that prove their balls right. -/
+def Fn.Is : Fn → K → K → Prop
+  | .exp, y, x => ∃ e : K → K, IsExp e ∧ x = e y
+  | .log, y, x => ∃ e ln : K → K, IsExp e ∧ Archimedean K ∧ IsLog e ln ∧ x = ln y
+  | .sin, y, x => ∃ sn cs : K → K, IsTrig sn cs ∧ x = sn y
+  | .cos, y, x => ∃ sn cs : K → K, IsTrig sn cs ∧ x = cs y
+  | .arctan, y, x => ∃ sn cs at' : K → K, IsTrig sn cs ∧ IsArctan sn cs at' ∧ x = at' y
+
 /-- x is the number that is made like this, where v has the others. -/
 def Stands (v : Nat → K) : Made → K → Prop
   | .frac n d, x => 0 < d ∧ x * ((d : Int) : K) = (n : K)
@@ -410,6 +438,7 @@ def Stands (v : Nat → K) : Made → K → Prop
   | .min s t, x => ∃ y z, Stands v s y ∧ Stands v t z ∧ IsMin y z x
   | .max s t, x => ∃ y z, Stands v s y ∧ Stands v t z ∧ IsMax y z x
   | .sqrt s, x => ∃ y, Stands v s y ∧ IsRoot y x
+  | .fn f s, x => ∃ y, Stands v s y ∧ f.Is y x
   | .known i b, x => x = v i ∧ Holds x b
   | .other i, x => x = v i
 
@@ -431,6 +460,14 @@ theorem run_holds {o : Two} {x y : K} {a b c : Ball} (hx : Holds x a) (hy : Hold
   · exact sub_sound hx hy h
   · exact mul_sound hx hy h
   · exact (div_sound hx hy h).2
+
+theorem fn_holds {f : Fn} {x y : K} {a c : Ball} (hy : Holds y a) (hx : f.Is y x) (h : f.run a = .ok c) : Holds x c := by
+  cases f
+  · obtain ⟨_, he, rfl⟩ := hx; exact exp_sound he (by omega) hy h
+  · obtain ⟨_, _, he, ar, hl, rfl⟩ := hx; exact (log_sound he ar hl (by omega) hy h).2
+  · obtain ⟨_, _, t, rfl⟩ := hx; exact sin_sound t (by omega) hy h
+  · obtain ⟨_, _, t, rfl⟩ := hx; exact cos_sound t (by omega) hy h
+  · obtain ⟨_, _, _, t, ha, rfl⟩ := hx; exact arctan_sound t ha (by omega) hy h
 
 theorem first_sound {v : Nat → K} {t : Made} : ∀ {x : K} {b : Ball}, Stands v t x → t.first = some b → Holds x b := by
   induction t with
@@ -483,6 +520,12 @@ theorem first_sound {v : Nat → K} {t : Made} : ∀ {x : K} {b : Ball}, Stands 
     simp only [Made.first] at h
     split at h
     · next c e => exact sqrt_sound (hs hy e) m (fits_kept h)
+    · cases h
+  | fn f s hs =>
+    intro x b ⟨y, hy, m⟩ h
+    simp only [Made.first] at h
+    split at h
+    · next c e => exact fn_holds (hs hy e) m (fits_kept h)
     · cases h
   | known i c => intro x b ⟨_, p⟩ h; cases h; exact p
   | other i => intro x b _ h; cases h
@@ -706,6 +749,8 @@ end
 def nothing : Made := .two .sub (.two .add (.frac 1 3) (.frac 1 3)) (.frac 2 3)
 example : tells nothing (-1) 4 1 4 = some ⟨true, true⟩ := by decide +kernel
 example : tells nothing 0 1 1 (2 ^ 80) = none := by decide +kernel
+/-- exp (log 2) - 2 is known to be small without a run. -/
+example : tells (.two .sub (.fn .exp (.fn .log (.frac 2 1))) (.frac 2 1)) (-1) (2 ^ 50) 1 (2 ^ 50) = some ⟨true, true⟩ := by decide +kernel
 /-- And constants are computed: this is 0, exactly, but it stays a formula, for 1 / (1/3 - 1/3) has to stay unknown. -/
 example : make .add (.frac 1 3) (.frac 1 6) = .frac 1 2 := by rfl
 

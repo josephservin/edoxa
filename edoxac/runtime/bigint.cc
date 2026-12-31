@@ -956,6 +956,8 @@ uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits
   edoxa_fatal("no operation of balls");
 }
 uint64_t *rawFunction(char f, const BallArg &x, int64_t bits, uint64_t *room) { return pack(functions::compute(f, unpack(x), bits), room); }
+bool shortFunction(char f, const Ball128 &x, int64_t bits, Ball128 &z) { return functions::shortCase(f, x, bits, z); }
+bool firstFunction(char f, const Ball64 &x, Ball64 &z) { return functions::firstCase(f, x, z); }
 uint64_t *rawFraction(int64_t n, int64_t d, int64_t bits, uint64_t *room) { return pack(divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits), room); }
 uint64_t *rawOfBall(edoxaTerm *ball, uint64_t *room) { return pack(getBall(ball), room); }
 edoxaTerm *ballOfRaw(const uint64_t *words) { return termOf(unpack({words, 0}), nullptr); }

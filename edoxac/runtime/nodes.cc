@@ -12,7 +12,7 @@
 // to decide a test settles it for all processes. As a run depends on nothing but these answers, all of them compute one number.
 // proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
 //
-// A node made of nothing but + - * / and the like has a first ball, computed when it is made: what a run with 64 bits gives, in machine
+// A node made of nothing but + - * /, sqrt, exp and the like has a first ball, computed when it is made: what a run with 64 bits gives, in machine
 // numbers (ball64.h). It is never dropped, so many a test and a short answer need no run. If there is none, a run finds out why.
 //
 // The arithmetic nodes, H * X + M among them, are computed here (node_go, node_advance), all others in Edoxa. So a formula with one of the names in Operations
@@ -271,7 +271,17 @@ constexpr Operation Operations[] = {
     {"", 0, 0, 0}, {"plus", 2, '+', 0}, {"minus", 2, '-', 0}, {"times", 2, '*', 0}, {"over", 2, '/', 0}, {"negated", 1, '~', 0}, {"absolute", 1, '|', 0},
     {"fraction", 1, 'q', 0}, {"whole", 1, 'i', 0}, {"mapped", 4, 'm', 'm'}, {"tailed", 5, 't', 't'}, {"consed", 5, 0, 'c'},
     {"smaller", 2, 0, 0, '<'}, {"larger", 2, 0, 0, '>'}, {"root", 1, 0, 0, 'v', 'v'}, {"pi", 0, 0, 0, 'p', 'p'},
-    {"power", 1, 0, 0, 0, 'e'}, {"logarithm", 1, 0, 0, 0, 'l'}, {"sine", 1, 0, 0, 0, 's'}, {"cosine", 1, 0, 0, 0, 'c'}, {"arc", 1, 0, 0, 0, 'a'}};
+    {"power", 1, 0, 0, 'e', 'e'}, {"logarithm", 1, 0, 0, 'l', 'l'}, {"sine", 1, 0, 0, 's', 's'}, {"cosine", 1, 0, 0, 'c', 'c'}, {"arc", 1, 0, 0, 'a', 'a'}};
+// Those with an entry in first: for them no result on constants is worked out
+constexpr bool hasOnlyFirst(char op) {
+  for (const Operation &O : Operations) {
+    if (O.first == op) {
+      return true;
+    }
+  }
+  return false;
+}
+constexpr bool isFunction(char op) { return op == 'e' || op == 'l' || op == 's' || op == 'c' || op == 'a'; }
 // By the constructor, so that the names are compared once: 0 not known yet, else 1 more than the place in Operations
 const Operation &operationOf(int32_t cid, int32_t arity) {
   static std::atomic<uint8_t> Places[EdoxaMaxCtors];
@@ -517,6 +527,7 @@ static void makeFirst(Node *N, char op) {
   case '<': there = ball64::smaller(x, y, z); break;
   case '>': there = ball64::larger(x, y, z); break;
   case 'v': there = ball64::root(x, z); break;
+  case 'e': case 'l': case 's': case 'c': case 'a': there = firstFunction(op, x, z); break;
   case 'p': there = true, z = {14488038916154245684u, 2, -62, false}; break; // what precise_pi gives with 64 bits
   }
   if (there) {
@@ -590,8 +601,7 @@ static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
       }
     }
   }
-  const bool simple = op != '<' && op != '>' && op != 'v'; // those only have a first ball, see Operation
-  Node *N = simple ? folded(op, X, Y ? Y : X) : nullptr;
+  Node *N = !hasOnlyFirst(op) ? folded(op, X, Y ? Y : X) : nullptr;
   if (!N) {
     N = newNode(sizeof(Node) + Node::WrapBytes);
     N->start(cid, Y ? 2 : 1, Y ? std::max(X->careful(), Y->careful()) : X->careful());
@@ -631,6 +641,11 @@ CREAL1(edoxa_creal_abs, '|', "absolute", 7)
 CREAL2(edoxa_creal_min, '<', "smaller", 8)
 CREAL2(edoxa_creal_max, '>', "larger", 9)
 CREAL1(edoxa_creal_sqrt, 'v', "root", 10)
+CREAL1(edoxa_creal_exp, 'e', "power", 11)
+CREAL1(edoxa_creal_log, 'l', "logarithm", 12)
+CREAL1(edoxa_creal_sin, 's', "sine", 13)
+CREAL1(edoxa_creal_cos, 'c', "cosine", 14)
+CREAL1(edoxa_creal_arctan, 'a', "arc", 15)
 EDOXA_FN edoxa_creal_whole_n(int64_t n, edoxaTerm **out) {
   *out = madeOf(constantNode(n, 1));
   return 1;
@@ -1143,7 +1158,7 @@ static void storeBall(const Ball128 &b, uint64_t *&room) {
 }
 static bool shortOperation(char op, const BallArg *a, int64_t bits, Ball128 &z) {
   Ball128 x, y;
-  if (!shortBall(a[0], bits, x) || (op != 'v' && op != '~' && op != '|' && !shortBall(a[1], bits, y))) {
+  if (!shortBall(a[0], bits, x) || (op != 'v' && op != '~' && op != '|' && !isFunction(op) && !shortBall(a[1], bits, y))) {
     return false;
   }
   switch (op) {
@@ -1154,6 +1169,7 @@ static bool shortOperation(char op, const BallArg *a, int64_t bits, Ball128 &z) 
   case '<': return ball128::smaller(x, y, bits, z);
   case '>': return ball128::larger(x, y, bits, z);
   case 'v': return ball128::root(x, bits, z);
+  case 'e': case 'l': case 's': case 'c': case 'a': return shortFunction(op, x, bits, z);
   }
   return false;
 }

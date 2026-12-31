@@ -5,10 +5,17 @@ module tells.
 accumulate precise_open, lists.
 kind node  type.
 kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node
-    | negated node | absolute node | smaller node node | larger node node | root node | pi.
+    | negated node | absolute node | smaller node node | larger node node | root node | power node | logarithm node | sine node | cosine node | arc node | pi.
 extern runtime {
     func node  formula -> node = "edoxa_node_new".
     type node_tells  rational -> rational -> node -> int -> o = "edoxa_node_tells".
+}
+extern c "math.h" {
+    func real_exp  real -> real = "exp".
+    func real_log  real -> real = "log".
+    func real_sin  real -> real = "sin".
+    func real_cos  real -> real = "cos".
+    func real_arctan  real -> real = "atan".
 }
 func next  int -> int.                                          -- a simple random sequence
 next S = (S * 1103515245 + 12345) mod 2147483648.
@@ -22,8 +29,13 @@ type made  int -> int -> node -> rational -> string -> int -> o.
 made N S X Q T S1 :-
     A = next S, B = next A, C = next B, K = pick A 8,
     ( N > 0, K < 6 ->
-        made (N - 1) B X1 Q1 T1 S2, J = pick B 10,
+        made (N - 1) B X1 Q1 T1 S2, J = pick B 16,
         ( J = 6, Q1 >= zero_ratio -> X = node (root X1), Q = near_root Q1, T = "v " ^ T1, S1 = S2
+        ; J = 10, abs Q1 =< ratio (big 30) (big 1) -> X = node (power X1), Q = near_real (real_exp (rational_to_real Q1)), T = "e " ^ T1, S1 = S2
+        ; J = 11, Q1 > zero_ratio -> X = node (logarithm X1), Q = near_real (real_log (rational_to_real Q1)), T = "l " ^ T1, S1 = S2
+        ; J = 12 -> X = node (sine X1), Q = near_real (real_sin (rational_to_real Q1)), T = "s " ^ T1, S1 = S2
+        ; J = 13 -> X = node (cosine X1), Q = near_real (real_cos (rational_to_real Q1)), T = "c " ^ T1, S1 = S2
+        ; J = 14 -> X = node (arc X1), Q = near_real (real_arctan (rational_to_real Q1)), T = "a " ^ T1, S1 = S2
         ; J = 7 -> X = node pi, Q = ratio (big 355) (big 113), T = "p", S1 = S2
         ; J = 4 -> X = node (negated X1), Q = ~ Q1, T = "~ " ^ T1, S1 = S2
         ; J = 5 -> X = node (absolute X1), Q = (if Q1 < zero_ratio then ~ Q1 else Q1), T = "| " ^ T1, S1 = S2
@@ -32,7 +44,7 @@ made N S X Q T S1 :-
           ; J = 1 -> X = node (minus X1 X2), Q = Q1 - Q2, O = "- "
           ; J = 8 -> X = node (smaller X1 X2), Q = min Q1 Q2, O = "< "
           ; J = 9 -> X = node (larger X1 X2), Q = max Q1 Q2, O = "> "
-          ; ( J = 2 ; J = 6 ; Q2 = zero_ratio ) -> X = node (times X1 X2), Q = Q1 * Q2, O = "* "
+          ; ( J = 2 ; J = 6 ; J = 10 ; Q2 = zero_ratio ) -> X = node (times X1 X2), Q = Q1 * Q2, O = "* "
           ; X = node (over X1 X2), Q = Q1 / Q2, O = "/ " ),
           T = O ^ T1 ^ " " ^ T2 )
     ; P = pick B (if pick A 3 = 0 then 1000000 else 20), W = P * (if pick B 5 = 0 then 40000000000 else 1), S1 = next C,
@@ -41,6 +53,9 @@ made N S X Q T S1 :-
 -- The root to about 60 places after the point, in base 2: Q serves only to put the bounds near the number
 func near_root  rational -> rational.
 near_root Q = ratio (isqrt (numerator Q * big 2 ^ 120 div denominator Q)) (big 2 ^ 60).
+-- Any other function: up to 2^-50, or 2^-16 where it is large
+func near_real  real -> rational.
+near_real R = ( if abs R < 1000.0 then ratio (big (floor (R * 1125899906842624.0))) (big 2 ^ 50) else ratio (big (floor (R * 65536.0))) (big 2 ^ 16) ).
 func fraction_text  rational -> string.
 fraction_text R = big_to_string (numerator R) ^ " " ^ big_to_string (denominator R).
 

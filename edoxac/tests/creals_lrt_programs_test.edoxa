@@ -40,7 +40,7 @@ alone N X = ( if N = 0 then X else alone (N - 1) (2 * X * X - 1) ).
 
 -- both sides are right, but only many bits tell either: whichever it is, the number stays it
 type either  creal -> o.
-either Y :- Q = exp (log (creal_ratio (ratio 1 16)) / 2), rtest (ratio 1 4 - (ratio 1 2 ^ 200)) (ratio 1 4 + (ratio 1 2 ^ 200)) Q S, ( S = left -> Y = sqrt 0.5 ; Y = sqrt 0.25 ).
+either Y :- Q = exp (log (creal_ratio (ratio 1 16)) / 2) + (sin 3000000 - sin 3000000), rtest (ratio 1 4 - (ratio 1 2 ^ 200)) (ratio 1 4 + (ratio 1 2 ^ 200)) Q S, ( S = left -> Y = sqrt 0.5 ; Y = sqrt 0.25 ).
 
 type show  string -> creal -> int -> o.
 show Name X N :- printf "%s: %s\n" [s Name, s (digits X N)].

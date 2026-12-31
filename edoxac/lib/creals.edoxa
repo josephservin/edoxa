@@ -56,6 +56,11 @@ extern runtime {
     func min  creal -> creal -> creal = "edoxa_creal_min".
     func max  creal -> creal -> creal = "edoxa_creal_max".
     func sqrt  creal -> creal         = "edoxa_creal_sqrt".
+    func exp  creal -> creal          = "edoxa_creal_exp".
+    func log  creal -> creal          = "edoxa_creal_log".
+    func sin  creal -> creal          = "edoxa_creal_sin".
+    func cos  creal -> creal          = "edoxa_creal_cos".
+    func arctan  creal -> creal       = "edoxa_creal_arctan".
 }
 -- X ^ N for a whole number N, by squaring; X ^ 0 is 1 and does not ask for X. For another exponent: exp (Y * log X), if X > 0
 func ^  creal -> int -> creal.
@@ -64,16 +69,6 @@ private func raised  creal -> int -> creal.                -- N > 0
 raised X N = Z :-
     ( N = 1 -> Z = X
     ; Y = raised X (N div 2), S = Y * Y, ( N mod 2 = 0 -> Z = S ; Z = S * X ) ).
-func exp  creal -> creal.
-exp (made X) = made (new_node (power X)).
-func log  creal -> creal.
-log (made X) = made (new_node (logarithm X)).
-func sin  creal -> creal.
-sin (made X) = made (new_node (sine X)).
-func cos  creal -> creal.
-cos (made X) = made (new_node (cosine X)).
-func arctan  creal -> creal.
-arctan (made X) = made (new_node (arc X)).
 func creal_pi  creal.
 creal_pi = made (new_node pi).
 func from_exact  exact -> creal.
