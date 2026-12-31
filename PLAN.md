@@ -1084,6 +1084,50 @@ The debugger reads the new form, and `tests/short_integers_test.edoxa` checks th
 
 **Checks.** All tests on macOS and Linux, also with `--gc-stress`; the comparisons with the proofs (`proofs/check.sh`), since the ball operations take their numbers through `get`; the race before and after each step.
 
+### `creal` with short numbers
+
+*Status: designed 2026-12-30, asked for by the user on that day, with a prototype outside the repository; nothing of it is built.*
+
+**Where it stands.** In the race against iRRAM, `creal` wins where numbers are long and loses where they are short. Ackermann's function with a real argument does no arithmetic worth mentioning: each number is a whole number below 1,024, and each test is far from its bounds. Milliseconds, median of 7:
+
+| | `creal` | iRRAM | factor |
+|---|---:|---:|---:|
+| Ackermann 2 80 | 1.41 | 0.093 | 15 slower |
+| Ackermann 3 4 | 1.22 | 0.075 | 16 slower |
+| logistic map, 1,000 steps | 2.20 | 1.27 | 1.7 slower |
+| the same, 10,000 | 86 | 154 | 1.8 faster |
+
+**Where the time goes.** The profile shows no arithmetic, but the way to it. Nanoseconds for one of each, in a loop:
+
+- *`rtest`, 114.* The first ball of the number answers at once. But before it is asked, two closures are made, the bounds are compared as fractions, a run around the test is looked for, a variable is bound to the answer, and a mark is set and undone.
+- *`X + 1`, 33.* The library makes the term `plus X Y`, the runtime reads it, finds that the result is a constant, and the term is garbage. Then the fractions n / 1 are added as fractions, with a gcd and divisions of 128 bits.
+
+**The prototype** gives both a direct way:
+
+| | today | prototype |
+|---|---:|---:|
+| `rtest`, ns | 114 | 24 |
+| `X + 1`, ns | 33 | 13 |
+| `rtest (X + 1)`, ns | 148 | 34 |
+| Ackermann 2 80, ms | 1.41 | 0.41 |
+| Ackermann 3 4, ms | 1.22 | 0.32 |
+| logistic map, 1,000 steps, ms | 2.20 | 2.18 |
+
+The sum of a million terms, sorting, roots and Fibonacci give the same digits and are not slower. All 444 tests of the prototype pass.
+
+**Steps**
+
+1. *`+`, `-`, `*`, `/` as functions of the runtime* (`edoxa_creal_add` and so on), which take the two numbers and give the new one, without a formula in between; with a short way for whole numbers. As in the prototype. `~` and `abs` in the same way.
+2. *`rtest` asks the first ball first* (`edoxa_creal_tells`), and only if that says nothing goes the way of today.
+3. *What is left,* not tried yet: the cell `made` around each node, which costs an allocation and a look for each operation; the mark around a condition with `rtest`, for the compiler does not see that it binds nothing; the bounds, which are read as fractions again each time.
+4. *A first ball for the other operations* (`sqrt`, `exp`, `min`, H * X + M). Independent of the others. It would help tests on such numbers in the same way; to be measured first.
+
+**Is it still right?** *The answers of a test inside `number` or a goal of `rcons` are written down,* so that each later run gives the same ones. With step 2 those that the first ball gives are not. They need not be: the first ball depends only on how the number is made, not on the bits of a run or on what other processes have found. So the same test in the next run finds the same ball and gives the same answer, and also leaves out its place in the list. *Before it is built* this has to be put into the model of the proof (`proofs/EdoxaProofs/Graph.lean`), which so far writes down every test, and a test program has to run goals where some tests are answered by the first ball and some are not, with 8 workers.
+
+**Goal.** Ackermann 2 80 in less than 0.4 ms, that is less than five times the time of iRRAM; no other program slower by more than 5%.
+
+**What it does not do.** iRRAM computes with one global precision and starts the whole program again when it does not suffice. So a real number there is little more than two machine numbers on the stack. A `creal` can be kept, sent and asked again, so it stays an object of the heap. A factor of two to four on such programs will probably remain.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
