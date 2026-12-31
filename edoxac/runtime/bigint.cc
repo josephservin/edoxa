@@ -10,6 +10,7 @@
 // (compareTerms) asks compareBig. Sums, differences and products read the limbs where they
 // are (View) and write into the new string (roomOf, finish). The other operations work on
 // copies outside the heap (get, termOf).
+#include "ball128.h"
 #include "mag.h"
 #include "rt.h"
 
@@ -782,6 +783,23 @@ EDOXA_FN edoxa_ball_sub(edoxaTerm **a) { return edoxa_unify(a[3], addBalls(a[0],
 EDOXA_FN edoxa_ball_mul(edoxaTerm **a) { return edoxa_unify(a[3], mulBalls(a[0], a[1], edoxa_int_value(deref(a[2])))); }
 EDOXA_FN edoxa_ball_div(edoxaTerm **a) { return edoxa_unify(a[3], divBalls(getBall(a[0]), getBall(a[1]), edoxa_int_value(deref(a[2])), a[0])); }
 
+namespace {
+#include "functions.h"
+} // namespace
+#define FUNCTION(name, f) \
+  EDOXA_FN name(edoxaTerm **a) { return edoxa_unify(a[2], termOf(functions::compute(f, getBall(a[0]), edoxa_int_value(deref(a[1]))), a[0])); }
+FUNCTION(edoxa_ball_sqrt, 'v')
+FUNCTION(edoxa_ball_exp, 'e')
+FUNCTION(edoxa_ball_log, 'l')
+FUNCTION(edoxa_ball_sin, 's')
+FUNCTION(edoxa_ball_cos, 'c')
+FUNCTION(edoxa_ball_arctan, 'a')
+FUNCTION(edoxa_ball_exp_pieces, 'P')
+FUNCTION(edoxa_ball_sin_pieces, 'S')
+FUNCTION(edoxa_ball_cos_pieces, 'C')
+#undef FUNCTION
+EDOXA_FN edoxa_ball_pi(edoxaTerm **a) { return edoxa_unify(a[1], termOf(functions::pi(edoxa_int_value(deref(a[0]))), nullptr)); }
+
 // The same for runtime/nodes.cc: the operation op (see rt.h) with bits
 edoxaTerm *ballOperation(char op, edoxaTerm *x, edoxaTerm *y, int64_t bits, edoxaTerm *like) {
   switch (op) {
@@ -860,6 +878,7 @@ uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits
   }
   edoxa_fatal("no operation of balls");
 }
+uint64_t *rawFunction(char f, const BallArg &x, int64_t bits, uint64_t *room) { return pack(functions::compute(f, unpack(x), bits), room); }
 uint64_t *rawFraction(int64_t n, int64_t d, int64_t bits, uint64_t *room) { return pack(divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits), room); }
 uint64_t *rawOfBall(edoxaTerm *ball, uint64_t *room) { return pack(getBall(ball), room); }
 edoxaTerm *ballOfRaw(const uint64_t *words) { return termOf(unpack({words, 0}), nullptr); }

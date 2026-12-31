@@ -34,6 +34,19 @@ extern runtime {
     private func ball_mul    precise -> precise -> int -> precise = "edoxa_ball_mul".
     private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
 }
+-- The functions below step by step in C++ (runtime/functions.h), the same to the last bit: with few bits the steps take longer than the
+-- arithmetic. With many, the library itself goes on, and leaves other processes their turn
+extern runtime {
+    private func ball_sqrt    precise -> int -> precise = "edoxa_ball_sqrt".
+    private func ball_exp     precise -> int -> precise = "edoxa_ball_exp".
+    private func ball_log     precise -> int -> precise = "edoxa_ball_log".
+    private func ball_sin     precise -> int -> precise = "edoxa_ball_sin".
+    private func ball_cos     precise -> int -> precise = "edoxa_ball_cos".
+    private func ball_arctan  precise -> int -> precise = "edoxa_ball_arctan".
+    private func ball_pi      int -> precise            = "edoxa_ball_pi".
+}
+private type quick  o.
+quick :- P = bits_or_trial, P > 0, P =< 2048.
 private func rounded  integer -> integer -> int -> precise.
 rounded M R E = ball_round (ball M R E) bits_or_trial.
 
@@ -81,7 +94,9 @@ between_ends A B E = rounded (A + B) (B - A) (E - 1).
 -- The square root. A number that may be a little below 0 counts as 0 there, or that of X - X could not
 -- be computed. For x >= m - r >= 0, sqrt x is at most r / sqrt m away from sqrt m (min, max, sqrt: proved in proofs/EdoxaProofs/Ball.lean)
 func sqrt  precise -> precise.
-sqrt (ball M R E) = X :-
+sqrt X = ( if quick then ball_sqrt X bits_or_trial else sqrt_here X ).
+private func sqrt_here  precise -> precise.
+sqrt_here (ball M R E) = X :-
     P = bits_or_trial,
     ( M + R < zero -> error "sqrt: the number is negative" ; P < 0, M =< zero -> error too_few ; true ),
     K = 2 * max 0 (abs P - bit_length M div 2 + 2) + E mod 2, F = (E - K) div 2,
@@ -94,7 +109,9 @@ sqrt (ball M R E) = X :-
 -- The balls keep account of all rounding, so the extra bits only make the result narrow. Proved in proofs/EdoxaProofs/Exp.lean,
 -- for a model that proofs/check.sh compares with this text: change both together
 func exp  precise -> precise.
-exp (ball M R E) = X :-
+exp X = ( if quick then ball_exp X bits_or_trial else exp_here X ).
+private func exp_here  precise -> precise.
+exp_here (ball M R E) = X :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
     ( bit_length R + E > 0 -> error too_few ; B > 61 -> error "exp: the exponent is too large" ; true ),
     ( M = zero -> Z = precise 1
@@ -139,9 +156,13 @@ split F H B L A C P Q T :-
 -- is halved K times and the pair doubled as often, which costs two bits each time. Proved in
 -- proofs/EdoxaProofs/Trig.lean, for a model that proofs/check.sh compares with this text: change both together
 func sin  precise -> precise.
-sin X = S + precise 0 :- sin_cos X S _.
+sin X = ( if quick then ball_sin X bits_or_trial else sin_here X ).
+private func sin_here  precise -> precise.
+sin_here X = S + precise 0 :- sin_cos X S _.
 func cos  precise -> precise.
-cos X = C + precise 0 :- sin_cos X _ C.
+cos X = ( if quick then ball_cos X bits_or_trial else cos_here X ).
+private func cos_here  precise -> precise.
+cos_here X = C + precise 0 :- sin_cos X _ C.
 private type sin_cos  precise -> precise -> precise -> o.
 sin_cos (ball M R E) S C :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
@@ -170,7 +191,9 @@ sin_pieces Y A V S0 C0 S C :-
 -- The arc tangent. For x = m +- r it is at most r away from that of m, and for a small m it is m +- abs m^3, as for the sine. Proved in proofs/EdoxaProofs/Arctan.lean,
 -- for a model that proofs/check.sh compares with this text: change both together
 func arctan  precise -> precise.
-arctan (ball M R E) = X :-
+arctan X = ( if quick then ball_arctan X bits_or_trial else arctan_here X ).
+private func arctan_here  precise -> precise.
+arctan_here (ball M R E) = X :-
     ( bit_length R + E > 0 -> error too_few ; true ),
     P = bits, W = P + 2 * bit_length (big P) + 8, B = bit_length M + E,
     ( M = zero -> Z = precise 0 ; 2 * B =< ~ P - 8 -> Z = ball M zero E + ball zero (big 1) (B - P - 8) ; precision W => Z = arctan_near (ball M zero E) W ),
@@ -206,7 +229,9 @@ arctan_formula X = X / (precise 1 + precise_ratio (ratio 7 25) * X * X).
 -- Legendre is twice as fast, but its error is not proved here. Proved in proofs/EdoxaProofs/PrecisePi.lean, for a model that proofs/check.sh compares
 -- with this text: change both together
 func precise_pi  precise.
-precise_pi = X + precise 0 :- P = bits, W = P + 2 * bit_length (big P) + 8, precision W => X = pi_near W.
+precise_pi = ( if quick then ball_pi bits_or_trial else pi_here ).
+private func pi_here  precise.
+pi_here = X + precise 0 :- P = bits, W = P + 2 * bit_length (big P) + 8, precision W => X = pi_near W.
 -- pi to about W bits
 private func pi_near  int -> precise.
 pi_near W = turned_on Y S (~ C) :-
@@ -219,7 +244,9 @@ pi_100 = big 3982441812995697 * (big 10 ^ 15) + big 363688351113952.
 -- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m. Proved in proofs/EdoxaProofs/Log.lean,
 -- for a model that proofs/check.sh compares with this text: change both together
 func log  precise -> precise.
-log (ball M R E) = X :-
+log X = ( if quick then ball_log X bits_or_trial else log_here X ).
+private func log_here  precise -> precise.
+log_here (ball M R E) = X :-
     ( M + R =< zero -> error "log: the number is not positive" ; M =< R -> error too_few ; true ),
     B = bit_length M,
     ( B + E = 1, M = shift (big 1) (B - 1) -> Z = precise 0

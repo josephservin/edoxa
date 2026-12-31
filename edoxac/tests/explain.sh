@@ -23,6 +23,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 for f in tests/*.edoxa examples/*.edoxa; do
   case $(basename "$f" .edoxa) in tls | ffi | memory) continue ;; esac
   case $f in tests/singular_test.edoxa | tests/real_solutions_test.edoxa) ! command -v Singular > /dev/null && { echo "skipped $f: Singular is not installed" >&2; continue; } ;; esac
+  [ "$f" = tests/functions_test.edoxa ] && f=$(sh tests/opened.sh build/tests/explain/functions.d)
   o=--explain-main
   # its proofs say what is not looked into
   case $f in tests/explain_*test.edoxa | tests/because_test.edoxa | tests/why_test.edoxa) ;; *) o="$o --explain-main=all" ;; esac

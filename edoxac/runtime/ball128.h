@@ -1,4 +1,4 @@
-// Balls with 64 to 120 bits, in machine numbers: what the operations of bigint.cc, and min, max and sqrt of lib/precise_reals.edoxa, give
+// Balls with 4 to 120 bits, in machine numbers: what the operations of bigint.cc, and min, max and sqrt of lib/precise_reals.edoxa, give
 // with so many bits, to the last bit; else nothing, where a number does not fit and where they stop the run or report an error, and then those
 // are asked. So what is proved of them in proofs/EdoxaProofs/Ball.lean holds here too. Most runs for up to 30 places need no more bits.
 // For the runs of nodes.cc; tests/ball128_test.cc compares. The names are those of ball64.h, which does the same for the first balls.

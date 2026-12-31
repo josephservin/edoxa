@@ -1,0 +1,68 @@
+-- sqrt, exp, log, sin, cos, arctan and pi from the runtime (runtime/functions.h) against the text of the library in Edoxa: the balls are the
+-- same to the last bit, and both stop for the same reasons. precise_open is lib/precise_reals.edoxa with its private names open (opened.sh makes it).
+module functions_test.
+accumulate precise_open, integers, processes, lists.
+
+extern runtime {
+    func exp_part  precise -> int -> precise = "edoxa_ball_exp_pieces".
+    func sin_part  precise -> int -> precise = "edoxa_ball_sin_pieces".
+    func cos_part  precise -> int -> precise = "edoxa_ball_cos_pieces".
+}
+
+func next  int -> int.                                           -- a simple random sequence
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func pick  int -> int -> int.
+pick S N = S div 1024 mod N.
+func long  int -> int -> integer.                                -- about 24 bits for each step
+long S N = ( if N = 0 then big (S div 128 mod 9) else long (next S) (N - 1) * big 16777216 + big (S div 128) ).
+
+-- Mostly between 2^-40 and 2^12, now and then far away; exact, known well or badly, or 0 may be inside
+type any  int -> precise -> int -> o.
+any S0 (ball M R E) S :-
+    S1 = next S0, S2 = next S1, S3 = next S2, S4 = next S3, S = next S4,
+    L = (if pick S1 8 = 0 then pick S1 90 else pick S1 9), N = long S2 L, M = (if pick S2 3 = 0 then ~ N else N),
+    K = pick S3 8, J = pick S4 40,
+    R = (if K < 3 then big 0 else if K < 7 then big (J + 1) else long S4 (pick S3 (L + 1))),
+    E = (if pick S4 12 = 0 then pick S2 400 - 200 else pick S2 52 - 40) - bit_length M.
+
+-- Few bits, those for machine numbers, those around the limit of them, and many
+func some_bits  int -> int.
+some_bits S = ( if K = 0 then 1 + pick T 20 else if K < 4 then 4 + pick T 120 else if K < 6 then 60 + pick T 200 else 200 + pick T 1849 ) :- K = pick S 7, T = next S.
+
+kind answer ::= is integer integer int | stopped string.
+func answer_of  int -> (precise -> o) -> answer.
+answer_of P G = A :- buffered 1 C, start (sigma x\ (precision P => G x, C ! x)) H, await H Z, ( Z = failed Why -> A = stopped Why ; C ? ball M R E, A = is M R E ).
+
+type same  string -> int -> precise -> (precise -> o) -> (precise -> o) -> int -> o.
+same Op P X F G N :-
+    A = answer_of P F, B = answer_of P G,
+    ( A = B -> true ; print Op, nl, print P, nl, print X, nl, print A, nl, print B, nl ),
+    ( A = is _ _ _ -> N = 1 ; N = 0 ).
+
+type rounds  int -> int -> list int -> list int -> o.
+rounds N S Ks Ls :-
+    ( N = 0 -> Ls = Ks
+    ; any S X S1, P = some_bits S1,
+      same "sqrt" P X (z\ z = ball_sqrt X P) (z\ z = sqrt_here X) A, same "exp" P X (z\ z = ball_exp X P) (z\ z = exp_here X) B,
+      same "log" P X (z\ z = ball_log X P) (z\ z = log_here X) C, same "sin" P X (z\ z = ball_sin X P) (z\ z = sin_here X) D,
+      same "cos" P X (z\ z = ball_cos X P) (z\ z = cos_here X) E, same "arctan" P X (z\ z = ball_arctan X P) (z\ z = arctan_here X) F,
+      Ks = [K1, K2, K3, K4, K5, K6],
+      rounds (N - 1) (next S1) [K1 + A, K2 + B, K3 + C, K4 + D, K5 + E, K6 + F] Ls ).
+-- The series by themselves, for numbers below 2^-A: one term too few is not seen in the results above
+type parts  int -> int -> int -> int -> o.
+parts N S K L :-
+    ( N = 0 -> L = K
+    ; S1 = next S, S2 = next S1, P = 20 + pick S (if N mod 8 = 0 then 1500 else 220), A = 8 + pick S1 40,
+      M = long S2 (1 + P div 24), G = (if pick S2 2 = 0 then big 1 else big (~ 1)),
+      Y = shift M (P - A - bit_length M), Z = shift M (P - bit_length M), X = ball (G * Y) (big 0) A, U = ball Z (big 0) A,
+      same "exp part" P X (z\ z = exp_part X P) (z\ exp_pieces Y G A P (precise 1) z) B,
+      same "sin part" P U (z\ z = sin_part U P) (z\ sin_pieces Z A (P + A) (precise 0) (precise 1) z _) C,
+      same "cos part" P U (z\ z = cos_part U P) (z\ sin_pieces Z A (P + A) (precise 0) (precise 1) _ z) D,
+      parts (N - 1) (next S2) (K + B + C + D) L ).
+type pis  int -> int -> int -> o.
+pis P K L :- ( P > 2048 -> L = K ; same "pi" P (precise 0) (z\ z = ball_pi P) (z\ z = pi_here) N, pis (P + 1 + P div 40) (K + N) L ).
+
+type main  o.
+main :-
+    N = 10000, rounds N 1 [0, 0, 0, 0, 0, 0] [K1, K2, K3, K4, K5, K6], pis 1 0 K7, parts 5000 7 0 K8,
+    printf "%d balls; so many times the result is a number:\nsqrt %d, exp %d, log %d, sin %d, cos %d, arctan %d, pi %d, parts %d\n" [i N, i K1, i K2, i K3, i K4, i K5, i K6, i K7, i K8].

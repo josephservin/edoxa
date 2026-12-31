@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <utility>
 #include <vector>
@@ -35,14 +36,25 @@ class Mag {
       room = more;
     }
   }
+  void copy(const Mag &b) {
+    if (b.p == b.own && p == own) {
+      copyOwn(b);
+      n = b.n;
+    } else {
+      n = 0;
+      append(b.begin(), b.end());
+    }
+  }
   void drop() {
     if (p != own) {
       delete[] p;
     }
   }
+  // All of it, whatever n is: a few instructions, where a copy of n limbs is a call
+  void copyOwn(const Mag &b) { std::memcpy(own, b.own, sizeof own); }
   void take(Mag &b) { // this has nothing
     if (b.p == b.own) {
-      std::copy(b.p, b.p + b.n, own);
+      copyOwn(b);
     } else {
       p = std::exchange(b.p, b.own);
       room = std::exchange(b.room, Own);
@@ -55,13 +67,12 @@ public:
   explicit Mag(size_t size) { resize(size); }
   Mag(const Limb *from, const Limb *to) { append(from, to); }
   Mag(std::initializer_list<Limb> l) { append(l.begin(), l.end()); }
-  Mag(const Mag &b) { append(b.begin(), b.end()); }
+  Mag(const Mag &b) { copy(b); }
   Mag(Mag &&b) noexcept { take(b); }
   ~Mag() { drop(); }
   Mag &operator=(const Mag &b) {
     if (this != &b) {
-      n = 0;
-      append(b.begin(), b.end());
+      copy(b);
     }
     return *this;
   }
@@ -94,7 +105,11 @@ public:
   void resize(size_t size) { // new limbs are 0
     if (size > n) {
       grow(size);
-      std::fill(p + n, p + size, 0);
+      if (!n && p == own) {
+        std::memset(own, 0, sizeof own);
+      } else {
+        std::fill(p + n, p + size, 0);
+      }
     }
     n = size;
   }

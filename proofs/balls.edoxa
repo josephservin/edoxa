@@ -1,6 +1,7 @@
 -- Random balls and what the operations of the runtime make of them, for Compare.lean. One line for each: the operation, the number
 -- of bits, M R E of both balls, and M R E of the result, or "bits" "zero" "negative" or "large" if it stopped. precise_open is lib/precise_reals.edoxa with its
--- private names open (check.sh makes it): min, max, sqrt, exp, log, sin, cos, arctan and precise_pi are written there, in Edoxa.   Arguments: how many, and a seed
+-- private names open (check.sh makes it): min, max, sqrt, exp, log, sin, cos, arctan and precise_pi are written there, in Edoxa, and once more in runtime/functions.h, which
+-- the library calls for up to 2048 bits, as here: tests/functions_test.edoxa compares these two.   Arguments: how many, and a seed
 module balls.
 accumulate precise_open, integers, processes, lists.
 func next  int -> int.                                          -- a simple random sequence

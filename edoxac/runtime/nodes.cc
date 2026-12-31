@@ -200,12 +200,13 @@ int64_t bitsArg(edoxaTerm *t) {
 // The operations of ballOperation, by the names that lib/creals.edoxa has for them; and h * x + m, 'm', and the same cut off, 't'. The
 // constructs of LRT ask for their operands themselves, with fewer bits or more than they are asked for: a program that calls
 // itself in the goal of an rcons may not come to an end if it is asked for one bit too many
-// first: an operation that only gives a first ball; for more bits the library computes it
-struct Operation { const char *name; int32_t arity; char simple, lrt, first = 0; };
+// first: an operation that only gives a first ball. function: one that a run with up to FunctionBits computes; for more the library does
+struct Operation { const char *name; int32_t arity; char simple, lrt, first = 0, function = 0; };
 constexpr Operation Operations[] = {
     {"", 0, 0, 0}, {"plus", 2, '+', 0}, {"minus", 2, '-', 0}, {"times", 2, '*', 0}, {"over", 2, '/', 0}, {"negated", 1, '~', 0}, {"absolute", 1, '|', 0},
     {"fraction", 1, 'q', 0}, {"whole", 1, 'i', 0}, {"mapped", 4, 'm', 'm'}, {"tailed", 5, 't', 't'}, {"consed", 5, 0, 'c'},
-    {"smaller", 2, 0, 0, '<'}, {"larger", 2, 0, 0, '>'}, {"root", 1, 0, 0, 'v'}, {"pi", 0, 0, 0, 'p'}};
+    {"smaller", 2, 0, 0, '<'}, {"larger", 2, 0, 0, '>'}, {"root", 1, 0, 0, 'v', 'v'}, {"pi", 0, 0, 0, 'p', 'p'},
+    {"power", 1, 0, 0, 0, 'e'}, {"logarithm", 1, 0, 0, 0, 'l'}, {"sine", 1, 0, 0, 0, 's'}, {"cosine", 1, 0, 0, 0, 'c'}, {"arc", 1, 0, 0, 0, 'a'}};
 // By the constructor, so that the names are compared once: 0 not known yet, else 1 more than the place in Operations
 const Operation &operationOf(int32_t cid, int32_t arity) {
   static std::atomic<uint8_t> Places[EdoxaMaxCtors];
@@ -1058,9 +1059,10 @@ EDOXA_FN edoxa_node_go(edoxaTerm **a) {
         continue;
       }
     }
-    if (constant || (N->simple && !N->lrt && N->simple != 'q')) {
+    const char function = constant || N->simple || N->lrt || bits < 0 || bits > FunctionBits || N->arity < 0 ? 0 : operationOf(N->cid, N->arity).function;
+    if (constant || function || (N->simple && !N->lrt && N->simple != 'q')) {
       uint64_t *&own = ownPlace(R); // of an operand, perhaps: the operation reads before it writes
-      own = constant ? rawFraction(N->n, N->d, bits, own) : rawOperation(N->simple, x[0], x[1], bits, own);
+      own = constant ? rawFraction(N->n, N->d, bits, own) : function ? rawFunction(function, x[0], bits, own) : rawOperation(N->simple, x[0], x[1], bits, own);
       if (isKept(R)) {
         edoxaTerm *ball = ballOfRaw(own);
         keepBall(R, ball, worth(ball, P, bits));

@@ -519,7 +519,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    instead of 1.5, 1,000 steps 3.4 instead of 15; now 3 to 4 times slower than iRRAM on the map, 0.5 to 11 times on the constants. The precision stays in a
    clause: looking it up takes about 5% of the time.
 6. *Done 2026-12-28:* binary splitting with bit-burst (Brent and Zimmermann, *Modern Computer Arithmetic*, §4.9) for `exp`, `sin`, `cos`, and so for `log` and `arctan`, at
-   every length; the proof of the bound and the tests are in the paper, section 8.4. 10,000 places: e 9 ms instead of 57, sin 1 12 instead of 154, log 2 35 instead
+   every length; the proof of the bound and the tests are in the paper, section 8.3. 10,000 places: e 9 ms instead of 57, sin 1 12 instead of 154, log 2 35 instead
    of 112, arctan 1/3 55 instead of 218. Rectangular splitting (§4.4.3) is not needed any more.
 7. *Done 2026-12-28:* a number theoretic transform for products, see "Buffers", steps 4 and 5. Toom-Cook 3 was tried in a simple
    version, which gained nothing below 250,000 bits. *Done 2026-12-29:* a careful version does (`mulToom` in `edoxac/runtime/mag.h`): from 50 limbs on, for numbers
@@ -528,18 +528,18 @@ compares equal numbers with `below` and never divides by zero, some number of bi
    (77,000 bits) instead of 700. *Done 2026-12-29:* the innermost loops of sums and of products
    by one limb, in assembly for ARM64, four limbs at a time with the carry of the processor (`addFours`, `addMulFours` in `mag.h`): 0.8 and 1.2 cycles for a limb instead
    of 2.8 (M3). Products of 13,000 to 133,000 bits take about half the time, as do all quotients from 6,600 bits on; at 10,000 places the functions 25 to 40% less. The
-   thresholds are now 28 limbs for Karatsuba (56 for squares), 90 for Toom-Cook 3, about 5,000 to 6,000 for the transform (paper, section 8.9). On other processors the loops in C++
+   thresholds are now 28 limbs for Karatsuba (56 for squares), 90 for Toom-Cook 3, about 5,000 to 6,000 for the transform (paper, section 8.3). On other processors the loops in C++
    stay, with thresholds of their own. *Done 2026-12-29:* a faster transform for ARM64
    (`edoxac/runtime/transform_fp.h`), as in fft_small of FLINT: modulo three primes just below 2^50, with doubles and fused multiply-add in vectors of two, all remainders
    exact (the bounds are at the top of the file). A digit is a limb. About 3 times as fast as the one modulo 2^64 - 2^32 + 1, which stays for other processors and for
-   more than 33 million bits; it starts at about 900 limbs (58,000 bits). 1.1 million bits: 1.7 ms instead of 3.4, as GMP (paper, section 8.10). *Done 2026-12-29:* the
+   more than 33 million bits; it starts at about 900 limbs (58,000 bits). 1.1 million bits: 1.7 ms instead of 3.4, as GMP (paper, section 8.3). *Done 2026-12-29:* the
    innermost loops for x86-64 too, with plain `mul`, so for every such processor. llvm-mca predicts 1.8 cycles for a limb of a product on Skylake and Alder Lake, 2.6 to 3.0 on
    Zen 2 to 4, and 1.0 to 1.3 for one of a sum. That is no measurement, and the thresholds are those of the M3. Found on the way: without `volatile`, g++ left out loops whose carry
    is not used, for ARM64 as well (products were wrong; not with clang, which `make` uses). *Open:* to measure on real x86 machines, and `mulx`, `adcx`, `adox` there; the transform
    with doubles for AVX2; lengths 5 * 2^m; Toom-4.
    *Done 2026-12-29:* division by Newton's method (`divNewton`, `inverseNewton` in `mag.h`): products modulo B^L - 1, transforms that are kept (`Cyclic` in both transforms),
    the quotient in two or three blocks. Used from 1,000 to 1,300 limbs (65,000 to 80,000 bits) on, for any shape as an estimate says (`newtonBlock`). 1.1 million bits: 4.4 ms
-   instead of 9.5, GMP 5.3; from about 2,000 limbs on faster than GMP (paper, section 8.11). The loops in assembly are now raw strings, one instruction in a line.
+   instead of 9.5, GMP 5.3; from about 2,000 limbs on faster than GMP (paper, section 8.3). The loops in assembly are now raw strings, one instruction in a line.
    *Done 2026-12-29:* its proof in Lean (`proofs/EdoxaProofs/Newton.lean`), from Newton's step to the quotient in blocks, with all that is cut off and with the products modulo B^L - 1; the transforms
    are not part of it.
    *Done 2026-12-29:* the proof in Lean that the transform with doubles makes no error of rounding (`proofs/EdoxaProofs/Doubles.lean`): the bounds of all steps, and `join`. The model gives the same
@@ -577,7 +577,7 @@ compares equal numbers with `below` and never divides by zero, some number of bi
 
    *Open, by weight:* the gcd of long numbers, for `rational` (a half-gcd, Möller 2008: quasi-linear); roots of short numbers; products of 4 to 30 limbs.
 8. *Done 2026-12-28:* `approximate` takes the number of bits for the next run from the width that the last one has reached, and doubles it only if a run stopped (`more_bits` in the library; `edoxac/tests/precise_bits_test.edoxa`).
-   10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.6). The logistic map gains nothing: its runs stop on the way.
+   10,000 places: √2 0.41 ms instead of 1.45, π 5.2 instead of 21.9, arctan 1/3 12 instead of 52 (paper, section 8.3). The logistic map gains nothing: its runs stop on the way.
 9. *Done 2026-12-28:* literals, `4 * X * (1 - X)` and `0.1` for 1/10, by a declaration for any kind, `literals precise, decimal.` (reference §13.11; `literal` in `edoxac/src/check/typecheck.cc`; `edoxac/tests/literals_test.edoxa`,
    `tests/errors/literals*.edoxa`). A literal is an `int` or a `real` wherever that reading is possible, so older programs keep their meaning. *Done 2026-12-29:* for `bigint`, `rational` and `exact` too,
    and whole numbers of any length: the lexer keeps the digits of a number beyond 64 bits (`Term::isInt`), and a function `string -> t` in `literals` makes a number of them, or else the one for
@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.13 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 4.2 times faster (Simpson's rule), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 2.9 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1182,7 +1182,27 @@ And `creal N`, `min`, `max` and `sqrt` make their node without a formula, as `+`
 | Muller, 1,000 steps, ms | 23.1 | 6.7 | 5.4 |
 | Muller, 10,000 steps, ms | 3,720 | 1,127 | 1,296 |
 
-*Checked:* 11 million random operations against GMP (`edoxac/tests/ball128_test.cc`; run it after each change of `ball128.h`), `edoxac/tests/short_runs_test.edoxa`, three deliberate mistakes noticed; all suites. *What is left:* `exp` with few places (Simpson's rule 4.2 times slower), Ackermann (3), and the memory of the graph (47 MB for 100,000 terms).
+*Checked:* 11 million random operations against GMP (`edoxac/tests/ball128_test.cc`; run it after each change of `ball128.h`), `edoxac/tests/short_runs_test.edoxa`, three deliberate mistakes noticed; all suites. *What is left:* `exp` with few places (done, next section), Ackermann (3), and the memory of the graph (47 MB for 100,000 terms).
+
+### Functions with few places
+
+*Status: built 2026-12-30, asked for by the user on that day.* `exp`, `log`, `sin`, `cos`, `arctan`, `precise_pi` and `sqrt` are written in Edoxa. For few bits their steps took much longer than the arithmetic: Simpson's rule was 4.2 times slower than in iRRAM.
+
+- `edoxac/runtime/functions.h` has them in C++, step by step as `lib/precise_reals.edoxa`, for up to 2,048 bits; the same balls to the last bit. With more bits the text in Edoxa runs (`exp_here` and so on), where other processes get their turn. *Library, C++ and Lean models belong together: change all three.*
+- With up to 120 bits they compute in machine numbers (`ball128.h`, now for 4 bits and more).
+- `node_go` calls them directly, without going back to the library.
+- `Mag` copies its ten limbs as a whole instead of calling `memmove`.
+
+| µs each, two runs | `exp` | `sin` | `log` | `arctan` |
+|---|---:|---:|---:|---:|
+| 5 places, before | 8.8 | 13.3 | 39 | 64 |
+| 5 places, now | 1.8 | 1.9 | 6.5 | 12.5 |
+| 20 places, before | 17.6 | 28 | 82 | 128 |
+| 20 places, now | 4.2 | 6.5 | 12.7 | 21.6 |
+
+In the race, Simpson's rule with 1,000 double pieces takes 9.45 ms instead of 39.4 (iRRAM: 9.53). `creal` is faster in 19 of 36 cases, and takes 0.97 times the time of iRRAM in the geometric mean.
+
+*Checked:* `edoxac/tests/functions_test.edoxa` compares C++ and library on 10,000 balls with 1 to 2,048 bits, and the series by themselves; `proofs/check.sh` compares the C++ with the Lean models; 16 million random operations of `ball128.h` against GMP, half of them with few bits. Deliberate mistakes in the exponents, the number of terms and the pieces were noticed. *What is left:* Ackermann (2.9 times slower), the harmonic sum (2.1), the memory of the graph.
 
 ### Numbers given by a cut
 

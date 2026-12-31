@@ -133,8 +133,9 @@ int main(int argc, char **argv) {
   const auto start = std::chrono::steady_clock::now();
   for (long n = 0; n % 4096 || std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds; ++n) {
     const int o = (int)below(8);
-    const int64_t bits = 64 + below(ball128::MostBits - 63);
-    Ball128 x = random(bits), y = random(bits), z;
+    // The functions of functions.h have fewer than 64 bits too, and then operands that are longer
+    const int64_t bits = below(2) ? 64 + below(ball128::MostBits - 63) : 4 + below(ball128::MostBits - 3);
+    Ball128 x = random(below(3) ? bits : ball128::MostBits), y = random(below(3) ? bits : ball128::MostBits), z;
     char op = Ops[o];
     bool there = false;
     if (op == 'v' && below(8)) {
