@@ -1,0 +1,80 @@
+-- rtest as the last goal of a condition: compiled code decides it for a small whole number by its address if the bounds are constants, and
+-- else asks the first ball (quickTest in src/codegen/codegen.cc). Against what is right, and against rtest with a side, which is not compiled so.
+module creals_quick_test.
+accumulate creals, precise_reals, lists, processes.
+type upto  int -> int -> int -> o.
+upto A B K :- A =< B, ( K = A ; upto (A + 1) B K ).
+type wrong  o -> o.
+wrong G :- start G H, await H (failed Why), print Why, nl.
+
+-- Each with constant bounds of its own; Q is where the second one stands. A whole number is below it, or else above the first
+type below  int -> creal -> rational -> int -> o.
+below 0 X (1 / 2) B :- ( if rtest 0 (1 / 2) X then B = 1 else B = 0 ).
+below 1 X 1 B :- ( if rtest (1 / 2) 1 X then B = 1 else B = 0 ).
+below 2 X 0 B :- ( if rtest (~ 1) 0 X then B = 1 else B = 0 ).
+below 3 X (~ 7 / 3) B :- ( if rtest (~ 5 / 2) (~ 7 / 3) X then B = 1 else B = 0 ).
+below 4 X (1022 + 1 / 2) B :- ( if rtest 1022 (1022 + 1 / 2) X then B = 1 else B = 0 ).
+below 5 X 1023 B :- ( if rtest (2045 / 2) 1023 X then B = 1 else B = 0 ).
+below 6 X 5000 B :- ( if rtest 4999 5000 X then B = 1 else B = 0 ).
+below 7 X (~ 256) B :- ( if rtest (~ 257) (~ 256) X then B = 1 else B = 0 ).
+below 8 X (~ 255 - 1 / 2) B :- ( if rtest (~ 256) (~ 255 - 1 / 2) X then B = 1 else B = 0 ).
+below 9 X (~ 1000) B :- ( if rtest (~ 1001) (~ 1000) X then B = 1 else B = 0 ).
+below 10 X 0.25 B :- ( if rtest 0.125 0.25 X then B = 1 else B = 0 ).
+below 11 X (3 / 4) B :- ( if rtest (~ (3 / 4) * (1 / 3)) (1 / 4 + ratio 2 4) X then B = 1 else B = 0 ).
+below 12 X 4 B :- ( if rtest (3 - 1 / 1000000000) 4 X then B = 1 else B = 0 ).                       -- too long for the compiler
+below 13 X 7 B :- R = ratio 7 2, ( if rtest (R * 2 - ratio 1 2) (R * 2) X then B = 1 else B = 0 ).
+type whole_numbers  int -> int -> int -> o.
+whole_numbers K N End :-
+    ( N > End -> true
+    ; below K (creal N) Q B, ( if ratio N 1 < Q then W = 1 else W = 0 ), ( B = W -> true ; printf "WRONG: %d %d\n" [i K, i N] ), whole_numbers K (N + 1) End ).
+
+-- The number is computed in the condition, or is none of the small ones: constants, sums, functions; a run is needed for the last two
+func sign  creal -> creal -> string.
+sign X Y = ( if rtest (~ 1 / 8) (1 / 8) (X - Y) then "left" else "right" ).
+func half  creal -> string.
+half X = ( if rtest (1 / 4) (3 / 4) X then "left" else "right" ).
+func narrow  creal -> string.
+narrow X = ( if rtest (ratio 1 2 - ratio 1 2 ^ 90) (ratio 1 2 + ratio 1 2 ^ 90) X then "left" else "right" ).
+
+-- More goals in the condition, bindings before and in it, a condition that is no last goal, and one inside of not
+type more  creal -> int -> int -> o.
+more X N M :- ( if (rtest (1 / 4) (3 / 4) X, N > 3) then M = 1 else M = 2 ).
+type bound  creal -> int -> o.
+bound X M :- ( if (M = 5, rtest (1 / 4) (3 / 4) X) then true else M = 6 ).
+type first_of  list int -> creal -> int -> o.
+first_of L X M :- ( if (member M L, M > 1, rtest (1 / 4) (3 / 4) (X + creal M)) then true else M = 0 ).
+type neither  creal -> o.
+neither X :- not (rtest (1 / 4) (3 / 4) X).
+type later  creal -> int -> o.
+later X M :- F 1 = M, ( if rtest (1 / 4) (3 / 4) X then F = (n\ n + 1) else F = (n\ n + 2) ).               -- an equation waits already
+type both  creal -> int -> o.
+both X M :- ( M = 1 ; M = 2 ), ( if rtest (1 / 4) (3 / 4) X then M > 1 else M < 2 ).
+func nested  creal -> creal -> int.
+nested X Y = ( if rtest (1 / 4) (3 / 4) X then ( if rtest (1 / 4) (3 / 4) Y then 1 else 2 ) else ( if rtest (1 / 4) (3 / 4) Y then 3 else 4 ) ).
+-- The bounds are used later too
+type kept  creal -> rational -> o.
+kept X Q :- ( if (L = ratio 1 4, R = ratio 3 4, rtest L R X) then Q = L + R else Q = L1, L1 = ratio 9 1 ).
+type goal_of  creal -> precise -> o.
+goal_of X Y :- ( if rtest (1 / 4) (3 / 4) X then Y = precise 1 else Y = precise 2 ).
+
+type backwards  rational -> creal -> o.
+backwards H X :- ( if rtest H (H - ratio 1 4) X then true else true ).
+
+type main  o.
+main :-
+    forall (upto 0 13 K) (whole_numbers K (~ 262) (~ 250), whole_numbers K (~ 5) 9, whole_numbers K 1018 1030, whole_numbers K 4998 5001, whole_numbers K (~ 1002) (~ 999)),
+    print "whole numbers", nl,
+    Third = creal 1 / 3, Hidden = sin (creal 3000000) - sin (creal 3000000),
+    print [sign 3 2, sign 2 3, sign 2000 1999, sign Third 1, sign (exp (creal 1)) (creal 5 / 2), sign (Third + Hidden) 0], nl,
+    print [half 0, half 1, half (~ 1), half Third, half (2 * Third), half (sqrt Third), half (Hidden + 1), half Hidden], nl,
+    print [narrow 0, narrow 1, narrow (sqrt (creal 1 / 4 + creal_ratio (ratio 1 2 ^ 80))), narrow (sqrt (creal 1 / 4 - creal_ratio (ratio 1 2 ^ 80)))], nl,
+    more 0 4 M1, more 0 3 M2, more 1 4 M3, print [M1, M2, M3], nl,
+    bound 0 B1, bound 1 B2, bound Third B3, bound (Third + 1) B4, print [B1, B2, B3, B4], nl,
+    first_of [1, 2, 3] (~ 3) F1, first_of [1, 2, 3] 0 F2, print [F1, F2], nl,
+    ( neither 1 -> print "above " ; print "WRONG " ), ( neither 0 -> print "WRONG" ; print "below" ), nl,
+    later 0 L1, later 1 L2, later (Third + 5) L3, print [L1, L2, L3], nl,
+    forall (both 0 M) (print M), print " ", forall (both 1 M) (print M), nl,
+    print [nested 0 0, nested 0 1, nested 1 0, nested 1 1, nested Third 7], nl,
+    kept 0 Q1, kept 1 Q2, print [Q1, Q2], nl,
+    print (digits (number (goal_of Third)) 3), print " ", print (digits (number (goal_of (2 * Third))) 3), nl,
+    wrong (sigma s\ (s = half (1 / (Third - Third)))), wrong (sigma h\ (h = ratio 1 2, backwards h Third)), wrong (sigma h\ (h = ratio 1 2, backwards h 1)).

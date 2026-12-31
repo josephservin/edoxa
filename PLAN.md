@@ -1357,9 +1357,34 @@ In the race Ackermann's function now takes 1.4 to 1.5 times the time of iRRAM, b
 
 A run of the race is the first one of its process, so it also pays for memory that is touched for the first time.
 
-*What is left:* a mark before each test and the undo after it, about a fifth of the time. The mark has to be there, since a test that is computed may leave delayed equations behind; the undo could go if the compiler knew that `rtest` binds nothing when it fails, for about a tenth.
+*What was left:* a mark before each test and the undo after it, about a fifth of the time. See the next section.
 
 *Checks:* `tests/creals_small_test.edoxa`: sums and differences of 21 numbers at the borders in all pairs, tests with close, equal and long bounds, and six processes that need the same numbers for the first time; also with 8 workers and `--gc-stress`. Five deliberate mistakes are noticed.
+
+### Tests decided in compiled code
+
+*Status: built 2026-12-31, asked for by the user on that day.* Ackermann's function with a real argument was the last case where iRRAM led clearly, 1.5 times. Of 8.3 ns for a call, 34% went into the comparison with the two bounds, which were taken apart each time, and 23% into the mark before the test, its undo and the call of `rtest`.
+
+For an `if` whose condition ends in `rtest L R X`, and has only constants and operations on `creal` before it, the compiler (`condition`, `quickTest` in `codegen.cc`) now makes three steps:
+
+1. *The address.* If L and R are constants such as 1/4 (`fractionOf` works them out) and X is one of the whole numbers from -256 to 1023, X is below R or else above L, and its address says which: one comparison. There is no mark, and the bounds are not looked at.
+2. *The first ball* (`edoxa_creal_side` in `nodes.cc`), for all other numbers and bounds. It binds and delays nothing, so there is no mark either.
+3. *The way of before*, with a mark, if only a run can tell. There the errors are reported too.
+
+If both sides are right, the answer is left, as before. A constant such as `creal 1` is known by its address too, so N - 1 is one addition.
+
+| Ackermann 2 80, µs | before | now | iRRAM |
+|---|---:|---:|---:|
+| again and again in one process | 112 | 46 | |
+| the first run of a process | 142 | 82 | |
+| in the race | 142 | 74 | 96 |
+
+In the race Ackermann's function takes 0.77 and 0.84 of the time of iRRAM with 10,000 calls, 1.1 to 1.4 with 500 to 3,000. All of `creal` takes 0.63 in the mean (0.68 before) and 0.87 of the time of Arb (0.93), and is faster than iRRAM in 27 of 36 cases.
+
+*What is left:* what a process pays once, about 25 µs, for 20 pages of memory that it touches for the first time in `ack` and `digits` (0.75 µs each). iRRAM pays such costs too. Touching them before the clock starts would only make the race look better.
+*Not taken:* `rtest` with a side, and `rtest` with more goals after it in the condition; they go the way of before.
+
+*Checked:* `edoxac/tests/creals_quick_test.edoxa`: 14 pairs of bounds with whole numbers at both ends of the table and beyond, conditions that compute the number, bind something, stand in `not` or have more goals, tests that need a run, and the errors; also with `--gc-stress` and with 8 workers. The compiler before gives the same output, also with `-O0`. Of six deliberate mistakes four are noticed; the other two changed no answer in it (a guard against overflow, and a state that is the same anyway).
 
 ### The logistic map with few steps
 

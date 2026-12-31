@@ -775,6 +775,12 @@ EDOXA_FN edoxa_creal_tells_n(edoxaTerm *l, edoxaTerm *r, edoxaTerm *x, int64_t *
   *A = tells(crealArg(x), n, d, m, c);
   return *A != 0;
 }
+// The same for the test as a condition, where left counts if both are right: 1 left, 2 right, 0 if only a run can tell. Compiled code asks this
+// first (quickTest in codegen.cc)
+EDOXA_FN edoxa_creal_side(edoxaTerm *l, edoxaTerm *r, edoxaTerm *x) {
+  int64_t A;
+  return !edoxa_creal_tells_n(l, r, x, &A) ? 0 : A & 1 ? 1 : 2;
+}
 EDOXA_FN edoxa_creal_tells(edoxaTerm **a) {
   int64_t A;
   return edoxa_creal_tells_n(a[0], a[1], a[2], &A) && edoxa_unify(a[3], edoxa_int(A));

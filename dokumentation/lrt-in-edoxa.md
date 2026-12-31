@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` takes 0.04 to 3.5 times as long for the logistic map and for constants with up to 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We amend LRT by operations as constants, sharing and limits; soundness, coherence and completeness of the amended language are proved in Lean, for a model, as is that programs of LRT keep their values in it. Its constructs are now a part of
-  Edoxa itself. Its exact type `creal`, whose numbers can be kept, takes 0.12 to 1.5 times the time of iRRAM on twelve classic algorithms, and 0.68 times in the mean; compared with Arb it takes 0.17 to 3.9 times, and about as long in the mean.
+  Edoxa itself. Its exact type `creal`, whose numbers can be kept, takes 0.12 to 1.4 times the time of iRRAM on twelve classic algorithms, and 0.63 times in the mean; compared with Arb it takes 0.17 to 3.8 times, and 0.87 times in the mean.
 ---
 
 # Introduction
@@ -422,37 +422,37 @@ Arb does not find the precision itself. Our program starts with 64 bits and doub
 \nextgroupplot[xmin=0.1, xmax=10, ymin=0.4, ymax=12.6, y dir=reverse, height=7.44cm,
   ytick={1,...,12}, yticklabels={{Ackermann 2},{Ackermann 3},{Harmonic sum},{Nested roots},{Sorting},{Simpson},{Logistic map},{Muller},{Hilbert matrix},{Newton},{Gauss and Legendre},{Functions}}, xlabel={time of \texttt{creal} / time of iRRAM}]
 \draw[thick, black!60] (axis cs:1,0.4) -- (axis cs:1,12.6);
-\draw[black!30, line width=1.2pt] (axis cs:1.481,1) -- (axis cs:1.500,1);
-\draw[black!30, line width=1.2pt] (axis cs:1.455,2) -- (axis cs:1.516,2);
-\draw[black!30, line width=1.2pt] (axis cs:0.806,3) -- (axis cs:0.914,3);
-\draw[black!30, line width=1.2pt] (axis cs:0.715,4) -- (axis cs:0.808,4);
-\draw[black!30, line width=1.2pt] (axis cs:0.264,5) -- (axis cs:0.850,5);
-\draw[black!30, line width=1.2pt] (axis cs:0.119,6) -- (axis cs:0.157,6);
-\draw[black!30, line width=1.2pt] (axis cs:0.423,7) -- (axis cs:0.917,7);
-\draw[black!30, line width=1.2pt] (axis cs:0.840,8) -- (axis cs:1.116,8);
-\draw[black!30, line width=1.2pt] (axis cs:0.395,9) -- (axis cs:0.792,9);
-\draw[black!30, line width=1.2pt] (axis cs:0.670,10) -- (axis cs:1.004,10);
-\draw[black!30, line width=1.2pt] (axis cs:0.640,11) -- (axis cs:1.112,11);
-\draw[black!30, line width=1.2pt] (axis cs:0.208,12) -- (axis cs:0.608,12);
-\addplot[small size] coordinates {(1.481,1) (1.455,2) (0.806,3) (0.715,4) (0.850,5) (0.157,6) (0.917,7) (1.116,8) (0.395,9) (0.793,10) (0.640,11) (0.208,12)};
-\addplot[middle size] coordinates {(1.500,1) (1.516,2) (0.890,3) (0.800,4) (0.758,5) (0.127,6) (0.587,7) (1.031,8) (0.723,9) (0.670,10) (1.039,11) (0.608,12)};
-\addplot[large size] coordinates {(1.495,1) (1.480,2) (0.914,3) (0.808,4) (0.264,5) (0.119,6) (0.423,7) (0.840,8) (0.792,9) (1.004,10) (1.112,11) (0.222,12)};
+\draw[black!30, line width=1.2pt] (axis cs:0.771,1) -- (axis cs:1.364,1);
+\draw[black!30, line width=1.2pt] (axis cs:0.836,2) -- (axis cs:1.350,2);
+\draw[black!30, line width=1.2pt] (axis cs:0.782,3) -- (axis cs:0.884,3);
+\draw[black!30, line width=1.2pt] (axis cs:0.750,4) -- (axis cs:0.804,4);
+\draw[black!30, line width=1.2pt] (axis cs:0.265,5) -- (axis cs:0.844,5);
+\draw[black!30, line width=1.2pt] (axis cs:0.119,6) -- (axis cs:0.166,6);
+\draw[black!30, line width=1.2pt] (axis cs:0.425,7) -- (axis cs:0.898,7);
+\draw[black!30, line width=1.2pt] (axis cs:0.849,8) -- (axis cs:1.137,8);
+\draw[black!30, line width=1.2pt] (axis cs:0.411,9) -- (axis cs:0.781,9);
+\draw[black!30, line width=1.2pt] (axis cs:0.653,10) -- (axis cs:1.009,10);
+\draw[black!30, line width=1.2pt] (axis cs:0.648,11) -- (axis cs:1.104,11);
+\draw[black!30, line width=1.2pt] (axis cs:0.188,12) -- (axis cs:0.604,12);
+\addplot[small size] coordinates {(1.364,1) (1.350,2) (0.782,3) (0.750,4) (0.844,5) (0.166,6) (0.898,7) (1.137,8) (0.411,9) (0.769,10) (0.648,11) (0.188,12)};
+\addplot[middle size] coordinates {(1.054,1) (1.100,2) (0.873,3) (0.783,4) (0.742,5) (0.129,6) (0.601,7) (1.030,8) (0.707,9) (0.653,10) (1.007,11) (0.604,12)};
+\addplot[large size] coordinates {(0.771,1) (0.836,2) (0.884,3) (0.804,4) (0.265,5) (0.119,6) (0.425,7) (0.849,8) (0.781,9) (1.009,10) (1.104,11) (0.225,12)};
 \nextgroupplot[xmin=0.1, xmax=10, ymin=0.4, ymax=8.6, y dir=reverse, height=5.36cm,
   ytick={1,...,8}, yticklabels={{Ackermann 3},{Ackermann 4},{Logistic map},{Factorial},{Fibonacci},{Machin},{Lucas and Lehmer},{Euclid}}, xlabel={time of \texttt{integer} / time of GMP}]
 \draw[thick, black!60] (axis cs:1,0.4) -- (axis cs:1,8.6);
-\draw[black!30, line width=1.2pt] (axis cs:0.213,1) -- (axis cs:0.350,1);
-\draw[black!30, line width=1.2pt] (axis cs:0.250,2) -- (axis cs:1.397,2);
-\draw[black!30, line width=1.2pt] (axis cs:0.617,3) -- (axis cs:1.429,3);
-\draw[black!30, line width=1.2pt] (axis cs:1.667,4) -- (axis cs:2.971,4);
-\draw[black!30, line width=1.2pt] (axis cs:1.557,5) -- (axis cs:3.977,5);
-\draw[black!30, line width=1.2pt] (axis cs:1.222,6) -- (axis cs:2.138,6);
-\draw[black!30, line width=1.2pt] (axis cs:1.105,7) -- (axis cs:2.023,7);
-\draw[black!30, line width=1.2pt] (axis cs:0.800,8) -- (axis cs:1.383,8);
-\addplot[small size] coordinates {(0.213,1) (0.250,2) (1.429,3) (1.667,4) (2.533,5) (1.222,6) (2.023,7) (0.800,8)};
+\draw[black!30, line width=1.2pt] (axis cs:0.211,1) -- (axis cs:0.355,1);
+\draw[black!30, line width=1.2pt] (axis cs:0.250,2) -- (axis cs:1.425,2);
+\draw[black!30, line width=1.2pt] (axis cs:0.603,3) -- (axis cs:1.500,3);
+\draw[black!30, line width=1.2pt] (axis cs:1.800,4) -- (axis cs:2.765,4);
+\draw[black!30, line width=1.2pt] (axis cs:1.470,5) -- (axis cs:3.665,5);
+\draw[black!30, line width=1.2pt] (axis cs:1.250,6) -- (axis cs:2.120,6);
+\draw[black!30, line width=1.2pt] (axis cs:1.097,7) -- (axis cs:1.899,7);
+\draw[black!30, line width=1.2pt] (axis cs:0.857,8) -- (axis cs:1.384,8);
+\addplot[small size] coordinates {(0.211,1) (0.250,2) (1.500,3) (1.800,4) (2.267,5) (1.250,6) (1.899,7) (0.857,8)};
 \addlegendentry{small size}
-\addplot[middle size] coordinates {(0.226,1) (1.397,2) (0.675,3) (2.971,4) (3.977,5) (2.138,6) (1.421,7) (1.289,8)};
+\addplot[middle size] coordinates {(0.226,1) (1.425,2) (0.712,3) (2.765,4) (3.665,5) (2.120,6) (1.392,7) (1.234,8)};
 \addlegendentry{middle size}
-\addplot[large size] coordinates {(0.350,1) (0.617,3) (2.094,4) (1.557,5) (1.769,6) (1.105,7) (1.383,8)};
+\addplot[large size] coordinates {(0.355,1) (0.603,3) (1.934,4) (1.470,5) (1.728,6) (1.097,7) (1.384,8)};
 \addlegendentry{large size}
 \end{groupplot}
 \end{tikzpicture}
@@ -463,58 +463,58 @@ Arb does not find the precision itself. Our program starts with 64 bits and doub
 
 | Task | Size | `creal` | iRRAM | FLINT | / iRRAM | / FLINT |
 |:---|---:|---:|---:|---:|---:|---:|
-| Ackermann 2, argument | 20 | 0.040 | 0.027 | 0.056 | 1.5 | 0.71 |
-|  | 40 | 0.057 | 0.038 | 0.094 | 1.5 | 0.61 |
-|  | 80 | 0.142 | 0.095 | 0.270 | 1.5 | 0.53 |
-| Ackermann 3, argument | 2 | 0.032 | 0.022 | 0.046 | 1.5 | 0.70 |
-|  | 3 | 0.047 | 0.031 | 0.077 | 1.5 | 0.61 |
-|  | 4 | 0.111 | 0.075 | 0.213 | 1.5 | 0.52 |
-| Harmonic sum, terms | 1,000 | 0.154 | 0.191 | 0.113 | 0.81 | 1.4 |
-|  | 10,000 | 1.06 | 1.20 | 0.750 | 0.89 | 1.4 |
-|  | 100,000 | 10.2 | 11.1 | 7.28 | 0.91 | 1.4 |
-| Nested roots, roots | 100 | 0.098 | 0.137 | 0.071 | 0.72 | 1.4 |
-|  | 1,000 | 0.347 | 0.434 | 0.200 | 0.80 | 1.7 |
-|  | 10,000 | 2.75 | 3.41 | 1.42 | 0.81 | 1.9 |
-| Sorting, numbers | 100 | 0.170 | 0.200 | 0.226 | 0.85 | 0.75 |
-|  | 1,000 | 1.26 | 1.67 | 2.08 | 0.76 | 0.61 |
-|  | 10,000 | 15.2 | 57.4 | 27.4 | 0.26 | 0.55 |
-| Simpson, double pieces | 10 | 0.078 | 0.496 | 0.061 | 0.16 | 1.3 |
-|  | 100 | 0.173 | 1.36 | 0.138 | 0.13 | 1.3 |
-|  | 1,000 | 1.17 | 9.81 | 0.906 | 0.12 | 1.3 |
-| Logistic map, steps | 100 | 0.132 | 0.144 | 0.075 | 0.92 | 1.8 |
-|  | 1,000 | 0.751 | 1.28 | 2.27 | 0.59 | 0.33 |
-|  | 10,000 | 64.5 | 152 | 373 | 0.42 | 0.17 |
-| Muller, steps | 100 | 0.289 | 0.259 | 0.107 | 1.1 | 2.7 |
-|  | 1,000 | 5.62 | 5.45 | 7.84 | 1.0 | 0.72 |
-|  | 10,000 | 1,125 | 1,340 | 1,686 | 0.84 | 0.67 |
-| Hilbert matrix, rows | 10 | 0.066 | 0.167 | 0.133 | 0.40 | 0.50 |
-|  | 20 | 0.646 | 0.893 | 0.724 | 0.72 | 0.89 |
-|  | 40 | 11.0 | 13.9 | 7.56 | 0.79 | 1.5 |
-| Newton, places | 50 | 0.073 | 0.092 | 0.053 | 0.79 | 1.4 |
-|  | 1,000 | 0.136 | 0.203 | 0.090 | 0.67 | 1.5 |
-|  | 10,000 | 1.80 | 1.79 | 2.76 | 1.0 | 0.65 |
-| Gauss and Legendre, places | 50 | 0.089 | 0.139 | 0.059 | 0.64 | 1.5 |
-|  | 1,000 | 0.268 | 0.258 | 0.160 | 1.0 | 1.7 |
-|  | 10,000 | 3.20 | 2.88 | 5.47 | 1.1 | 0.58 |
-| Functions, places | 50 | 0.089 | 0.427 | 0.071 | 0.21 | 1.3 |
-|  | 1,000 | 1.23 | 2.03 | 0.320 | 0.61 | 3.9 |
-|  | 10,000 | 16.9 | 76.0 | 61.3 | 0.22 | 0.28 |
+| Ackermann 2, argument | 20 | 0.030 | 0.022 | 0.049 | 1.4 | 0.61 |
+|  | 40 | 0.039 | 0.037 | 0.096 | 1.1 | 0.41 |
+|  | 80 | 0.074 | 0.096 | 0.267 | 0.77 | 0.28 |
+| Ackermann 3, argument | 2 | 0.027 | 0.020 | 0.042 | 1.3 | 0.64 |
+|  | 3 | 0.033 | 0.030 | 0.073 | 1.1 | 0.45 |
+|  | 4 | 0.061 | 0.073 | 0.212 | 0.84 | 0.29 |
+| Harmonic sum, terms | 1,000 | 0.172 | 0.220 | 0.134 | 0.78 | 1.3 |
+|  | 10,000 | 1.06 | 1.22 | 0.777 | 0.87 | 1.4 |
+|  | 100,000 | 9.70 | 11.0 | 7.19 | 0.88 | 1.3 |
+| Nested roots, roots | 100 | 0.084 | 0.112 | 0.055 | 0.75 | 1.5 |
+|  | 1,000 | 0.324 | 0.414 | 0.179 | 0.78 | 1.8 |
+|  | 10,000 | 2.71 | 3.37 | 1.40 | 0.80 | 1.9 |
+| Sorting, numbers | 100 | 0.184 | 0.218 | 0.258 | 0.84 | 0.71 |
+|  | 1,000 | 1.29 | 1.73 | 2.14 | 0.74 | 0.60 |
+|  | 10,000 | 15.6 | 58.9 | 27.2 | 0.26 | 0.57 |
+| Simpson, double pieces | 10 | 0.084 | 0.507 | 0.068 | 0.17 | 1.2 |
+|  | 100 | 0.176 | 1.37 | 0.145 | 0.13 | 1.2 |
+|  | 1,000 | 1.18 | 9.98 | 0.922 | 0.12 | 1.3 |
+| Logistic map, steps | 100 | 0.150 | 0.167 | 0.087 | 0.90 | 1.7 |
+|  | 1,000 | 0.802 | 1.33 | 2.36 | 0.60 | 0.34 |
+|  | 10,000 | 65.3 | 153 | 377 | 0.43 | 0.17 |
+| Muller, steps | 100 | 0.290 | 0.255 | 0.095 | 1.1 | 3.1 |
+|  | 1,000 | 5.71 | 5.55 | 8.00 | 1.0 | 0.71 |
+|  | 10,000 | 1,111 | 1,309 | 1,642 | 0.85 | 0.68 |
+| Hilbert matrix, rows | 10 | 0.058 | 0.141 | 0.120 | 0.41 | 0.48 |
+|  | 20 | 0.610 | 0.863 | 0.697 | 0.71 | 0.88 |
+|  | 40 | 10.6 | 13.5 | 7.29 | 0.78 | 1.4 |
+| Newton, places | 50 | 0.060 | 0.078 | 0.044 | 0.77 | 1.4 |
+|  | 1,000 | 0.124 | 0.190 | 0.080 | 0.65 | 1.6 |
+|  | 10,000 | 1.75 | 1.73 | 2.67 | 1.0 | 0.66 |
+| Gauss and Legendre, places | 50 | 0.081 | 0.125 | 0.054 | 0.65 | 1.5 |
+|  | 1,000 | 0.299 | 0.297 | 0.185 | 1.0 | 1.6 |
+|  | 10,000 | 3.22 | 2.91 | 5.57 | 1.1 | 0.58 |
+| Functions, places | 50 | 0.081 | 0.431 | 0.073 | 0.19 | 1.1 |
+|  | 1,000 | 1.23 | 2.03 | 0.325 | 0.60 | 3.8 |
+|  | 10,000 | 17.1 | 75.9 | 61.7 | 0.23 | 0.28 |
 
 : Real numbers. Times in milliseconds, without the start of the programs, on an Apple M3 Max on 2026-12-31: the median of 7 processes, the three programs in turn. The last two columns are the time of `creal` divided by that of iRRAM and of FLINT.
 
-**Against iRRAM** (Figure \ref{fig:race}) `creal` is faster in 25 of the 36 cases. The factor lies between 0.12 and 1.5, with a geometric mean of 0.68.
+**Against iRRAM** (Figure \ref{fig:race}) `creal` is faster in 27 of the 36 cases. The factor lies between 0.12 and 1.4, with a geometric mean of 0.63.
 
-- *Loops with short numbers* are where iRRAM leads: by 1.5 for Ackermann's function, by 1.1 for 100 steps of Muller's recurrence. `creal` makes a node for each operation and keeps it; iRRAM computes and forgets. The harmonic sum goes to `creal` (0.81 to 0.91): most steps of a long sum add a small number to one that has all its digits, and for this one shift and one addition of machine words are enough. So do the nested roots and sorting (0.72 to 0.85, and 0.26 for 10,000 numbers).
+- *Very short runs* are where iRRAM leads: by 1.1 to 1.4 for the first two sizes of Ackermann's function, by 1.1 for 100 steps of Muller's recurrence. They take 20 to 40 microseconds, most of which goes into memory that a process touches for the first time. With 10,000 calls Ackermann's function goes to `creal` (0.77 and 0.84). Its numbers are small whole ones, which are made only once, and the compiler decides a test between constant bounds by their address (section 8.3); this does not carry over to other numbers. The harmonic sum goes to `creal` (0.78 to 0.88): most steps of a long sum add a small number to one that has all its digits, and for this one shift and one addition of machine words are enough. So do the nested roots and sorting (0.74 to 0.84, and 0.26 for 10,000 numbers).
 - *Simpson's rule*, which computes up to 2,001 exponentials with few places, goes to `creal` by a factor of 6 to 8 (section 8.3).
-- *Loops with long numbers* are even or better: 0.92, 0.59 and 0.42 for 100, 1,000 and 10,000 steps of the logistic map, 0.84 for 10,000 of Muller's recurrence, 0.79 for a Hilbert matrix with 40 rows. Here a run computes on the words of the balls themselves, in the memory of the balls that are no longer needed, and a trial run, which only finds the number of bits, takes 64 bits for each number and a floating-point number for its error.
-- *Functions with many places go to `creal`*: 0.22 for 10,000 places. This is binary splitting (section 8.3). Newton's method and the arithmetic-geometric mean, which are products, quotients and roots of long numbers, are about even.
+- *Loops with long numbers* are even or better: 0.90, 0.60 and 0.43 for 100, 1,000 and 10,000 steps of the logistic map, 0.85 for 10,000 of Muller's recurrence, 0.78 for a Hilbert matrix with 40 rows. Here a run computes on the words of the balls themselves, in the memory of the balls that are no longer needed, and a trial run, which only finds the number of bits, takes 64 bits for each number and a floating-point number for its error.
+- *Functions with many places go to `creal`*: 0.23 for 10,000 places. This is binary splitting (section 8.3). Newton's method and the arithmetic-geometric mean, which are products, quotients and roots of long numbers, are about even.
 
-**Against Arb** it is even: `creal` is faster in 18 of the 36 cases, and the geometric mean is 0.93, but the factors lie further apart, between 0.17 and 3.9.
+**Against Arb** `creal` is faster in 18 of the 36 cases, and the geometric mean is 0.87, but the factors lie further apart, between 0.17 and 3.8.
 
-- *Arb leads with few places.* It changes a number in place, and 64 or 128 bits are enough for the harmonic sum (1.4), the nested roots (1.4 to 1.9) and the short runs of most others.
-- *It leads most with the functions*, by 3.9 for 1,000 places. With few places, up to about 60, these functions have a way of their own (section 8.3), and Simpson's rule takes 1.3 times as long as in Arb.
-- *`creal` leads where many bits are needed*: 0.33 and 0.17 for 1,000 and 10,000 steps of the logistic map, 0.72 and 0.67 for Muller's recurrence, 0.28 for the functions with 10,000 places. A part of this is the search for the precision: Arb computes all again with twice the bits, up to twice as many as are needed, while the trial run of `creal` finds about the right number.
-- *`creal` leads where tests decide*: 0.52 to 0.71 for Ackermann's function, 0.55 to 0.75 for sorting. The first ball of a number answers most of them, and what has been computed for a number is kept.
+- *Arb leads with few places.* It changes a number in place, and 64 or 128 bits are enough for the harmonic sum (1.3 to 1.4), the nested roots (1.5 to 1.9) and the short runs of most others.
+- *It leads most with the functions*, by 3.8 for 1,000 places. With few places, up to about 60, these functions have a way of their own (section 8.3), and Simpson's rule takes 1.2 to 1.3 times as long as in Arb.
+- *`creal` leads where many bits are needed*: 0.34 and 0.17 for 1,000 and 10,000 steps of the logistic map, 0.71 and 0.68 for Muller's recurrence, 0.28 for the functions with 10,000 places. A part of this is the search for the precision: Arb computes all again with twice the bits, up to twice as many as are needed, while the trial run of `creal` finds about the right number.
+- *`creal` leads where tests decide*: 0.28 to 0.64 for Ackermann's function, 0.57 to 0.71 for sorting. The first ball of a number answers most of them, and what has been computed for a number is kept.
 
 The graph costs memory. At its peak the process of `creal` held 34 MB for 100,000 terms of the harmonic sum, 42 for sorting 10,000 numbers, 14 for 10,000 steps of Muller's recurrence and 10 for as many of the logistic map; that of iRRAM held 2, 9, 3 and 2. Part of it is garbage, for the collector starts after 32 MB. A million terms take 207 MB, of which about 80 are nodes.
 
@@ -522,35 +522,35 @@ The graph costs memory. At its peak the process of `creal` held 34 MB for 100,00
 
 | Task | Size | `integer` | GMP | FLINT | / GMP | / FLINT |
 |:---|---:|---:|---:|---:|---:|---:|
-| Ackermann 3, argument | 5 | 0.184 | 0.862 | 0.184 | 0.21 | 1.0 |
-|  | 7 | 3.20 | 14.1 | 3.25 | 0.23 | 1.0 |
-|  | 9 | 81.0 | 231 | 54.6 | 0.35 | 1.5 |
+| Ackermann 3, argument | 5 | 0.180 | 0.852 | 0.180 | 0.21 | 1.0 |
+|  | 7 | 3.18 | 14.0 | 3.24 | 0.23 | 1.0 |
+|  | 9 | 82.1 | 232 | 54.2 | 0.35 | 1.5 |
 | Ackermann 4, argument | 1 | 0.002 | 0.008 | 0.001 | 0.25 | 2.0 |
-|  | 2 | 14.0 | 10.0 | 10.0 | 1.4 | 1.4 |
-| Logistic map, steps | 10 | 0.020 | 0.014 | 0.011 | 1.4 | 1.8 |
-|  | 16 | 0.390 | 0.578 | 0.525 | 0.67 | 0.74 |
-|  | 20 | 7.99 | 12.9 | 8.51 | 0.62 | 0.94 |
-| Factorial, factors | 100 | 0.010 | 0.006 | 0.004 | 1.7 | 2.5 |
-|  | 1,000 | 0.104 | 0.035 | 0.034 | 3.0 | 3.1 |
-|  | 10,000 | 6.24 | 2.98 | 3.02 | 2.1 | 2.1 |
-| Fibonacci, sums | 1,000 | 0.038 | 0.015 | 0.012 | 2.5 | 3.2 |
-|  | 10,000 | 0.700 | 0.176 | 0.183 | 4.0 | 3.8 |
-|  | 100,000 | 24.3 | 15.6 | 15.3 | 1.6 | 1.6 |
-| Machin, places | 100 | 0.022 | 0.018 | 0.013 | 1.2 | 1.7 |
-|  | 1,000 | 0.342 | 0.160 | 0.159 | 2.1 | 2.2 |
-|  | 10,000 | 25.5 | 14.4 | 14.5 | 1.8 | 1.8 |
-| Lucas and Lehmer, bits | 500 | 0.174 | 0.086 | 0.077 | 2.0 | 2.3 |
-|  | 2,000 | 2.79 | 1.96 | 1.94 | 1.4 | 1.4 |
-|  | 8,000 | 75.9 | 68.7 | 67.1 | 1.1 | 1.1 |
-| Euclid, power | 100 | 0.012 | 0.015 | 0.007 | 0.80 | 1.7 |
-|  | 1,000 | 0.058 | 0.045 | 0.037 | 1.3 | 1.6 |
-|  | 10,000 | 1.21 | 0.872 | 0.874 | 1.4 | 1.4 |
+|  | 2 | 14.0 | 9.80 | 9.84 | 1.4 | 1.4 |
+| Logistic map, steps | 10 | 0.018 | 0.012 | 0.009 | 1.5 | 2.0 |
+|  | 16 | 0.379 | 0.532 | 0.516 | 0.71 | 0.73 |
+|  | 20 | 7.62 | 12.6 | 8.23 | 0.60 | 0.93 |
+| Factorial, factors | 100 | 0.009 | 0.005 | 0.003 | 1.8 | 3.0 |
+|  | 1,000 | 0.094 | 0.034 | 0.033 | 2.8 | 2.8 |
+|  | 10,000 | 5.54 | 2.87 | 2.88 | 1.9 | 1.9 |
+| Fibonacci, sums | 1,000 | 0.034 | 0.015 | 0.012 | 2.3 | 2.8 |
+|  | 10,000 | 0.656 | 0.179 | 0.179 | 3.7 | 3.7 |
+|  | 100,000 | 22.1 | 15.1 | 15.1 | 1.5 | 1.5 |
+| Machin, places | 100 | 0.020 | 0.016 | 0.011 | 1.2 | 1.8 |
+|  | 1,000 | 0.335 | 0.158 | 0.159 | 2.1 | 2.1 |
+|  | 10,000 | 24.9 | 14.4 | 14.4 | 1.7 | 1.7 |
+| Lucas and Lehmer, bits | 500 | 0.169 | 0.089 | 0.078 | 1.9 | 2.2 |
+|  | 2,000 | 2.72 | 1.96 | 1.92 | 1.4 | 1.4 |
+|  | 8,000 | 75.4 | 68.7 | 67.0 | 1.1 | 1.1 |
+| Euclid, power | 100 | 0.012 | 0.014 | 0.008 | 0.86 | 1.5 |
+|  | 1,000 | 0.058 | 0.047 | 0.038 | 1.2 | 1.5 |
+|  | 10,000 | 1.21 | 0.872 | 0.871 | 1.4 | 1.4 |
 
 : Whole numbers, measured as in the table before.
 
-GMP is faster in 16 of the 23 cases, and the geometric mean is 1.1. `integer` wins where numbers stay short, since one of up to 64 bits needs no memory of its own (Ackermann 3, 0.21 to 0.35), and where long numbers are multiplied (logistic map, 0.62 for 20 steps). It loses most, by a factor of up to 4.0, with numbers of a few hundred to a few thousand bits, as in the factorial and Fibonacci's numbers. The programs for GMP change such a number in place, while in Edoxa each result is a new number. There is one exception: the compiler sees that $2R$ in $2R+3$ is used only once, and the sum takes its place. With longer numbers the arithmetic counts more than the new numbers, and the factor falls to between 1.3 and 1.9 (Ackermann 4, the factorial, Fibonacci's numbers and Euclid's algorithm in their longest runs).
+GMP is faster in 16 of the 23 cases, and the geometric mean is 1.1. `integer` wins where numbers stay short, since one of up to 64 bits needs no memory of its own (Ackermann 3, 0.21 to 0.35), and where long numbers are multiplied (logistic map, 0.60 for 20 steps). It loses most, by a factor of up to 3.7, with numbers of a few hundred to a few thousand bits, as in the factorial and Fibonacci's numbers. The programs for GMP change such a number in place, while in Edoxa each result is a new number. There is one exception: the compiler sees that $2R$ in $2R+3$ is used only once, and the sum takes its place. With longer numbers the arithmetic counts more than the new numbers, and the factor falls to between 1.4 and 1.9 (Ackermann 4, the factorial, Fibonacci's numbers and Euclid's algorithm in their longest runs).
 
-FLINT is faster in 20 of the 23 cases, and the geometric mean is 1.7. Its numbers of up to 62 bits need no memory of their own either, so the lead of `integer` in Ackermann 3 is gone (1.0 to 1.5). What is left is the logistic map, where long numbers are multiplied (0.74 and 0.94). With numbers of more than 62 bits FLINT takes as long as GMP, on which it is built.
+FLINT is faster in 20 of the 23 cases, and the geometric mean is 1.7. Its numbers of up to 62 bits need no memory of their own either, so the lead of `integer` in Ackermann 3 is gone (1.0 to 1.5). What is left is the logistic map, where long numbers are multiplied (0.73 and 0.93). With numbers of more than 62 bits FLINT takes as long as GMP, on which it is built.
 
 What is left to gain in `creal` lies in the other functions with few places, and in the nodes of long loops, in time and in memory; not in the arithmetic of long numbers.
 
@@ -581,7 +581,7 @@ A run that stops on the way has no width. Then the same computation runs once mo
 
 All these are only proposals. The theorem on the loop (section 7.2) holds for arbitrary ones.
 
-**Tests and constants.** As long as numerator and denominator are short, the operations on two fractions give a fraction, and no graph. A short fraction that meets another number stands in the node of the operation, so a sum of fractions has one node of 80 bytes for each step. Each number made by the four operations, `min`, `max`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$ has a *first ball* of 64 bits (unless an argument is very large or little is known of it), computed when the number is made. `rtest` asks it first, and only if it does not decide does a run begin. Section 9.1 says that the first run which decides a test settles what it offers. For a test that the first ball decides, this is not needed.
+**Tests and constants.** As long as numerator and denominator are short, the operations on two fractions give a fraction, and no graph. A short fraction that meets another number stands in the node of the operation, so a sum of fractions has one node of 80 bytes for each step. Each number made by the four operations, `min`, `max`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan` and $\pi$ has a *first ball* of 64 bits (unless an argument is very large or little is known of it), computed when the number is made. `rtest` asks it first, and only if it does not decide does a run begin. As the condition of an `if` with constant bounds, a test on a small whole number is one comparison in compiled code: these numbers are made once, side by side, so the address says which one it is, and whether it is below the upper bound. Section 9.1 says that the first run which decides a test settles what it offers. For a test that the first ball decides, this is not needed.
 
 **Why such answers need not be written down.** The first ball depends only on how the number is made, not on the bits of a run or on what other processes have found, so each run gets the same answer from it. In Lean it is proved for a model (`proofs/EdoxaProofs/Tests.lean`) that all runs of a goal that come to an end give the same number, in whatever order several processes run it, and that it is a number which the goal gives with right answers. It is also proved that the first balls hold their numbers. A counterexample, proved too, shows the limit: a ball left by an earlier request may *not* be used in this way, or one goal gives two numbers. That a goal depends on nothing but the answers of its tests is assumed; the compiler checks that it only computes.
 
@@ -767,7 +767,7 @@ What we have not found elsewhere, without having searched systematically, is the
 # Conclusion
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
-refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.1). `creal`, whose numbers can be kept, takes 0.12 to 1.5 times the time of iRRAM on twelve classic algorithms, 0.68 times in the geometric mean, about as long as Arb, and more memory (section 8.2).
+refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.1). `creal`, whose numbers can be kept, takes 0.12 to 1.4 times the time of iRRAM on twelve classic algorithms, 0.63 times in the geometric mean, about as long as Arb, and more memory (section 8.2).
 
 The weak points are plain. Soundness, coherence, completeness and conservativity over LRT are proved for a model of the amended language, not for the library, and a powerdomain semantics of the new constructs is missing. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, and so for the constructs of LRT in the language, but not for the older module `lrt`. And the speed of its integers on processors of the x86-64 family has not been measured.
 

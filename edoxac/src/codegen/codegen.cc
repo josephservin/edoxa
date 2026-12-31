@@ -1046,6 +1046,173 @@ public:
     IRBuilder<>(Back).CreateRet(i64c(0));
   }
 
+  // ---- tests of a creal ---------------------------------------------------------
+
+  // The whole numbers from -256 to 1023 as creals: they are 64 bytes apart (edoxa_small_creals in nodes.cc), the creal at offset 40
+  static constexpr uint64_t SmallEach = 64, SmallAt = 40, SmallZero = 256 * SmallEach, SmallSize = 1280 * SmallEach;
+  static Value *smallCreals(IRBuilder<> &B) {
+    Value *Table = TheModule->getOrInsertGlobal("edoxa_small_creals", B.getInt8Ty());
+    return B.CreatePtrToInt(B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), Table, SmallAt), B.getInt64Ty());
+  }
+
+  // rtest L R X as a condition: does it only read, until a run has to decide it?
+  static bool isRtest(const GoalP &G) { return G->K == Goal::Call && G->Pred && G->Pred->id() == "creals.rtest/3"; }
+
+  // Is Cond such a test, and before it nothing but constants and operations on creals, which bind and delay nothing?
+  bool isQuickTest(const std::vector<GoalP> &Cond) {
+    if (Dbg || Cond.empty() || !isRtest(Cond.back())) {
+      return false;
+    }
+    return std::all_of(Cond.begin(), Cond.end() - 1, [&](const GoalP &G) {
+      return G->K == Goal::Call && G->Pred && (G->Pred->Constant || (G->Pred->ForeignNative && G->Pred->Foreign.rfind("edoxa_creal_", 0) == 0)) &&
+             unused(G->Args.back()) && G->Args.back()->K == Term::Var;
+    });
+  }
+
+  // Is this constant creal K, for a small K?
+  static bool smallCrealOf(const PredDecl *P, int64_t &K) {
+    if (P->ModeBodies.empty() || P->ModeBodies[0].size() != 1) {
+      return false;
+    }
+    std::vector<GoalP> Gs;
+    flattenConj(P->ModeBodies[0][0], Gs);
+    if (Gs.size() != 1 || Gs[0]->K != Goal::Call || !Gs[0]->Pred || Gs[0]->Pred->Foreign != "edoxa_creal_whole" || Gs[0]->Args[0]->K != Term::Int ||
+        !Gs[0]->Args[0]->Name.empty()) {
+      return false;
+    }
+    K = Gs[0]->Args[0]->I;
+    return K >= -256 && K < 1024;
+  }
+
+  // The value of a constant such as 1/4, if it is short: N / D with D > 0
+  static bool fractionOf(const PredDecl *P, int64_t &N, int64_t &D) {
+    if (!P || !P->Constant || P->ModeBodies.empty() || P->ModeBodies[0].size() != 1) {
+      return false;
+    }
+    using Fraction = std::pair<int64_t, int64_t>;
+    std::map<std::string, Fraction> Values;
+    std::vector<GoalP> Gs;
+    flattenConj(P->ModeBodies[0][0], Gs);
+    auto Short = [](int64_t A) { return A < (1 << 28) && A > -(1 << 28); };
+    for (auto &G : Gs) {
+      if (G->K != Goal::Call || !G->Pred || G->Args.empty() || G->Args.back()->K != Term::Var) {
+        return false;
+      }
+      const std::string &F = G->Pred->Foreign;
+      const bool Whole = G->Pred->id() == "rationals.whole/1", Ratio = F == "edoxa_rat_of_ints" && G->Args.size() == 3;
+      std::vector<Fraction> In;
+      for (size_t I = 0; I + 1 < G->Args.size(); ++I) {
+        const TermP &A = G->Args[I];
+        if (Whole || Ratio) {
+          if (A->K != Term::Int || !A->Name.empty() || !Short(A->I)) {
+            return false;
+          }
+          In.push_back({A->I, 1});
+        } else if (A->K == Term::Var && Values.count(A->Name)) {
+          In.push_back(Values[A->Name]);
+        } else {
+          return false;
+        }
+      }
+      Fraction R;
+      const bool Two = In.size() == 2;
+      if (Whole) {
+        R = In[0];
+      } else if (Two && (Ratio || F == "edoxa_rat_div") && In[1].first != 0) {
+        R = {In[0].first * In[1].second, In[0].second * In[1].first};
+      } else if (Two && F == "edoxa_rat_mul") {
+        R = {In[0].first * In[1].first, In[0].second * In[1].second};
+      } else if (Two && (F == "edoxa_rat_add" || F == "edoxa_rat_sub")) {
+        const int64_t A = In[0].first * In[1].second, B = In[1].first * In[0].second;
+        R = {F == "edoxa_rat_add" ? A + B : A - B, In[0].second * In[1].second};
+      } else if (In.size() == 1 && F == "edoxa_rat_neg") {
+        R = {-In[0].first, In[0].second};
+      } else {
+        return false;
+      }
+      if (R.second < 0) {
+        R = {-R.first, -R.second};
+      }
+      if (!Short(R.first) || !Short(R.second)) {
+        return false;
+      }
+      Values[G->Args.back()->Name] = R;
+    }
+    if (Gs.empty()) {
+      return false;
+    }
+    N = Values[Gs.back()->Args.back()->Name].first;
+    D = Values[Gs.back()->Args.back()->Name].second;
+    return true;
+  }
+
+  // The last goal of Cond, a test L R X: go to Yes or No if that is known without a run, else stay here. It is known for a small whole
+  // number, by its address alone if L and R are constants, and often by the first ball (edoxa_creal_side)
+  void quickTest(const std::vector<GoalP> &Cond, BasicBlock *Yes, BasicBlock *No) {
+    const GoalP &G = Cond.back();
+    Value *L = build(G->Args[0]), *R = build(G->Args[1]), *X = build(G->Args[2]);
+    int64_t N[2], D[2];
+    int Found = 0;
+    for (int I = 0; I < 2; ++I) {
+      for (auto &C : Cond) {
+        if (C->Pred->Constant && G->Args[I]->K == Term::Var && C->Args[0]->Name == G->Args[I]->Name && fractionOf(C->Pred, N[I], D[I])) {
+          ++Found;
+          break;
+        }
+      }
+    }
+    if (Found == 2 && N[0] * D[1] < N[1] * D[0]) {
+      // A whole number is below R, or else above L: the first one that is not below R
+      const int64_t End = N[1] >= 0 ? (N[1] + D[1] - 1) / D[1] : -(-N[1] / D[1]);
+      const uint64_t Limit = (uint64_t)std::clamp<int64_t>(End + 256, 0, 1280) * SmallEach;
+      Value *Place = Builder.CreateSub(Builder.CreatePtrToInt(X, i64Ty()), smallCreals(Builder));
+      BasicBlock *Not = newBlock("not.below"), *Other = newBlock("not.small");
+      Builder.CreateCondBr(Builder.CreateICmpULT(Place, i64c((int64_t)Limit)), Yes, Not);
+      Builder.SetInsertPoint(Not);
+      Builder.CreateCondBr(Builder.CreateICmpULT(Place, i64c((int64_t)SmallSize)), No, Other);
+      Builder.SetInsertPoint(Other);
+    }
+    FunctionCallee Side = TheModule->getOrInsertFunction("edoxa_creal_side", FunctionType::get(i32Ty(), {ptrTy(), ptrTy(), ptrTy()}, false));
+    BasicBlock *Unknown = newBlock("unknown");
+    SwitchInst *Sw = Builder.CreateSwitch(Builder.CreateCall(Side, {L, R, X}), Unknown, 2);
+    Sw->addCase(Builder.getInt32(1), Yes);
+    Sw->addCase(Builder.getInt32(2), No);
+    Builder.SetInsertPoint(Unknown);
+  }
+
+  // The condition of G, an if whose condition is inline: go to ElseB if it fails. Mark is where the trail was before it
+  void condition(const GoalP &G, const std::vector<GoalP> &Cond, Value *Mark, BasicBlock *ElseB) {
+    const bool Settle = settles(G);
+    BasicBlock *Yes = nullptr;
+    State Known;
+    size_t First = 0;
+    if (isQuickTest(Cond)) {
+      for (; First + 1 < Cond.size(); ++First) {
+        inlineGoal(Cond[First], ElseB);
+      }
+      if (BasicBlock *No = failTo(ElseB); No != ElseB) { // nothing is bound
+        Yes = newBlock("then");
+        quickTest(Cond, Yes, No);
+        Known = St;
+        cast<Instruction>(Mark)->moveBefore(*Builder.GetInsertBlock(), Builder.GetInsertBlock()->end());
+      }
+    }
+    Value *Begin = Settle ? conditionMark() : nullptr;
+    for (; First < Cond.size(); ++First) {
+      inlineGoal(Cond[First], ElseB);
+    }
+    if (Begin) {
+      settled(Begin, ElseB);
+    }
+    if (Yes) {
+      Builder.CreateBr(Yes);
+      Builder.SetInsertPoint(Yes);
+      const int Binds = St.Binds;
+      St = Known;
+      St.Binds = Binds;
+    }
+  }
+
   void jump(BasicBlock *B) { Builder.CreateBr(failTo(B)); }
 
   // What follows is not reached
@@ -2033,6 +2200,11 @@ public:
     PHINode *T = Builder.CreatePHI(ptrTy(), 2);
     T->addIncoming(Kept, From);
     T->addIncoming(New, Make);
+    if (int64_t K; smallCrealOf(G->Pred, K)) { // it has been made by now, and there is only this one: known by its address, N - 1 is one addition
+      Value *Table = TheModule->getOrInsertGlobal("edoxa_small_creals", Builder.getInt8Ty());
+      match(Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), Table, (uint64_t)(K + 256) * SmallEach + SmallAt), G->Args[0], Fail, true);
+      return true;
+    }
     match(T, G->Args[0], Fail, true);
     return true;
   }
@@ -2310,14 +2482,12 @@ public:
       return;
     case Goal::ITE: {
       Value *Mark = Builder.CreateCall(rt("edoxa_mark"));
-      Value *Begin = settles(G) ? conditionMark() : nullptr;
       State Before = St;
       BasicBlock *ElseB = failBlock("else");
       std::vector<Arm> Arms;
-      inlineGoal(G->Sub[0], ElseB);
-      if (Begin) {
-        settled(Begin, ElseB);
-      }
+      std::vector<GoalP> Cond;
+      flattenConj(G->Sub[0], Cond);
+      condition(G, Cond, Mark, ElseB);
       inlineGoal(G->Sub[1], Fail);
       endArm(Arms);
       failed(ElseB, Mark);
@@ -2593,16 +2763,10 @@ public:
       CondInline &= isInline(S);
     }
     Value *Mark = Builder.CreateCall(rt("edoxa_mark"));
-    Value *Begin = settles(G) ? conditionMark() : nullptr;
     if (CondInline) {
       BasicBlock *ElseB = failBlock("else");
       State Before = St;
-      for (auto &S : Cond) {
-        inlineGoal(S, ElseB);
-      }
-      if (Begin) {
-        settled(Begin, ElseB);
-      }
+      condition(G, Cond, Mark, ElseB);
       seq(Then, 0, R, Fail);
       Builder.SetInsertPoint(ElseB);
       St = Before;
@@ -2612,6 +2776,7 @@ public:
       seq(Else, 0, R, Fail);
       return;
     }
+    Value *Begin = settles(G) ? conditionMark() : nullptr;
     unsigned Slot = BarrierSlots.at(G.get());
     Value *B = Builder.CreateCall(rt("edoxa_barrier"));
     Builder.CreateStore(B, slotAddr(Slot));
@@ -3250,7 +3415,6 @@ public:
     if (!Add && Name != "edoxa_creal_sub") {
       return nullptr;
     }
-    const uint64_t Each = 64, At = 40, Zero = 256 * Each, Size = 1280 * Each;
     Function *F = Function::Create(C.getFunctionType(), Function::InternalLinkage, "edoxa.inline." + Name,
                                    TheModule.get());
     F->addFnAttr(Attribute::AlwaysInline);
@@ -3259,16 +3423,16 @@ public:
     BasicBlock *Slow = BasicBlock::Create(TheContext, "slow", F);
     IRBuilder<> B(Entry);
     Value *Table = TheModule->getOrInsertGlobal("edoxa_small_creals", B.getInt8Ty());
-    Value *First = B.CreatePtrToInt(B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), Table, At), B.getInt64Ty());
+    Value *First = ClauseGen::smallCreals(B);
     auto Place = [&](unsigned I) { return B.CreateSub(B.CreatePtrToInt(F->getArg(I), B.getInt64Ty()), First); };
-    auto Inside = [&](Value *V) { return B.CreateICmpULT(V, B.getInt64(Size)); };
+    auto Inside = [&](Value *V) { return B.CreateICmpULT(V, B.getInt64(ClauseGen::SmallSize)); };
     Value *X = Place(0), *Y = Place(1);
     B.CreateCondBr(B.CreateAnd(Inside(X), Inside(Y)), Short, Slow);
     B.SetInsertPoint(Short);
-    Value *D = B.CreateSub(Y, B.getInt64(Zero)), *R = Add ? B.CreateAdd(X, D) : B.CreateSub(X, D);
+    Value *D = B.CreateSub(Y, B.getInt64(ClauseGen::SmallZero)), *R = Add ? B.CreateAdd(X, D) : B.CreateSub(X, D);
     B.CreateCondBr(Inside(R), Fits, Slow);
     B.SetInsertPoint(Fits);
-    Value *Cell = B.CreateGEP(B.getInt8Ty(), Table, B.CreateAdd(R, B.getInt64(At)));
+    Value *Cell = B.CreateGEP(B.getInt8Ty(), Table, B.CreateAdd(R, B.getInt64(ClauseGen::SmallAt)));
     LoadInst *Tag = B.CreateLoad(B.getInt32Ty(), Cell);
     Tag->setAlignment(Align(4));
     Tag->setAtomic(AtomicOrdering::Acquire);
