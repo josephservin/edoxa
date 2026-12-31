@@ -1,0 +1,19 @@
+-- Many processes ask for numbers of one graph at the same time, with different numbers of places
+module creals_shared_test.
+accumulate creals, lists, processes.
+type orbit  int -> creal -> list creal -> list creal -> o.
+orbit N X L R :- ( N = 0 -> R = L ; Y = (if N mod 7 = 0 then sqrt (X * (1 - X)) else 4 * X * (1 - X)), orbit (N - 1) Y (Y :: L) R ).
+type ask  creal -> int -> channel (pair int string) -> o.
+ask X K C :- C ! pr K (digits X K).
+type fresh  int -> list creal -> channel (pair int string) -> o.
+fresh N L C :- ( N = 0 -> true ; nth (N * 37 mod 200 + 1) L X, spawn (ask X (N mod 9 * 10 + 5) C), fresh (N - 1) L C ).
+type collect  int -> channel (pair int string) -> int -> o.
+collect N C S :- ( N = 0 -> print S, nl ; C ? pr K D, collect (N - 1) C (S + K + size D) ).
+type compare_all  list creal -> list creal -> int -> o.
+compare_all [] [] B :- print B, print " differ", nl.
+compare_all (X :: Xs) (Y :: Ys) B :- ( digits X 30 = digits Y 30 -> compare_all Xs Ys B ; compare_all Xs Ys (B + 1) ).
+type main  o.
+main :-
+    orbit 200 (sqrt 2 / 3) [] L, orbit 200 (sqrt 2 / 3) [] M,
+    new_channel C, fresh 400 L C, collect 400 C 0,
+    compare_all L M 0.

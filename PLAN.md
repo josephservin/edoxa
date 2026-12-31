@@ -965,6 +965,19 @@ So the memory grows with the number of operations. For loops that need only the 
    instead of 1,118 (GMP 225). What a constant holds stays in memory until the program ends.
 4. **Runs without lists.** For more than 64 bits: the runtime goes through the graph with a stack of its own and gives up the ball of a node when the last one that needs it is done, if nobody has asked for that node itself. So a run keeps only the balls it still needs, not one for each node.
    The order of the nodes needs 8 bytes for each, instead of a list cell of 32 and a table.
+   *Done 2026-12-30* (`node_plan`, `node_go`, `node_give` in `edoxac/runtime/nodes.cc`, `compute_run` in `edoxac/lib/precise_reals.edoxa`), a little differently: the balls of a run are its own and not in the slots, so no other process can take one away or lose one. Each has a place, which is
+   overwritten when the last node that needs it is done; in it are words, not terms, so nothing is left for the collector. A node costs 16 bytes in a run. Numbers with an `rcons` or `rtail` in them are computed as before.
+   The price: two requests in one `approximate` for numbers that share a part compute that part twice, unless somebody has asked for it itself.
+
+   | | before | after |
+   |---|---:|---:|
+   | 1,000,000 terms, 30 places | 0.85 s, 757 MB | 0.54 s, 345 MB |
+   | 200,000 terms, 1,000 places | 0.30 s, 328 MB | 0.21 s, 159 MB |
+   | logistic map, 10,000 steps, 20 places | 0.10 s, 106 MB | 0.09 s, 13 MB |
+   | sum of 100,000 roots, 30 places | 0.59 s, 252 MB | 0.48 s, 193 MB |
+   | 20,000 nested roots, 30 places | 0.09 s, 90 MB | 0.08 s, 94 MB |
+
+   *Checked:* the steps of the Lean model allow a slot to be emptied at any time and a ball to be only in the hand of a run, so `Graph.lean` still covers it. `edoxac/tests/creals_shared_test.edoxa`: 400 processes ask for numbers of one graph; random graphs with the collector at every step.
 
 **A race** (`edoxac/examples/race/race.py`): `creal` against iRRAM and `bigint` against GMP, on Ackermann's function and the logistic map; the best of 5 runs after step 1, without the start of the programs, all answers equal.
 

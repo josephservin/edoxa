@@ -1,9 +1,13 @@
 -- The nodes below the type creal (runtime/nodes.cc): a formula, and a slot for what is known of its number.
 module nodes_test.
-accumulate lists, processes.
+accumulate lists, processes, bigints.
 
 kind node  type.
 kind run  type.
+kind plan  type.
+kind precise  type.
+incomparable precise.
+type ball  bigint -> bigint -> int -> precise.
 kind formula ::= start int | twice node node.
 extern runtime {
     func node  formula -> node = "edoxa_node_new".
@@ -11,7 +15,14 @@ extern runtime {
     type node_known  node -> int -> string -> o = "edoxa_node_known".
     type node_keep  node -> int -> string -> o = "edoxa_node_keep".
     func node_bits  node -> int = "edoxa_node_bits".
-    func node_pending  node -> int -> list node = "edoxa_node_pending".
+    -- a run, as in lib/precise_reals.edoxa
+    func node_plan  node -> int -> plan = "edoxa_node_plan".
+    func node_go  plan -> int -> int -> int = "edoxa_node_go".
+    func node_next  plan -> node = "edoxa_node_next".
+    type node_give  plan -> int -> precise -> o = "edoxa_node_give".
+    func node_result  plan -> precise = "edoxa_node_result".
+    type known_ball  node -> int -> precise -> o = "edoxa_node_known".
+    type keep_ball  node -> int -> precise -> o = "edoxa_node_keep".
     type node_clean  node -> o = "edoxa_node_clean".
     func node_run  node -> run = "edoxa_node_run".
     type node_test  run -> int -> o = "edoxa_node_test".
@@ -33,8 +44,20 @@ numbers I N = (if I > N then [] else I :: numbers (I + 1) N).
 type work  node -> int -> o.
 work E P :- node_keep E P ("by " ^ int_to_string P).
 
-type show_pending  list (pair node string) -> node -> int -> o.
-show_pending Names N P :- forall (member M (node_pending N P)) ( member (pr M S) Names, printf "%s " [s S] ), nl.
+-- The nodes that a run computes, in this order, and its result: start K is K, and twice A B is A + B. The operands of twice have to be known
+type show_run  list (pair node string) -> node -> int -> o.
+show_run Names N P :- R = node_plan N P, steps Names R P 0, node_result R = ball M _ _, print M, nl.
+type steps  list (pair node string) -> plan -> int -> int -> o.
+steps Names R P K :-
+    S = node_go R P P,
+    ( S = 0 -> ( K > 9 -> printf "%d nodes: " [i K] ; true )
+    ; S = 1 -> N = node_next R, ( member (pr N Name) Names -> printf "%s " [s Name] ; true ),
+        F = formula_of N,
+        ( F = start I -> X = ball (big I) (big 0) 0 ; F = twice A B -> value A P M, value B P L, X = ball ((M + L) mod big 1000003) (big 0) 0 ),
+        node_give R P X, steps Names R P (K + 1)
+    ; steps Names R P K ).
+type value  node -> int -> bigint -> o.
+value N P M :- ( known_ball N P (ball M _ _) -> true ; error "an operand is not known" ).
 
 type bits_of  list node -> o.
 bits_of Ns :- forall (member N Ns) (printf "%d " [i (node_bits N)]).
@@ -70,7 +93,9 @@ main :-
     O = node (start 4), node_keep O 9223372036854775807 "point", node_keep O (~ 64) "no", node_keep O 64 "no", print "a point", look O All,
     -- what is to be computed: operands first, each once, and nothing that is known or only below something known
     A1 = node (start 5), B1 = node (twice A1 A1), C3 = node (twice A1 B1), D1 = node (twice C3 B1), Names = [pr A1 "a", pr B1 "b", pr C3 "c", pr D1 "d"],
-    show_pending Names D1 64, node_keep B1 80 "b", show_pending Names D1 64, show_pending Names D1 100, show_pending Names D1 (~ 64),
+    -- the ball of b is the one that is there, 100, not 10. Of a run only the ball of its own node stays
+    show_run Names D1 64, bits_of [A1, B1, C3, D1], nl, node_clean A1, keep_ball B1 80 (ball (big 100) (big 0) 0), show_run Names D1 64, show_run Names D1 100, show_run Names D1 (~ 64),
+    bits_of [A1, B1, C3, D1], nl,
     node_keep D1 80 "d", node_keep C3 80 "c", node_keep C3 (~ 64) "c", node_keep A1 80 "a",
     -- after a request for b and then one for d, only the balls of these two are left
     node_clean B1, bits_of [A1, B1, C3, D1], nl, node_clean D1, bits_of [A1, B1, C3, D1], look C3 [~ 64],
@@ -84,7 +109,7 @@ main :-
     -- 2,000 nodes, each used twice: a copy of the graph would never end
     G = graph 2000 N, buffered 1 C1, C1 ! G, C1 ? G1, depth G1 0 D, print D, nl,
     buffered 1 C2, start (depth G 0 D2, C2 ! D2) H2, await H2 _, C2 ? D3, print D3, nl,
-    size_of (node_pending G 64) Size, node_clean G, print Size, nl,
+    show_run [] (graph 2000 (node (start 7))) 64, node_clean G,
     -- many processes: the one with most bits stays
     E = node (start 3), findall (h\ sigma p\ (member p (numbers 1 200), start (work E (p * 37 mod 199 + 1)) h)) Hs,
     forall (member H3 Hs) (await H3 finished), look E [1, 199, 200],
@@ -95,8 +120,6 @@ main :-
     print "done", nl,
     choices, R = node_run (node (start 3)), start (sigma a\ (node_test R a, print a, nl)) H7, await H7 _.
 
-type size_of  list node -> int -> o.
-size_of L N :- length L N.
 type fill  list node -> int -> o.
 fill [] _.
 fill [N | Ns] K :- node_keep N 64 ("ball " ^ int_to_string K), fill Ns (K + 1).

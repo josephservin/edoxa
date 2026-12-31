@@ -15,7 +15,7 @@
 // A node made of nothing but + - * / and the like has a first ball, computed when it is made: what a run with 64 bits gives, in machine
 // numbers (ball64.h). It is never dropped, so many a test and a short answer need no run. If there is none, a run finds out why.
 //
-// The arithmetic nodes, H * X + M among them, are computed here (node_advance), all others in Edoxa. So a formula with one of the names in Operations
+// The arithmetic nodes, H * X + M among them, are computed here (node_go, node_advance), all others in Edoxa. So a formula with one of the names in Operations
 // has to mean what it says, whichever module it is from.
 #include "ball64.h"
 #include "rt.h"
@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <numeric>
 #include <string>
 #include <unordered_map>
@@ -55,7 +56,8 @@ Known *newKnown(int64_t bits, edoxaTerm *ball) {
 // again as a term when Edoxa asks for it. A short fraction stands there as two numbers. Any other formula stands there as a term. A store of a pointer has to be followed by edoxa_remember:
 // a minor collection looks at an old node only if it was changed
 struct Node {
-  int32_t tag, none; // as in edoxaTerm, up to number
+  int32_t tag;       // as in edoxaTerm, up to number
+  uint32_t mark;     // see Planning; 0 for all others
   int32_t handle;
   char simple;      // the operation, if the runtime can compute it, see operationOf; else 0
   char lrt;         // a construct of LRT, which asks for its operands itself, see operationOf; else 0
@@ -131,8 +133,12 @@ struct Node {
     b = {firstM, firstR, firstE, is(NEGATIVE)};
     return true;
   }
-  bool isKnown(int64_t bits) { return slotFor(bits) || (bits > 0 && bits <= FirstBits && (arity == CONSTANT || is(FIRST))); }
+  bool isWhole() const { return arity == CONSTANT && d == 1; } // its ball is a point, and always known
+  bool isKnown(int64_t bits) { return isWhole() || slotFor(bits) || (bits > 0 && bits <= FirstBits && (arity == CONSTANT || is(FIRST))); }
   edoxaTerm *known(int64_t bits) { // the ball, or none
+    if (isWhole()) {
+      return ballOfFraction(n, 1, FirstBits, nullptr);
+    }
     if (Known *K = slotFor(bits)) {
       return K->ball();
     }
@@ -551,17 +557,16 @@ static int64_t worth(edoxaTerm *ball, int64_t P, int64_t bits) {
   int64_t e = ballErrorBits(ball);
   return e == INT64_MIN ? bits : std::max(P, std::min(bits, -e));
 }
-// node_advance Ns Ps P B L Rest X: computes the first ones of Ns, which come from node_pending or node_asked, as compute_one of
+// node_advance Ns Ps P B L Rest X: computes the first ones of Ns, which come from node_asked, as compute_one of
 // lib/precise_reals.edoxa does it, up to the first one that is not simple or whose operands somebody has emptied. Rest: that one and all
-// after it, with their numbers of bits, and X is L; or X is the ball of the last one. Each is asked for with its number in Ps, or all with P if
-// Ps is []; the run has B bits. L is any ball. Now and then it stops for other processes
+// after it, with their numbers of bits, and X is L; or X is the ball of the last one. Each is asked for with its number in Ps, and
+// the last one with P; the run has B bits. L is any ball. Now and then it stops for other processes
 EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
   edoxaTerm *nodes = deref(a[0]), *asked = deref(a[1]), *last = deref(a[4]);
   const int64_t all = bitsArg(a[2]), run = bitsArg(a[3]);
-  const bool each = asked->tag == T_STRUCT && asked->arity == 2;
   for (int n = 0; n < 1000 && nodes->tag == T_STRUCT && nodes->arity == 2; ++n) {
     Node *N = nodeArg(nodes->args()[0]);
-    int64_t P = each ? edoxa_int_value(deref(asked->args()[0])) : all;
+    int64_t P = edoxa_int_value(deref(asked->args()[0]));
     if (!N->simple) {
       break;
     }
@@ -598,7 +603,7 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
     }
     last = ball;
     nodes = deref(nodes->args()[1]);
-    asked = each ? deref(asked->args()[1]) : asked;
+    asked = deref(asked->args()[1]);
   }
   return edoxa_unify(a[5], nodes) && edoxa_unify(a[6], asked) && edoxa_unify(a[7], last);
 }
@@ -609,40 +614,263 @@ EDOXA_FN edoxa_node_bits(edoxaTerm **a) {
   return edoxa_unify(a[1], edoxa_int(K ? K->bits() : N->isKnown(Node::FirstBits) ? Node::FirstBits : 0));
 }
 
-// node_pending N P Ns: the nodes that a run with P bits has to compute for N, each after its operands, N last; N itself
-// always. With a stack of its own, since a graph can be very deep. Nothing is allocated in the heap of terms on the way, and
-// all nodes hang on N, so the collector needs to know nothing
-EDOXA_FN edoxa_node_pending(edoxaTerm **a) {
-  int64_t bits = bitsArg(a[1]);
-  edoxaTerm *root = deref(a[0]);
-  NodeSet entered;
-  std::vector<std::pair<edoxaTerm *, bool>> stack{{root, false}}; // and whether its operands are in the order already
-  std::vector<edoxaTerm *> order;
-  while (!stack.empty()) {
-    auto [t, ready] = stack.back();
-    if (ready) {
-      order.push_back(t);
-      stack.pop_back();
-    } else if (!entered.insert(nodeArg(t))) { // it was put on the stack twice
-      stack.pop_back();
-    } else {
-      stack.back().second = true;
-      operands(nodeArg(t), [&](edoxaTerm *x) {
-        Node *X = nodeArg(x);
-        if (!X->isKnown(bits) && !entered.contains(X)) {
-          stack.push_back({x, false});
-        }
-      });
-    }
+// ---- runs ----
+// What a run with P bits has to compute for a node without constructs of LRT in it: each node after its operands. The balls are the run's
+// own, each in a place that is free again after the last node that needs it. So a long computation holds only the balls it still needs,
+// and no other process can take one away. In the slots are only the ball of the node asked for, and those of nodes that somebody has
+// asked for before; and for a moment the operands of a node that Edoxa computes. PLAN.md, "Smaller and faster creal", step 4
+namespace {
+
+struct Plan {
+  Node *root;        // on it hang all the others
+  Node **order;      // no pointers for the collector
+  uint32_t *places;  // of two operands for each: INLINE, or the number of the place, and LAST if nobody needs it after that
+  uint64_t **balls;  // see rawOperation. A free place keeps its words, for the next ball
+  uint32_t *free;    // a stack of places
+  edoxaTerm *result; // the ball of root, at the end
+  uint32_t count, at, top;
+  uint8_t lent;      // operands whose balls are in their slots only for the node that is computed now
+  static constexpr uint32_t LAST = 1u << 31, INLINE = LAST - 1; // INLINE: a whole number, whose ball is made when it is needed
+};
+
+// Who makes a plan numbers the nodes in Node::mark, which is 0 else. One at a time does so, and allocates nothing in the heap meanwhile, so
+// it never waits for a collection
+std::mutex Planning;
+
+Plan *planArg(edoxaTerm *t) {
+  t = deref(t);
+  if (t->tag != T_HANDLE || t->ctor() != HD_PLAN) {
+    edoxa_fatal("expected a run, found " + showTerm(t));
   }
-  edoxaVec list;
-  for (edoxaTerm *t : order) {
-    list.push_back(t);
-  }
-  return edoxa_unify(a[2], edoxa_list(list));
+  return (Plan *)const_cast<char *>(t->cname);
 }
 
-// node_asked N P E Ns Ps: the same for a careful node, with the number of bits that each one is asked for: mapped K _ _ X and
+// The operands that are nodes, as operands does, but no store of an rcons: such a node is not computed here
+template <class F> void numbers(Node *N, F each) {
+  int32_t k = 0;
+  operands(N, [&](edoxaTerm *x) { each(k++, nodeArg(x)); });
+  if (k > 2) {
+    edoxa_fatal("a number with more than two operands");
+  }
+}
+
+} // namespace
+
+// node_plan N P R: a new run R with P bits for N
+EDOXA_FN edoxa_node_plan(edoxaTerm **a) {
+  Node *Root = nodeArg(a[0]);
+  const int64_t bits = bitsArg(a[1]);
+  std::vector<Node *> order, known;
+  std::vector<uint32_t> places, spare;
+  uint64_t **balls = nullptr;
+  uint32_t used = 0;
+  for (bool again = true; again;) {
+    again = false;
+    order.clear();
+    known.clear();
+    places.clear();
+    spare.clear();
+    used = 0;
+    {
+      std::lock_guard<std::mutex> L(Planning);
+      constexpr uintptr_t READY = 1; // its operands are in the order already
+      constexpr uint32_t SEEN = 1u << 31;
+      std::vector<uintptr_t> stack{(uintptr_t)Root};
+      while (!stack.empty()) {
+        Node *N = (Node *)(stack.back() & ~READY);
+        if (stack.back() & READY) {
+          order.push_back(N);
+          stack.pop_back();
+        } else if (N->mark) { // it was put on the stack twice
+          stack.pop_back();
+        } else {
+          stack.back() |= READY;
+          N->mark = 1;
+          numbers(N, [&](int32_t, Node *X) {
+            if (X->isWhole() || X->mark) {
+              return;
+            }
+            if (X->isKnown(bits)) {
+              X->mark = 1;
+              known.push_back(X);
+            } else {
+              stack.push_back((uintptr_t)X);
+            }
+          });
+        }
+      }
+      if (order.size() + known.size() >= Plan::INLINE) {
+        edoxa_fatal("a number has too many operations");
+      }
+      // From the end on, the first one that uses a node is the last one in the run
+      places.assign(order.size() * 2, Plan::INLINE);
+      for (size_t i = order.size(); i-- > 0;) {
+        numbers(order[i], [&](int32_t k, Node *X) {
+          if (!X->isWhole()) {
+            places[2 * i + (size_t)k] = X->mark & SEEN ? 0 : Plan::LAST;
+            X->mark |= SEEN;
+          }
+        });
+      }
+      // Now the places, in the same way as node_go takes and frees them
+      for (Node *X : known) {
+        X->mark = ++used;
+      }
+      for (size_t i = 0; i < order.size(); ++i) {
+        numbers(order[i], [&](int32_t k, Node *X) {
+          if (!X->isWhole()) {
+            uint32_t place = X->mark - 1;
+            places[2 * i + (size_t)k] |= place;
+          }
+        });
+        for (size_t k = 0; k < 2; ++k) {
+          if (uint32_t p = places[2 * i + k]; p != Plan::INLINE && (p & Plan::LAST)) {
+            spare.push_back(p & ~Plan::LAST);
+          }
+        }
+        uint32_t place = used;
+        if (spare.empty()) {
+          ++used;
+        } else {
+          place = spare.back();
+          spare.pop_back();
+        }
+        order[i]->mark = place + 1;
+      }
+      for (Node *N : order) {
+        N->mark = 0;
+      }
+      for (Node *N : known) {
+        N->mark = 0;
+      }
+    }
+    balls = (uint64_t **)edoxa_alloc(sizeof(uint64_t *) * std::max<uint32_t>(used, 1)); // all zero
+    for (size_t i = 0; i < known.size(); ++i) {
+      if (edoxaTerm *ball = known[i]->known(bits)) {
+        balls[i] = rawOfBall(ball, nullptr);
+      } else { // another process has emptied it just now
+        again = true;
+      }
+    }
+  }
+  Plan *R = (Plan *)heapAlloc(H_PTRS, sizeof(Plan));
+  memset((void *)R, 0, sizeof(Plan));
+  edoxaTerm *handle = newHandle(HD_PLAN, 0, R);
+  R->root = Root;
+  R->count = (uint32_t)order.size();
+  R->balls = balls;
+  R->free = (uint32_t *)heapAlloc(H_DATA, sizeof(uint32_t) * std::max<uint32_t>(used, 1));
+  // the places that have never been used come first, from the lowest on
+  R->top = 0;
+  for (uint32_t p = used; p-- > known.size();) {
+    R->free[R->top++] = p;
+  }
+  R->order = (Node **)heapAlloc(H_DATA, sizeof(Node *) * order.size());
+  std::copy(order.begin(), order.end(), R->order);
+  std::vector<Node *>().swap(order);
+  R->places = (uint32_t *)heapAlloc(H_DATA, sizeof(uint32_t) * places.size());
+  std::copy(places.begin(), places.end(), R->places);
+  return edoxa_unify(a[2], handle);
+}
+
+// The places of the last operands of the node that is computed now are free again. Then a place for its own ball
+static uint64_t *&ownPlace(Plan *R) {
+  const uint32_t *places = R->places + 2 * R->at;
+  for (int k = 0; k < 2; ++k) {
+    if (places[k] != Plan::INLINE && (places[k] & Plan::LAST)) {
+      R->free[R->top++] = places[k] & ~Plan::LAST;
+    }
+  }
+  return R->balls[R->free[--R->top]];
+}
+// The ball is needed as a term too, if it is what the run is for, or belongs to a number that somebody has asked for
+static bool isKept(const Plan *R) { return R->order[R->at] == R->root || R->order[R->at]->is(Node::ASKED); }
+static void keepBall(Plan *R, edoxaTerm *ball, int64_t good) {
+  Node *N = R->order[R->at];
+  if (N == R->root) {
+    R->result = ball;
+  }
+  keep(N, good, ball);
+}
+
+// node_go R P B S: goes on with the run R, for P bits by a run that has B. S: 0 all is computed; 1 the next node is not for the runtime: its
+// operands are in their slots, and node_give takes its ball; 2 go on, but others may have their turn first
+EDOXA_FN edoxa_node_go(edoxaTerm **a) {
+  Plan *R = planArg(a[0]);
+  const int64_t P = bitsArg(a[1]), bits = bitsArg(a[2]);
+  for (int n = 0; R->at < R->count; ++n, ++R->at) {
+    if (n == 1000) {
+      return edoxa_unify(a[3], edoxa_int(2));
+    }
+    Node *N = R->order[R->at];
+    const uint32_t *places = R->places + 2 * R->at;
+    BallArg x[2] = {{nullptr, 0}, {nullptr, 0}};
+    Node *X[2] = {nullptr, nullptr};
+    numbers(N, [&](int32_t k, Node *Y) {
+      X[k] = Y;
+      x[k] = places[k] == Plan::INLINE ? BallArg{nullptr, Y->n} : BallArg{R->balls[places[k] & ~Plan::LAST], 0};
+    });
+    const bool constant = N->arity == Node::CONSTANT;
+    if (constant && N->d == 1) { // only if it is the root
+      ownPlace(R);
+      keepBall(R, N->known(P), Exact);
+      continue;
+    }
+    if (constant || (N->simple && !N->lrt && N->simple != 'q')) {
+      uint64_t *&own = ownPlace(R); // of an operand, perhaps: the operation reads before it writes
+      own = constant ? rawFraction(N->n, N->d, bits, own) : rawOperation(N->simple, x[0], x[1], bits, own);
+      if (isKept(R)) {
+        edoxaTerm *ball = ballOfRaw(own);
+        keepBall(R, ball, worth(ball, P, bits));
+      }
+      continue;
+    }
+    R->lent = 0;
+    for (int k = 0; k < 2; ++k) {
+      if (X[k] && !X[k]->isKnown(P)) {
+        keep(X[k], P, ballOfRaw(x[k].words));
+        R->lent |= (uint8_t)(1 << k);
+      }
+    }
+    return edoxa_unify(a[3], edoxa_int(1));
+  }
+  return edoxa_unify(a[3], edoxa_int(0));
+}
+// node_next R N: the node that node_go has stopped at
+EDOXA_FN edoxa_node_next(edoxaTerm **a) {
+  Plan *R = planArg(a[0]);
+  return R->at < R->count && edoxa_unify(a[1], R->order[R->at]->term());
+}
+// node_give R K X: its ball X, which is good for K bits
+EDOXA_FN edoxa_node_give(edoxaTerm **a) {
+  Plan *R = planArg(a[0]);
+  if (!isGround(a[2])) {
+    edoxa_fatal("node: the ball contains an unbound variable: " + showTerm(a[2]));
+  }
+  numbers(R->order[R->at], [&](int32_t k, Node *X) {
+    if ((R->lent >> k & 1) && !X->is(Node::ASKED)) {
+      X->empty(true);
+    }
+  });
+  uint64_t *&own = ownPlace(R);
+  own = rawOfBall(a[2], own);
+  if (isKept(R)) {
+    keepBall(R, copyTerm(a[2]), bitsArg(a[1]));
+  }
+  ++R->at;
+  return true;
+}
+// node_result R X: when all is computed, the ball of the node asked for
+EDOXA_FN edoxa_node_result(edoxaTerm **a) { return edoxa_unify(a[1], planArg(a[0])->result); }
+// node_asked_for N: after a request for N, which has left no balls below it
+EDOXA_FN edoxa_node_asked_for(edoxaTerm **a) {
+  Node *N = nodeArg(a[0]);
+  N->set(Node::ASKED);
+  N->empty(false);
+  return true;
+}
+
+// node_asked N P E Ns Ps: the nodes that a run with P bits has to compute for a careful node N, each after its operands, N last, with the number of bits that each one is asked for: mapped K _ _ X and
 // tailed K _ X _ _ ask X for K more than they are asked for, operations for as many, and the largest number counts (but see tailWaits). What an rcons
 // asks for is known only when its goal has run, so it asks itself. One that is left out here is computed when somebody asks for it.
 // If N itself is not the last of Ns, they have to be computed, and then node_asked is to be called again

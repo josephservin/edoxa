@@ -27,7 +27,7 @@ enum edoxaTag : int32_t {
              // as data")
   T_HANDLE   // an object of the runtime (cname points to it): cid = its kind
 };
-enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE, HD_CHOICES };
+enum HandleKind : int32_t { HD_PROCESS, HD_SOCKET, HD_LISTENER, HD_EXTERN, HD_VALUE, HD_BUFFER, HD_NODE, HD_CHOICES, HD_PLAN };
 
 struct Channel;
 struct Env;
@@ -287,6 +287,16 @@ edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like); 
 constexpr int64_t ShortEnd = (int64_t)1 << 56;
 bool shortFraction(edoxaTerm *t, int64_t &n, int64_t &d); // false if t is another one, or none
 edoxaTerm *fractionTerm(int64_t n, int64_t d);
+// The same for the runs of nodes.cc, whose balls are words in the heap and no terms. room: where there is a ball already, to be overwritten if
+// it is large enough, or null. What they return is to be used from then on
+struct BallArg {
+  const uint64_t *words; // or null: the point whole
+  int64_t whole;
+};
+uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits, uint64_t *room); // + - * / ~ |
+uint64_t *rawFraction(int64_t n, int64_t d, int64_t bits, uint64_t *room);
+uint64_t *rawOfBall(edoxaTerm *ball, uint64_t *room);
+edoxaTerm *ballOfRaw(const uint64_t *words);
 int64_t ballErrorBits(edoxaTerm *t); // the error is below 2^this; INT64_MIN if there is none
 std::string showArg(edoxaTerm *t);      // in parentheses, if it needs them as an argument
 int compareRat(edoxaTerm *a, edoxaTerm *b);

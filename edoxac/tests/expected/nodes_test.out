@@ -7,19 +7,21 @@ another 32:b 64:b 100:b 128:- -32:trial 2 -64:-
 only a trial 32:- 64:- 100:- 128:- -32:- -64:trial
 then 64 bits 32:c 64:c 100:- 128:- -32:- -64:trial
 a point 32:point 64:point 100:point 128:point -32:point -64:point
-a b c d 
-a c d 
-a b c d 
-a b c d 
-0 80 80 80 
-0 80 0 80  -64:-
+a b c d 25
+0 0 0 64 
+a c d 205
+a b c d 25
+a b c d 25
+100 0 0 100 
+100 0 80 100 
+100 0 0 100  -64:-
 after a failure 50:d50 51:-
  60:from a process
  70:through a channel
  80:before an error
 2000
 2000
-2000
+2001 nodes: 885285
  1:by 199 199:by 199 200:-
 all kept
 <<node 1>>

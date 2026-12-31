@@ -75,6 +75,7 @@ again creals_choices_test --quantum 50
 again creals_choices_test --workers 8 --quantum 100
 again creals_graphs_test --workers 8 --quantum 100
 again creals_constants_test --workers 8 --quantum 100
+again creals_shared_test --workers 8 --quantum 20
 again constants_test --workers 8 --quantum 50
 again constants_test --gc-stress
 again creals_lrt_test --gc-stress

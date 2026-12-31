@@ -492,7 +492,7 @@ void roundTo(Ball &b, int64_t bits) {
   }
 }
 
-// Another ball gives its constructor
+// Another ball gives its constructor; without one it is that of lib/precise_reals.edoxa
 edoxaTerm *termOf(Ball b, edoxaTerm *like) {
   Big r;
   r.m = std::move(b.r);
@@ -500,7 +500,7 @@ edoxaTerm *termOf(Ball b, edoxaTerm *like) {
   x[0] = termOf(b.m);
   x[1] = termOf(r);
   x[2] = edoxa_int(checkedExponent(b.e));
-  return structOf(ballOf(like)->cid, 3, x);
+  return structOf(like ? ballOf(like)->cid : EDOXA_CTOR("ball", IncomparableIndex), 3, x);
 }
 edoxaTerm *roundedTerm(Ball b, int64_t bits, edoxaTerm *like) {
   roundTo(b, bits);
@@ -538,16 +538,17 @@ Ball mulBalls(const Ball &x, const Ball &y, int64_t bits) {
   roundTo(z, bits);
   return z;
 }
-edoxaTerm *mulBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits) {
-  if (deref(a) != deref(b)) {
-    return termOf(mulBalls(getBall(a), getBall(b), bits), a);
-  }
-  Ball x = getBall(a), z; // a square takes less time
+Ball squareBall(const Ball &x, int64_t bits) { // the same as mulBalls(x, x, bits), in less time
+  Ball z;
   z.m = mul(x.m, x.m);
   z.r = mulMag(addMag(x.m.m, x.m.m), x.r);
   z.r = bits < 0 ? z.r : addMag(z.r, mulMag(x.r, x.r));
   z.e = plus(x.e, x.e);
-  return roundedTerm(std::move(z), bits, a);
+  roundTo(z, bits);
+  return z;
+}
+edoxaTerm *mulBalls(edoxaTerm *a, edoxaTerm *b, int64_t bits) {
+  return termOf(deref(a) == deref(b) ? squareBall(getBall(a), bits) : mulBalls(getBall(a), getBall(b), bits), a);
 }
 // The distance of (M +- R) / (N +- S) to M / N is at most (|M| S + |N| R) / (|N| (|N| - S))
 Ball divBalls(const Ball &x, const Ball &y, int64_t bits) {
@@ -621,6 +622,56 @@ static Ball ballOfRat(edoxaTerm *t, int64_t bits) {
 edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like) {
   return d == 1 ? termOf(Ball{ofInt(n), {}, 0}, like) : divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits, like);
 }
+
+// The balls of a run (nodes.cc), as words in the heap: how many limbs there is room for, E, whether M is negative, the numbers of limbs of
+// M and of R, and these. An operation overwrites the ball that its place had, so a long run leaves no garbage. The terms stay out of it
+namespace {
+constexpr size_t RawHead = 5;
+Ball unpack(const BallArg &a) {
+  if (!a.words) {
+    return {ofInt(a.whole), {}, 0};
+  }
+  const uint64_t *w = a.words, *m = w + RawHead, *r = m + w[3];
+  Ball b;
+  b.m.m = Mag(m, m + w[3]);
+  b.m.neg = w[2];
+  b.r = Mag(r, r + w[4]);
+  b.e = (int64_t)w[1];
+  return b;
+}
+uint64_t *pack(const Ball &b, uint64_t *room) {
+  checkedExponent(b.e);
+  const size_t need = b.m.m.size() + b.r.size();
+  if (!room || room[0] < need) {
+    room = (uint64_t *)heapAlloc(H_DATA, (RawHead + need) * sizeof(uint64_t));
+    room[0] = need;
+  }
+  room[1] = (uint64_t)b.e;
+  room[2] = b.m.neg;
+  room[3] = b.m.m.size();
+  room[4] = b.r.size();
+  std::copy(b.r.begin(), b.r.end(), std::copy(b.m.m.begin(), b.m.m.end(), room + RawHead));
+  return room;
+}
+} // namespace
+uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits, uint64_t *room) {
+  switch (op) {
+  case '+': return pack(addBalls(unpack(x), unpack(y), bits, false), room);
+  case '-': return pack(addBalls(unpack(x), unpack(y), bits, true), room);
+  case '*': return pack(x.words && x.words == y.words ? squareBall(unpack(x), bits) : mulBalls(unpack(x), unpack(y), bits), room);
+  case '/': return pack(divBalls(unpack(x), unpack(y), bits), room);
+  case '~': case '|': {
+    Ball b = unpack(x);
+    b.m.neg = op == '~' && !b.m.neg && !b.m.m.empty();
+    return pack(b, room);
+  }
+  }
+  edoxa_fatal("no operation of balls");
+}
+uint64_t *rawFraction(int64_t n, int64_t d, int64_t bits, uint64_t *room) { return pack(divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits), room); }
+uint64_t *rawOfBall(edoxaTerm *ball, uint64_t *room) { return pack(getBall(ball), room); }
+edoxaTerm *ballOfRaw(const uint64_t *words) { return termOf(unpack({words, 0}), nullptr); }
+
 edoxaTerm *ballImage(edoxaTerm *h, edoxaTerm *m, edoxaTerm *x, int64_t bits, bool cut) {
   Ball z = addBalls(mulBalls(ballOfRat(h, bits), getBall(x), bits), ballOfRat(m, bits), bits, false);
   if (cut && lengthOf(addMag(z.m.m, z.r)) + z.e > 0) {
