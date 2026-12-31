@@ -1086,7 +1086,7 @@ The debugger reads the new form, and `tests/short_integers_test.edoxa` checks th
 
 ### `creal` with short numbers
 
-*Status: designed 2026-12-30, asked for by the user on that day. Steps 1 and 2 are built (2026-12-30); steps 3 and 4 are open.*
+*Status: designed 2026-12-30, asked for by the user on that day. Steps 1 and 2 are built (2026-12-30), step 3 is a prototype outside the repository, step 4 is open.*
 
 **Where it stands.** In the race against iRRAM, `creal` wins where numbers are long and loses where they are short. Ackermann's function with a real argument does no arithmetic worth mentioning: each number is a whole number below 1,024, and each test is far from its bounds. Milliseconds, median of 7, before the steps below:
 
@@ -1123,12 +1123,29 @@ The sum of a million terms, sorting, roots and Fibonacci give the same digits an
    *Done 2026-12-30* (`tells` in `edoxac/runtime/nodes.cc`). The answers seen at once are not written down; the others are, as before.
    *Checked:* `edoxac/tests/creals_first_test.edoxa`: numbers whose goals ask 60 tests, some seen at once and some not, 20 places compared, for few and for many digits, and for five processes at the same time while others compute the numbers in the tests; with 8 workers too. A version that also uses what earlier requests have left, which the proof forbids, fails in it.
    *Measured,* old and new in turns, best and median of 7: Ackermann 2 80 1.36 and 1.39 → 0.47 and 0.53 ms (iRRAM 0.10 and 0.11), 3 4 1.12 and 1.33 → 0.31 and 0.34 ms (0.066 and 0.071), the logistic map with 1,000 steps 2.20 and 2.36 → 2.14 and 2.18, with 10,000 87.8 and 89.4 → 85.5 and 85.7. In a loop: `rtest` 119 → 24 ns, `X + 1` 35 → 13 ns. The sum of a million terms takes 0.52 instead of 0.51 s (median of 9). The same digits.
-3. *What is left,* not tried yet: the cell `made` around each node, which costs an allocation and a look for each operation; the mark around a condition with `rtest`, for the compiler does not see that it binds nothing; the bounds, which are read as fractions again each time.
+3. *What is left around the operations.* Tried in a prototype on 2026-12-30, not built. After steps 1 and 2, a call of Ackermann's function took 26.6 ns: three marks for conditions, each of them four functions inside of each other; the bounds, read through five functions; and a cell `made` for each result.
+   - *A mark is one function* that reads the process of the worker directly. It does not wait, so the worker cannot change inside.
+   - *No mark where nothing can be delayed.* A condition such as `M = 0` between two known numbers, or a call of a runtime function whose results go to new variables, needs neither the mark nor the question whether something is still open (`settles` in the code generator). Conditions with other calls keep theirs.
+   - *The bounds* of `rtest` are read in place if both parts are short.
+   - *The cells `made` of the whole numbers from −256 to 1,023* exist once, as their nodes do.
+
+   | | steps 1 and 2 | prototype | iRRAM |
+   |---|---:|---:|---:|
+   | Ackermann 2 80, ms | 0.375 | 0.245 | 0.087 |
+   | Ackermann 3 4, ms | 0.291 | 0.185 | 0.070 |
+   | logistic map, 1,000 steps, ms | 2.12 | 2.03 | 1.19 |
+   | the same, 10,000 | 86.7 | 86.3 | 150 |
+   | Ackermann 3 9 with `integer`, ms | 113 | 79 | 76 |
+   | `rtest`, ns | 24 | 13 | |
+   | `X + 1`, ns | 13.4 | 8.0 | |
+
+   Best of 7; the single operations best of 2. A call of Ackermann's function takes 18.8 ns with the changes of the runtime alone, 16.2 ns with those of the code generator too. The same digits; the 448 tests pass. The marks help every program, not only `creal`.
+   *Before it is built:* a test program where a number in a condition is an application that is not known yet (`F X`), so that the equation is delayed; it must still be settled before the condition counts as true. *Left out:* `creal` without the cell `made` at all. It would save 32 bytes for each other number, but touches the type, its messages and the library.
 4. *A first ball for the other operations* (`sqrt`, `exp`, `min`, H * X + M). Independent of the others. It would help tests on such numbers in the same way; to be measured first.
 
 **Is it still right?** *The answers of a test inside `number` or a goal of `rcons` are written down,* so that each later run gives the same ones. With step 2 those that the first ball gives are not. They need not be: the first ball depends only on how the number is made, not on the bits of a run or on what other processes have found. So the same test in the next run finds the same ball and gives the same answer, and also leaves out its place in the list. This is proved in Lean (`proofs/EdoxaProofs/Tests.lean`, 2026-12-30; until then no proof covered the tests that are written down by their place): all runs of a goal that come to an end give the same number (`runs_agree`), in whatever order several processes run it, also if some tests are answered at once, and it is a number that the goal gives with right answers (`run_right`); what the first ball or a constant tells is right (`tells_right`); both together for `creal` are `creal_one`. The proof also shows the limit (`must_be_fixed`): a ball that is kept in a slot depends on what was asked before, so it may *not* be used in this way. The answers of the first ball are compared with those of the runtime on random formulas (`proofs/tells.edoxa`). Assumed, not proved: that a goal depends on nothing but the answers of its tests, which the compiler checks. A test program runs such goals with 8 workers (step 2).
 
-**Goal.** Ackermann 2 80 in less than 0.4 ms, that is less than five times the time of iRRAM; no other program slower by more than 5%. After steps 1 and 2 it takes 0.47 ms at best, 4.6 times iRRAM: not reached yet in milliseconds.
+**Goal.** Ackermann 2 80 in less than 0.4 ms, that is less than five times the time of iRRAM; no other program slower by more than 5%. After steps 1 and 2 it takes 0.38 to 0.47 ms at best, about 4.5 times iRRAM; with the prototype of step 3 0.25 ms, 2.8 times.
 
 **What it does not do.** iRRAM computes with one global precision and starts the whole program again when it does not suffice. So a real number there is little more than two machine numbers on the stack. A `creal` can be kept, sent and asked again, so it stays an object of the heap. A factor of two to four on such programs will probably remain.
 
