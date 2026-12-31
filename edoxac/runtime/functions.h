@@ -360,10 +360,30 @@ Ball arctanLong(const Ball &x, int64_t p) { // arctan_here of the library
                                                   : arctanNear(m, w, With{w});
   return all.add(z, x.r.empty() ? whole(0) : around(x.r, x.e));
 }
+bool arctanMiddle(const Ball &x, int64_t p, Ball &z) { // arctan of the middle with 256 bits, not yet rounded
+  uint64_t s[5];
+  if (p < 4 || p > quick256::MostBits || !quick256::arctan(x.m.m.data(), x.m.m.size(), x.e, p, s)) {
+    return false;
+  }
+  Mag m(s, s + 5);
+  trim(m);
+  const bool neg = x.m.neg && !m.empty();
+  z = {{neg, std::move(m)}, {quick256::ArctanError}, -256};
+  return true;
+}
+Ball arctan256(const Ball &x, int64_t p) { // what does not fit into 128 bits
+  Ball z;
+  if (lengthOf(x.r) + x.e > 0 || !arctanMiddle(x, p, z)) {
+    return arctanLong(x, p);
+  }
+  z = rounded(std::move(z), p + 8);
+  const With all{p};
+  return all.add(z, x.r.empty() ? whole(0) : around(x.r, x.e));
+}
 Ball arctan(const Ball &x, int64_t p) {
   Ball128 a, z, y;
   if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::arctan(a, p, z)) {
-    return arctanLong(x, p);
+    return arctan256(x, p);
   }
   if (ball128::add(z, a.r ? Ball128{0, a.r, a.e, false} : ball128::whole(0), false, p, y)) {
     return longOf(y);
@@ -479,6 +499,10 @@ Ball compute(char f, const Ball &x, int64_t p) {
   case 'O': { // log with 256 bits by itself, or 0
     Ball z;
     return logMiddle(x, p, z) ? z : whole(0);
+  }
+  case 'Q': { // and arctan
+    Ball z;
+    return arctanMiddle(x, p, z) ? z : whole(0);
   }
   case 'P': return expPieces(magnitude(x), x.m.neg, x.e, p);
   }

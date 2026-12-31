@@ -1,5 +1,5 @@
 /-
-`arctan` of `precise` for up to 112 bits (edoxac/runtime/quick.h), and `arctan` for all.
+`arctan` of `precise` for up to 112 bits (edoxac/runtime/quick.h). QuickArctan256.lean goes on with more, and has `arctan` for all.
 
 |x| is b / a with numbers a and b below 1. Some t near the arc tangent of the smaller by the larger one is found with whole numbers of 64 bits, a table and four
 terms; y is t, or pi/2 - t if x is above 1. The point (a, b), turned back by y, is (d, e), and arctan |x| is y + e/d, wrong by at most |e/d|^3
@@ -9,7 +9,6 @@ terms; y is t, or pi/2 - t if x is above 1. The point (a, b), turned back by y, 
 * `quotient_near`     that of e/d
 * `turn_free`         whatever t is, the number computed from it is near arctan x
 * `arctan_near_quick` arctan x for the middle of a ball
-* `arctan_sound`      **if x is in the ball a, and `arctan` of a gives a ball, then arctan x is in it**
 
 `check.sh` compares the balls with those of the runtime.
 -/
@@ -74,17 +73,6 @@ def quickArctan (x : Ball) (p : Int) : Option Ball :=
     | none => none
   else none
 
-/-- `arctan`. -/
-def arctan (x : Ball) (p : Int) : Result Ball :=
-  if 0 < len x.r + x.e then .error .tooFew
-  else if len x.r ≤ 32 then
-    match quickArctan x p with
-    | some z => do
-      let z ← round z (p + 8)
-      arctanRest x z p
-    | none => arctanLong x p
-  else arctanLong x p
-
 /-! ### The number from t -/
 
 section
@@ -139,22 +127,22 @@ theorem quotient_near {h d e D E q : K} (hp : 0 < h) (hh : 340282366920938463463
     grind
 
 /-- The quotient of whole numbers. -/
-theorem floor_near {h : K} (u : Unit128 h) {N D : Nat} (l : 0 < D) :
-    val h (N * 2 ^ 128 / D) * val h D ≤ val h N ∧ val h N ≤ (val h (N * 2 ^ 128 / D) + h) * val h D := by
+theorem floor_near {n : Nat} {h : K} (u : Unit n h) {N D : Nat} (l : 0 < D) :
+    val h (N * 2 ^ n / D) * val h D ≤ val h N ∧ val h N ≤ (val h (N * 2 ^ n / D) + h) * val h D := by
   have o := u.one
   have p := Std.le_of_lt u.pos
-  have a := val_mono u (Nat.div_mul_le_self (N * 2 ^ 128) D)
-  have b := val_mono u (show N * 2 ^ 128 ≤ (N * 2 ^ 128 / D + 1) * D by
-    have := Nat.lt_div_mul_add (a := N * 2 ^ 128) l
+  have a := val_mono u (Nat.div_mul_le_self (N * 2 ^ n) D)
+  have b := val_mono u (show N * 2 ^ n ≤ (N * 2 ^ n / D + 1) * D by
+    have := Nat.lt_div_mul_add (a := N * 2 ^ n) l
     rw [Nat.add_mul, Nat.one_mul]; omega)
-  generalize N * 2 ^ 128 / D = Q at *
+  generalize N * 2 ^ n / D = Q at *
   have a := OrderedRing.mul_le_mul_of_nonneg_right a p
   have b := OrderedRing.mul_le_mul_of_nonneg_right b p
   rw [val_mul, val_mul, cast_nat_pow] at a b
   rw [val_add, val_one] at b
   have e : ∀ v : K, v * ((D : Int) : K) * h = v * val h D := by intro v; unfold val; grind
   rw [e] at a b
-  rw [show val h N * 2 ^ 128 * h = val h N by grind] at a b
+  rw [show val h N * 2 ^ n * h = val h N by grind] at a b
   exact ⟨a, b⟩
 
 /-- pi/2 of the table. -/
@@ -387,20 +375,6 @@ theorem arctan_near_quick (t : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn c
   · simp only [n, ite_false]
     rw [show (x.m.natAbs : Int) = x.m by omega] at k
     constructor <;> grind
-
-/-- **The ball of `arctan` holds arctan x**, for each x in the ball it was given. -/
-theorem arctan_sound (h : IsTrig sn cs) {at' : K → K} (ha : IsArctan sn cs at') {x : K} {a c : Ball} {p : Int} (hp : 0 < p)
-    (hx : Holds x a) (r : arctan a p = .ok c) : Holds (at' x) c := by
-  unfold arctan at r
-  split at r
-  · cases r
-  split at r
-  · split at r
-    · next z hz =>
-      obtain ⟨y, hy, r⟩ := bind_ok r
-      exact arctanRest_sound h ha hx (round_sound (arctan_near_quick h ha hz) hy) r
-    · exact arctanLong_sound h ha hp hx r
-  · exact arctanLong_sound h ha hp hx r
 
 end
 end Edoxa.Ball

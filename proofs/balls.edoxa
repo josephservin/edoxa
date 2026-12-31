@@ -8,6 +8,7 @@ extern runtime {
     func exp_part  precise -> int -> precise = "edoxa_ball_exp_part".
     func exp_part_256  precise -> int -> precise = "edoxa_ball_exp_part_256".
     func log_part_256  precise -> int -> precise = "edoxa_ball_log_part_256".
+    func arctan_part_256  precise -> int -> precise = "edoxa_ball_arctan_part_256".
     func sin_part_256  precise -> int -> precise = "edoxa_ball_sin_part_256".
     func cos_part_256  precise -> int -> precise = "edoxa_ball_cos_part_256".
     func sin_part  precise -> int -> precise = "edoxa_ball_sin_part".
@@ -76,6 +77,14 @@ slope S (ball M R E) = ball N R1 F :-
     ; L = (if pick S1 2 = 0 then shift I 100 div big 64 else shift (big 64) 100 div I) + big (pick S3 9 - 4), F = ~ 100, R1 = zero ),
     N = (if pick S3 2 = 0 then L else ~ L).
 
+-- The same with up to 256 bits: from 2^70 down to 2^-250, or next to i/64 and 64/i
+func steep  int -> precise -> precise.
+steep S (ball _ R _) = ball N R1 F :-
+    S1 = next S, S2 = next S1, S3 = next S2, I = big (1 + pick S2 64),
+    ( pick S 2 = 0 -> L = long S1 (1 + pick S3 11), F = pick S2 320 - 250 - bit_length L, R1 = R
+    ; L = (if pick S1 2 = 0 then shift I 240 div big 64 else shift (big 64) 240 div I) + big (pick S3 9 - 4), F = ~ 240, R1 = (if pick S1 3 = 0 then R mod big 9 else zero) ),
+    N = (if pick S3 2 = 0 then L else ~ L).
+
 -- The same by themselves, before anything is rounded: t < 23/32 for exp and 26/32 for the others, with 128 digits
 type parts  int -> int -> precise -> o.
 parts P S0 Y :-
@@ -128,7 +137,7 @@ rounds N S0 :-
       line "div" P X Y, run (z\ z = ball_div X Y P),
       line "min" P X Y, run (z\ precision P => z = min X Y), line "max" P X Y, run (z\ precision P => z = max X Y),
       line "sqrt" P X Y, run (z\ precision P => z = sqrt X), line "sqrt" P Y X, run (z\ precision P => z = sqrt Y),
-      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), few S3 X = U, F = (if pick S1 5 = 0 then 110 + pick S2 6 else 4 + pick S1 109), line "exp" F U Y, run (z\ precision F => z = exp U), line "sin" F U Y, run (z\ precision F => z = sin U), line "cos" F U Y, run (z\ precision F => z = cos U), middling S2 U = UM, FM = 105 + pick S1 145, line "exp" FM UM Y, run (z\ precision FM => z = exp UM), line "sin" FM UM Y, run (z\ precision FM => z = sin UM), line "cos" FM UM Y, run (z\ precision FM => z = cos UM), nearly S3 UM = UN, line "wlog" FM UN Y, run (z\ z = log_part_256 UN FM), line "log" FM UN Y, run (z\ precision FM => z = log UN), fair S3 U = UL, line "log" F UL Y, run (z\ precision F => z = log UL), line "arctan" F U Y, run (z\ precision F => z = arctan U), slope S2 U = UA, line "arctan" F UA Y, run (z\ precision F => z = arctan UA), parts P S3 Y, positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
+      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), few S3 X = U, F = (if pick S1 5 = 0 then 110 + pick S2 6 else 4 + pick S1 109), line "exp" F U Y, run (z\ precision F => z = exp U), line "sin" F U Y, run (z\ precision F => z = sin U), line "cos" F U Y, run (z\ precision F => z = cos U), middling S2 U = UM, FM = 105 + pick S1 145, line "exp" FM UM Y, run (z\ precision FM => z = exp UM), line "sin" FM UM Y, run (z\ precision FM => z = sin UM), line "cos" FM UM Y, run (z\ precision FM => z = cos UM), nearly S3 UM = UN, line "wlog" FM UN Y, run (z\ z = log_part_256 UN FM), line "log" FM UN Y, run (z\ precision FM => z = log UN), steep S1 UM = UT, line "watan" FM UT Y, run (z\ z = arctan_part_256 UT FM), line "arctan" FM UT Y, run (z\ precision FM => z = arctan UT), fair S3 U = UL, line "log" F UL Y, run (z\ precision F => z = log UL), line "arctan" F U Y, run (z\ precision F => z = arctan U), slope S2 U = UA, line "arctan" F UA Y, run (z\ precision F => z = arctan UA), parts P S3 Y, positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
       line "sin" P T Y, run (z\ precision P => z = sin T), line "cos" P T Y, run (z\ precision P => z = cos T), angles (16 + P) (8 + pick S1 30) V, pieces (16 + P) (16 + pick S1 30) V (pick S3 2 * 2 - 1),
       line "arctan" P V Y, run (z\ precision P => z = arctan V), line "arctan" P Y X, run (z\ precision P => z = arctan Y), nears (P + 10) (1 + pick S1 150) V,
       -- close to 0, about where the short way begins, and far below

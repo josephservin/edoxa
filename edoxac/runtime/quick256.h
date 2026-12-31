@@ -1,6 +1,7 @@
 #pragma once
-// exp, log, sin and cos for up to 244 bits, where quick.h ends: the same steps with 256 bits behind the point and longer series, and for exp one table more.
-// proofs/EdoxaProofs/QuickExp256.lean, QuickTrig256.lean and QuickLog256.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
+// exp, log, sin, cos and arctan for up to 244 bits, where quick.h ends: the same steps with 256 bits behind the point and longer series, and for exp one table more.
+// proofs/EdoxaProofs/QuickExp256.lean, QuickTrig256.lean, QuickLog256.lean and QuickArctan256.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
+#include "mag.h"
 #include "quick.h"
 #include "quick256_tables.h"
 
@@ -250,6 +251,63 @@ inline bool log(const uint64_t *m, size_t n, int64_t e, int64_t p, uint64_t (&z)
   }
   std::copy(s, s + 5, z);
   return length && 64 * (length - 1) + ball64::length(s[length - 1]) >= p + 12; // next to 1 too few bits are left here
+}
+
+// z = arctan x * 2^256 for x = m * 2^e > 0, wrong by less than ArctanError, for p bits. False if x is not for this
+constexpr uint64_t ArctanError = 540;
+inline bool arctan(const uint64_t *m, size_t n, int64_t e, int64_t p, uint64_t (&z)[5]) {
+  if (!n || n > 4 || e < -((int64_t)1 << 39) || e > (int64_t)1 << 39) {
+    return false;
+  }
+  const int64_t l = (int64_t)(n - 1) * 64 + ball64::length(m[n - 1]) + e, j = std::max<int64_t>(l, 1);
+  Quad A{}, B;
+  uint64_t none;
+  if (l > 64 || l < p - 244 || !fixed(m, n, e - j, B, none)) { // a small number has too few bits here
+    return false;
+  }
+  // x = b / a with a = A / 2^256 <= 1/2 and b = B / 2^256 < 1, cut off; one of them is at least 1/2. t is the angle of the smaller by the larger one: the first is
+  // that of quick.h, the second is right to about 118 bits; and then arctan x is y + e/d as there, with y = t or pi/2 - t
+  A.v[3] = (uint64_t)1 << (64 - j);
+  const bool over = B.v[3] > A.v[3] || (B.v[3] == A.v[3] && (B.v[2] | B.v[1] | B.v[0]));
+  const Quad &U = over ? B : A, &V = over ? A : B;
+  const Wide T = quick::arctanGuess(U.v[3], V.v[3]);
+  Wide r;
+  bool below;
+  if (!quick::arctanTurn((Wide)U.v[3] << 64 | U.v[2], (Wide)V.v[3] << 64 | V.v[2], false, T, r, below) || (below && r > T)) { // never
+    return false;
+  }
+  const Wide t = below ? T - r : T + r;
+  if (t >> 123 >= 26) { // never
+    return false;
+  }
+  const Quad t2{{0, 0, (uint64_t)t, (uint64_t)(t >> 64)}};
+  Quad s, c, E;
+  trigPart(t2, s, c);
+  const Quad &S = over ? c : s, &C = over ? s : c;
+  const Quad D = plus(high(A, C), high(B, S)), up = high(B, C), down = high(A, S);
+  below = minus(up, down, E);
+  if (below) {
+    minus(down, up, E);
+  }
+  if (D.v[3] >> 56 < 31 || E.v[3] || E.v[2] >> 16) { // never
+    return false;
+  }
+  // E * 2^256 / D, both moved up until the highest bit of D is set
+  const int k = __builtin_clzll(D.v[3]); // 1 to 3
+  uint64_t u[7] = {0, 0, 0, 0, E.v[0] << k, E.v[1] << k | E.v[0] >> (64 - k), E.v[2] << k | E.v[1] >> (64 - k)}, d[4], q[3];
+  for (int i = 0; i < 4; ++i) {
+    d[i] = D.v[i] << k | (i ? D.v[i - 1] >> (64 - k) : 0);
+  }
+  mag::divSchool(q, u, d, 4, 3);
+  for (int i = 0; i < 4; ++i) {
+    z[i] = over ? Quarter[i + 1] << 1 | Quarter[i] >> 63 : t2.v[i];
+  }
+  z[4] = over ? Quarter[4] >> 63 : 0;
+  if (over) {
+    add(z, t2, true);
+  }
+  add(z, {{q[0], q[1], q[2], 0}}, below);
+  return !(z[4] >> 63);
 }
 
 } // namespace quick256

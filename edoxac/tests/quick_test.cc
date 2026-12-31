@@ -13,7 +13,7 @@
 
 using Wide = unsigned __int128;
 static std::mt19937_64 rnd;
-static long missed = 0;
+static long missed = 0, arcs256 = 0;
 static int64_t below(int64_t n) { return (int64_t)(rnd() % (uint64_t)n); }
 static void set(arb_t v, Wide m, int64_t e, bool neg) {
   fmpz_t z;
@@ -46,8 +46,8 @@ static bool holds(const char *what, const Ball128 &z, const arb_t v, const Ball1
   return d <= z.r;
 }
 
-// e^x, sin x, cos x and log |x| with 256 bits for a random x, or one next to a multiple of 1/32768, of log 2 or of pi/4. Is it right? tried: was x for it?
-static bool with256(bool &tried, double &worst, double &worst2, double &worst3) {
+// e^x, sin x, cos x, log |x| and arctan |x| with 256 bits for a random x, or one next to a multiple of 1/32768, of log 2 or of pi/4. Is it right? tried: was x for it?
+static bool with256(bool &tried, double &worst, double &worst2, double &worst3, double &worst4) {
   const int kind = (int)below(5);
   uint64_t m[4] = {rnd(), rnd(), rnd(), rnd()};
   size_t n = 1 + (size_t)below(4);
@@ -151,6 +151,40 @@ static bool with256(bool &tried, double &worst, double &worst2, double &worst3) 
              (unsigned long long)(n > 2 ? m[2] : 0), (unsigned long long)(n > 1 ? m[1] : 0), (unsigned long long)m[0]);
     }
   }
+  if (kind == 1) { // from 2^-240 to 2^70
+    e = below(310) - 240 - 64 * (int64_t)n;
+  } else if (kind == 2) { // next to i/64, or 64/i
+    const int64_t i = 1 + below(64);
+    arb_set_si(x, below(2) ? i : 64);
+    arb_div_si(x, x, arb_equal_si(x, i) ? 64 : i, 500);
+    arb_mul_2exp_si(x, x, 240);
+    fmpz_t f;
+    fmpz_init(f);
+    arf_get_fmpz(f, arb_midref(x), ARF_RND_NEAR);
+    fmpz_add_si(f, f, below(9) - 4);
+    fmpz_get_ui_array((ulong *)m, 4, f);
+    fmpz_clear(f);
+    n = 4;
+    e = -240;
+  }
+  if (n && quick256::arctan(m, n, e, -1000, s)) {
+    ++arcs256;
+    put(x, m, (slong)n, e, false);
+    arb_atan(y, x, 700);
+    put(z, s, 5, -256, false);
+    arb_sub(y, y, z, 700);
+    arb_mul_2exp_si(y, y, 256);
+    const double d = std::abs(arf_get_d(arb_midref(y), ARF_RND_UP)) / (double)quick256::ArctanError;
+    worst4 = std::max(worst4, d);
+    if (d > 1) {
+      right = false;
+      printf("arctan with 256 bits outside: 2^%lld * %016llx%016llx%016llx%016llx\n", (long long)e, (unsigned long long)(n > 3 ? m[3] : 0),
+             (unsigned long long)(n > 2 ? m[2] : 0), (unsigned long long)(n > 1 ? m[1] : 0), (unsigned long long)m[0]);
+    }
+  } else if (const int64_t l = n ? (int64_t)(n - 1) * 64 + ball64::length(m[n - 1]) + e : 65; l <= 64 && l >= -1244) {
+    right = false;
+    printf("arctan with 256 bits gives nothing: 2^%lld * %016llx (%d limbs)\n", (long long)e, (unsigned long long)m[n - 1], (int)n);
+  }
   arb_clear(x);
   arb_clear(y);
   arb_clear(z);
@@ -166,7 +200,7 @@ int main(int argc, char **argv) {
   arb_init(y);
   arb_init(w);
   long cases = 0, turns = 0, logs = 0, arcs = 0, more = 0, others = 0, wrong = 0;
-  double worst = 0, worse = 0, most = 0, far = 0, long256 = 0, trig256 = 0, log256 = 0;
+  double worst = 0, worse = 0, most = 0, far = 0, long256 = 0, trig256 = 0, log256 = 0, arctan256 = 0;
   while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds && wrong < 5) {
     Ball128 a, z, c;
     const int kind = (int)below(5), len = 1 + (int)below(120);
@@ -221,7 +255,7 @@ int main(int argc, char **argv) {
       ++others;
     }
     bool tried;
-    wrong += !with256(tried, long256, trig256, log256);
+    wrong += !with256(tried, long256, trig256, log256, arctan256);
     ++(tried ? more : others);
     if (quick::sinCos(a, p, z, c)) {
       ++turns;
@@ -234,5 +268,6 @@ int main(int argc, char **argv) {
   printf("exp %ld, sin and cos %ld, log %ld, arctan %ld, not for quick.h %ld: %ld outside of the ball; the largest distance is %.2f, %.2f, %.2f and %.2f of the error\n", cases, turns,
          logs, arcs, others, wrong, worst, worse, most, far);
   printf("exp, sin, cos and log with 256 bits %ld: the largest distance is %.2f, %.2f and %.2f of the error; %ld logarithms not for quick256.h\n", more, long256, trig256, log256, missed);
+  printf("arctan with 256 bits %ld: %.2f of the error\n", arcs256, arctan256);
   return wrong != 0;
 }

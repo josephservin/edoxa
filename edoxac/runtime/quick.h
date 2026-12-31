@@ -164,6 +164,21 @@ inline Wide arctanGuess(uint64_t U, uint64_t V) {
   return (Wide)std::max<int64_t>(0, ArctanNear[i] + (w - times(w, times(v, s)))) << 66;
 }
 
+// The point (a, b), a = A / 2^128 <= 1/2 and b = B / 2^128 <= 1, turned back by y = t = T / 2^128, or pi/2 - t if over, is (d, e), and the angle of (a, b) is y + e/d;
+// the cube of e/d is too small to matter. q = |e/d| * 2^128; below: is e below 0? False if t is not near enough
+inline bool arctanTurn(Wide A, Wide B, bool over, Wide T, Wide &q, bool &below) {
+  if (T >> 123 >= 26) { // never
+    return false;
+  }
+  Wide s, c;
+  trigPart(T, s, c); // S / 2^126 = sin y and C / 2^126 = cos y
+  const Wide S = over ? c : s, C = over ? s : c;
+  const Wide D = high(A, C) + high(B, S), up = high(B, C), down = high(A, S), size = up < down ? down - up : up - down;
+  bool rest;
+  below = up < down;
+  return D >> 120 >= 31 && !(size >> 82) && ball128::divide({size, 0}, D, q, rest);
+}
+
 // z = arctan x for the middle of the ball x, with p bits. False if x is not for this
 constexpr uint64_t ArctanError = 320;
 inline bool arctan(const Ball128 &x, int64_t p, Ball128 &z) {
@@ -174,25 +189,16 @@ inline bool arctan(const Ball128 &x, int64_t p, Ball128 &z) {
   // |x| = b / a with a = A / 2^128 <= 1/2 and b = B / 2^128 < 1, cut off; one of them is at least 1/2
   const int64_t j = std::max<int64_t>(l, 1), k = x.e + 128 - j;
   const Wide A = (Wide)1 << (128 - j), B = k >= 0 ? x.m << k : k > -128 ? x.m >> -k : 0;
-  // y = t, or pi/2 - t if x is above 1; S / 2^126 = sin y and C / 2^126 = cos y
   const bool over = B > A;
   const Wide T = arctanGuess((uint64_t)((over ? B : A) >> 64), (uint64_t)((over ? A : B) >> 64));
-  if (T >> 123 >= 26) { // never
-    return false;
-  }
-  Wide s, c;
-  trigPart(T, s, c);
-  const Wide S = over ? c : s, C = over ? s : c;
-  // The point (a, b) turned back by y is (d, e), and arctan x is y + e/d; the cube of e/d is too small to matter
-  const Wide D = high(A, C) + high(B, S), up = high(B, C), down = high(A, S), size = up < down ? down - up : up - down;
   Wide q;
-  bool rest;
-  if (D >> 120 < 31 || size >> 82 || !ball128::divide({size, 0}, D, q, rest)) { // never
+  bool below;
+  if (!arctanTurn(A, B, over, T, q, below)) { // never
     return false;
   }
   using ball128::Long, ball128::minus, ball128::plus;
   const Long quarter{1, W(Quarter[2], Quarter[1]) << 1 | Quarter[0] >> 63};
-  const Long y = over ? minus(quarter, {0, T}) : Long{0, T}, all = up < down ? minus(y, {0, q}) : plus(y, {0, q});
+  const Long y = over ? minus(quarter, {0, T}) : Long{0, T}, all = below ? minus(y, {0, q}) : plus(y, {0, q});
   return !(all.hi >> 127) && ball128::rounded(all, x.neg, Long{0, ArctanError}, -128, p + 8, z);
 }
 

@@ -20,6 +20,7 @@ import EdoxaProofs.QuickTrig
 import EdoxaProofs.QuickTrig256
 import EdoxaProofs.Arctan
 import EdoxaProofs.QuickArctan
+import EdoxaProofs.QuickArctan256
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Fits
 import EdoxaProofs.Gosper
