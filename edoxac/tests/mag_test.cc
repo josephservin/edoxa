@@ -113,6 +113,36 @@ int main(int c, char **v) {
       printf("wrong: anyBelow\n");
       return 1;
     }
+    if (!a.empty()) { // by one limb; also in place
+      Limb l = below(2) ? rnd() : ~(Limb)0 << below(64);
+      Mag p(a.size() + 1), o = a;
+      p[a.size()] = mulN(p.data(), a.data(), a.size(), l);
+      Limb top = mulN(o.data(), o.data(), o.size(), l);
+      o.push_back(top);
+      trim(p);
+      trim(o);
+      check("by a limb", p, (mpz_mul(z.z, x.z, Z(ofLimb(l)).z), z));
+      check("by a limb, in place", o, z);
+    }
+    if (b.size() > 1) { // a quotient of about one limb
+      Limb one = below(3) ? (below(2) ? below(9) : rnd() >> below(64)) : 0 - (Limb)below(3);
+      Mag u = below(8) ? mulMag(b, ofLimb(one)) : a, rest(b.size());
+      u = below(3) ? addMag(u, lowest(a, below(bitsOf(b)))) : below(2) || u.empty() ? u : subMag(u, {1});
+      Limb l;
+      bool may = u.size() == b.size() || u.size() == b.size() + 1;
+      if (may) {
+        Z v(u);
+        mpz_tdiv_qr(z.z, w.z, v.z, y.z);
+        if (divToLimb(rest.data(), u.data(), u.size(), b.data(), b.size(), l)) {
+          trim(rest);
+          check("quotient of a limb", ofLimb(l), z);
+          check("rest with a quotient of a limb", rest, w);
+        } else if (mpz_sizeinbase(z.z, 2) < 63) {
+          printf("wrong: a small quotient is refused\n");
+          return 1;
+        }
+      }
+    }
     if (!b.empty()) {
       divMag(a, b, q, r);
       mpz_tdiv_qr(z.z, w.z, x.z, y.z);

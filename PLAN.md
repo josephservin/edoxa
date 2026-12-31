@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 2.4 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 6 times faster where a long number is changed a little many times.
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 2.4 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1085,6 +1085,35 @@ The debugger reads the new form, and `tests/short_integers_test.edoxa` checks th
 **What it does not do.** An `integer` stays slower than an `int`: each result above 1,023 is a new object of the heap, and the overflow is tested. GMP stays faster on long numbers that are changed in place, which a language without assignment does not do.
 
 **Checks.** All tests on macOS and Linux, also with `--gc-stress`; the comparisons with the proofs (`proofs/check.sh`), since the ball operations take their numbers through `get`; the race before and after each step.
+
+### `integer` where long meets short
+
+*Status: built 2026-12-30, asked for by the user on that day.*
+
+**Where it stood.** Ackermann 4, the factorial, Fibonacci's numbers and Euclid's algorithm took 3.3 to 6.6 times as long as in GMP in their longest runs.
+
+**What it was.**
+
+1. *A loop through an `if` kept all its numbers.* `fibonacci N A B = ( if N = 0 then A else fibonacci (N - 1) B (A + B) )` was compiled as `( .. ; fibonacci .. V ), Result = V`. So the call was never the last thing to do, and every step left a frame on the stack, with its numbers: 246 MB for 100,000 steps, where two numbers are needed. Now `X = ( if C then A else B )` gives X its value inside of each branch (`iteTo` in `flatten.cc`), as `X = f ..` always did for a function. The same loop holds nothing, and a loop of 30,000,000 steps runs in constant memory. This helps every `func` that loops through an `if`, not only those with `integer`, and is most of the gain.
+2. *`2 * R + 3` wrote the number twice.* If an argument of `+` or `-` was made by `+`, `-` or `*` in the same function and occurs nowhere else, the sum takes its place (`ownIntegers` in `codegen.cc`, `addTerms` in `bigint.cc`). A number made before a choice is left alone, since the next solution needs it.
+3. *A product by one word* went over the number twice, first with zeros. Now once (`mulN` in `mag.h`, with assembly for ARM64 and x86-64); the first row of the schoolbook product uses it too.
+4. *`mod` in Euclid's algorithm* copied both numbers, shifted both, and shifted the rest back, for a quotient of two or three bits. A quotient of one word is now found from the upper words, with nothing shifted (`divToLimb`). `div` and `mod` by a short number read the long one where it is.
+
+| ms, race, median of 7 | before | now | GMP |
+|---|---:|---:|---:|
+| Ackermann 4 2 | 64.7 | 13.2 | 9.5 |
+| factorial of 10,000 | 10.1 | 5.5 | 2.8 |
+| Fibonacci 100,000 | 49.2 | 22.9 | 15.0 |
+| Euclid 10,000 | 4.30 | 1.17 | 0.87 |
+| Machin, 10,000 places | 30.9 | 24.4 | 14.1 |
+
+In the mean `integer` takes 1.2 times the time of GMP, before 1.6, and at most 3.7 times, before 6.6.
+
+*Tried and left out:* less young data between two collections (8 MB instead of 32), so that it stays in the cache. It made no difference once the numbers were no longer kept.
+
+*What is left:* with numbers of a few hundred to a few thousand bits a new object for each result still costs 2.5 to 3.7 times. A loop that hands its number on and does not look at it again, as `factorial (N - 1) (R * big N)`, could change it in place too, but then the caller has to promise that nobody else uses it: a larger piece of work in the compiler.
+
+*Checks:* `tests/integers_in_place_test.edoxa` computes each sum nested and once more with every number on the way still in use, for 18 numbers in all triples, and tests choices, clauses, long loops with 128 MB, and divisions with quotients of all lengths; eight deliberate mistakes are noticed. `tests/mag_test.cc` compares `mulN` and `divToLimb` with GMP, on ARM64 and x86-64, with `clang++` and `g++`.
 
 ### `creal` with short numbers
 

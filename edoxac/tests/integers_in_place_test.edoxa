@@ -1,0 +1,69 @@
+-- A sum may take the place of a number that nothing else uses, as X * Y in X * Y + Z (ownIntegers in codegen.cc, addTerms in
+-- runtime/bigint.cc). So each sum is computed twice: nested, and with every number on the way in use until the end.
+module integers_in_place_test.
+accumulate integers, lists.
+
+type same  string -> integer -> integer -> list integer -> o.
+same What A B From :- ( A = B, big_to_string A = big_to_string B -> true ; print "wrong: ", print What, print From, nl ).
+
+type check  integer -> integer -> integer -> o.
+check X Y Z :-
+    P = X * Y, S = X + Y, D = X - Y, Q = Y * Z,
+    A1 = P + Z, A2 = Z + P, A3 = P - Z, A4 = Z - P, A5 = P + Q, A6 = P - Q, A7 = S + Z, A8 = Z - D, A9 = A7 + X, A10 = A9 - P,
+    Used = [P, S, D, Q, A7, A9],
+    same "x*y+z" (X * Y + Z) A1 Used, same "z+x*y" (Z + X * Y) A2 Used, same "x*y-z" (X * Y - Z) A3 Used,
+    same "z-x*y" (Z - X * Y) A4 Used, same "x*y+y*z" (X * Y + Y * Z) A5 Used, same "x*y-y*z" (X * Y - Y * Z) A6 Used,
+    same "x+y+z" (X + Y + Z) A7 Used, same "z-(x-y)" (Z - (X - Y)) A8 Used, same "x+y+z+x-x*y" (X + Y + Z + X - X * Y) A10 Used,
+    same "unchanged" (P + S + D + Q) (X * Y + (X + Y) + (X - Y) + Y * Z) Used.
+
+func numbers  list integer.
+numbers = [0, 1, ~ 1, 3, big 2 ^ 63 - 1, ~ (big 2 ^ 63), big 2 ^ 64 - 1, ~ (big 2 ^ 64) + 1, big 2 ^ 128 - 1, big 2 ^ 129, big 2 ^ 192 - 1, ~ (big 2 ^ 128),
+           big 2 ^ 640 - 1, 1 - big 2 ^ 640, big 2 ^ 640, big 3 ^ 500, ~ (big 7 ^ 300), big 2 ^ 1000 - big 2 ^ 64].
+
+-- A number made before a choice is still the same for the second solution, though it occurs only once more
+type choices  integer -> integer -> integer -> o.
+choices X Y R :- P = X * Y, member Z [big 1, 2, 3], S = P + Z, R = S * Y.
+type choices_inside  integer -> integer -> integer -> o.
+choices_inside X Y R :- P = X * Y, ( R = P + 1 ; R = 5 ).
+type clauses  integer -> integer -> integer -> o.               -- V is a new number in one clause, and is not in the other
+clauses X Y R :- X > Y, V = X * Y, R = V + 1, R > 100.
+clauses X Y R :- V = X, R = V + Y.
+func more  integer -> integer.                                  -- X belongs to the caller
+more X = X + 7.
+
+-- A call inside of an if is the last one, too: nothing is kept for the numbers on the way
+func fibonacci  int -> integer -> integer -> integer.
+fibonacci N A B = ( if N = 0 then A else fibonacci (N - 1) B (A + B) ).
+func steps  int -> integer -> integer.
+steps N R = ( if N = 0 then R else ( if N mod 2 = 0 then steps (N - 1) (2 * R + 3) else steps (N - 1) (R - 1) ) ).
+func count  int -> int -> int.
+count N S = ( if N = 0 then S else count (N - 1) (S + 1) ).
+type shown  int -> string -> o.
+shown N S :- S = ( if N > 1 then int_to_string N else "few" ).  -- the variable of an if may be known
+
+-- X = (X div Y) * Y + X mod Y, for quotients of every length, small ones the most
+type divided  int -> integer -> o.
+divided N S :-
+    ( N = 0 -> true
+    ; T = (S * 6364136223846793005 + 1442695040888963407) mod (big 2 ^ 3000), Y = shift T (~ (N * 59 mod 2998)) + 1,
+      forall (member Q [1, 2, 3, T mod 1000, big 2 ^ 63, big 2 ^ 64 - 1, big 2 ^ 64, T mod (big 2 ^ 90)], member R [0, 1, Y - 1, Y div 2])
+        (R >= Y ; parts (Q * Y + R) Y Q R),
+      divided (N - 1) T ).
+type parts  integer -> integer -> integer -> integer -> o.
+parts X Y Q R :-
+    Other = ( if R = 0 then big 0 else Y - R ), Neg = ~ X, Y1 = ~ Y,
+    ( X div Y = Q, X mod Y = R, Neg div Y = ~ Q, Neg mod Y = Other, X div Y1 = ~ Q, X mod Y1 = ~ Other, Neg div Y1 = Q,
+      Neg mod Y1 = ~ R -> true
+    ; print "wrong division: ", print [X, Y], nl ).
+
+type main o.
+main :-
+    forall (member X numbers, member Y numbers, member Z numbers) (check X Y Z), print "sums", nl,
+    B = big 10 ^ 30, findall (r\ choices B B r) L, forall (member R L) (print (R div B - B * B), print " "), nl,
+    B7 = more B, print [B7, more B, B], nl,
+    findall (r\ choices_inside B B r) M, print M, nl,
+    findall (r\ clauses B 7 r) C, print C, nl,
+    print (bit_length (fibonacci 100000 0 1)), print " ", print (bit_length (steps 20001 (big 3 ^ 50))), print " ",
+    print (count 30000000 0), nl,
+    shown 5 S5, print S5, print " ", ( shown 1 "few" -> print "yes" ; print "no" ), print " ", ( shown 2 "few" -> print "yes" ; print "no" ), nl,
+    divided 300 (big 3 ^ 1500), print "divisions", nl.

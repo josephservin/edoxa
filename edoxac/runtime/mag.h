@@ -291,6 +291,45 @@ inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
     : "cc", "memory");
   return c;
 }
+// r = a * x + c, in the same way but for r
+inline Limb mulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
+  Limb a0, a1, a2, a3, l0, l1, l2, l3;
+  __asm__ volatile(R"(
+  1:
+    // four limbs of a
+    ldp   %[a0], %[a1], [%[a]], #32
+    ldp   %[a2], %[a3], [%[a], #-16]
+
+    // the lower halves of the products in l0 to l3
+    mul   %[l0], %[a0], %[x]
+    mul   %[l1], %[a1], %[x]
+    mul   %[l2], %[a2], %[x]
+    mul   %[l3], %[a3], %[x]
+    // the upper halves in a0 to a3
+    umulh %[a0], %[a0], %[x]
+    umulh %[a1], %[a1], %[x]
+    umulh %[a2], %[a2], %[x]
+    umulh %[a3], %[a3], %[x]
+    sub   %[n], %[n], #4
+
+    // c and the upper halves to the lower ones, one limb higher; the last one is the new c
+    adds  %[l0], %[l0], %[c]
+    adcs  %[l1], %[l1], %[a0]
+    adcs  %[l2], %[l2], %[a1]
+    adcs  %[l3], %[l3], %[a2]
+    cinc  %[c], %[a3], cs
+
+    stp   %[l0], %[l1], [%[r]], #32
+    stp   %[l2], %[l3], [%[r], #-16]
+    cbnz  %[n], 1b
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c),
+      [a0] "=&r"(a0), [a1] "=&r"(a1), [a2] "=&r"(a2), [a3] "=&r"(a3),
+      [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2), [l3] "=&r"(l3)
+    : [x] "r"(x)
+    : "cc", "memory");
+  return c;
+}
 // r -= a * x + c, in the same way
 inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb a0, a1, a2, a3, l0, l1, l2, l3, r0, r1, r2, r3;
@@ -484,6 +523,56 @@ inline Limb addMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
     : "rax", "rdx", "cc", "memory");
   return c;
 }
+// r = a * x + c, in the same way but for r
+inline Limb mulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
+  Limb l0, l1, l2, h0, h1, h2;
+  __asm__ volatile(R"(
+    shrq  $2, %[n]
+  1:
+    # the products of four limbs of a: h0:l0, h1:l1, h2:l2 and rdx:rax
+    movq  (%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l0]
+    movq  %%rdx, %[h0]
+
+    movq  8(%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l1]
+    movq  %%rdx, %[h1]
+
+    movq  16(%[a]), %%rax
+    mulq  %[x]
+    movq  %%rax, %[l2]
+    movq  %%rdx, %[h2]
+
+    movq  24(%[a]), %%rax
+    mulq  %[x]
+
+    # c and the upper halves to the lower ones: rdx:rax:l2:l1:l0 = a * x + c
+    addq  %[c], %[l0]
+    adcq  %[h0], %[l1]
+    adcq  %[h1], %[l2]
+    adcq  %[h2], %%rax
+    adcq  $0, %%rdx
+
+    movq  %[l0], (%[r])
+    movq  %[l1], 8(%[r])
+    movq  %[l2], 16(%[r])
+    movq  %%rax, 24(%[r])
+    movq  %%rdx, %[c]
+
+    leaq  32(%[a]), %[a]
+    leaq  32(%[r]), %[r]
+    decq  %[n]
+    jnz   1b
+  )"
+    : [r] "+&r"(r), [a] "+&r"(a), [n] "+&r"(n), [c] "+&r"(c),
+      [l0] "=&r"(l0), [l1] "=&r"(l1), [l2] "=&r"(l2),
+      [h0] "=&r"(h0), [h1] "=&r"(h1), [h2] "=&r"(h2)
+    : [x] "r"(x)
+    : "rax", "rdx", "cc", "memory");
+  return c;
+}
 // r -= a * x + c, in the same way
 inline Limb subMulFours(Limb *r, const Limb *a, size_t n, Limb x, Limb c) {
   Limb l0, l1, l2, h0, h1, h2;
@@ -553,6 +642,7 @@ const bool Fours = true;
 const bool Fours = false;
 inline Limb addFours(Limb *, const Limb *, const Limb *, size_t, Limb c) { return c; }
 inline Limb subFours(Limb *, const Limb *, const Limb *, size_t, Limb c) { return c; }
+inline Limb mulFours(Limb *, const Limb *, size_t, Limb, Limb c) { return c; }
 inline Limb addMulFours(Limb *, const Limb *, size_t, Limb, Limb c) { return c; }
 inline Limb subMulFours(Limb *, const Limb *, size_t, Limb, Limb c) { return c; }
 #endif
@@ -585,6 +675,16 @@ inline void carryInto(Limb *r, Limb c) { // r has room
     c = *r < c;
   }
 }
+inline Limb mulN(Limb *r, const Limb *a, size_t n, Limb x) { // r = a * x; the limb above
+  Limb c = 0;
+  size_t m = single(n);
+  for (size_t i = 0; i < m; ++i) {
+    Wide s = (Wide)a[i] * x + c;
+    r[i] = (Limb)s;
+    c = (Limb)(s >> 64);
+  }
+  return m < n ? mulFours(r + m, a + m, n - m, x, c) : c;
+}
 inline Limb addMul(Limb *r, const Limb *a, size_t n, Limb x) { // r += a * x; the limb above
   Limb c = 0;
   size_t m = single(n);
@@ -609,8 +709,8 @@ inline Limb subMul(Limb *r, const Limb *a, size_t n, Limb x) { // r -= a * x; wh
 
 // r = a * b, of an + bn limbs; r is neither
 inline void mulSchool(Limb *r, const Limb *a, size_t an, const Limb *b, size_t bn) {
-  std::fill(r, r + an, 0);
-  for (size_t j = 0; j < bn; ++j) {
+  r[an] = mulN(r, a, an, b[0]);
+  for (size_t j = 1; j < bn; ++j) {
     r[an + j] = addMul(r + j, a, an, b[j]);
   }
 }
@@ -1095,18 +1195,60 @@ inline Mag mulMag(const Mag &a, const Mag &b) {
   return r;
 }
 
-inline Limb divSmall(Mag &a, Limb d) { // a /= d; the remainder
+// q = a / d for n limbs, unless q is null; the remainder. q may be a
+inline Limb divByLimb(Limb *q, const Limb *a, size_t n, Limb d) {
   int s = __builtin_clzll(d);
-  Limb r = 0, v = inverseOf(d << s);
-  if (s) {
-    r = a.empty() ? 0 : a.back() >> (64 - s);
-  }
-  for (size_t i = a.size(); i--;) {
+  Limb r = s && n ? a[n - 1] >> (64 - s) : 0, v = inverseOf(d << s);
+  for (size_t i = n; i--;) {
     Limb x = s ? a[i] << s | (i ? a[i - 1] >> (64 - s) : 0) : a[i];
-    a[i] = divLimb(r, x, d << s, v, r);
+    Limb y = divLimb(r, x, d << s, v, r);
+    if (q) {
+      q[i] = y;
+    }
   }
-  trim(a);
   return r >> s;
+}
+inline Limb divSmall(Mag &a, Limb d) { // a /= d; the remainder
+  Limb r = divByLimb(a.data(), a.data(), a.size(), d);
+  trim(a);
+  return r;
+}
+
+// a = q * b + r for a quotient of one limb, as most steps of Euclid's algorithm have it, with nothing shifted or made: a has an
+// limbs, n or n + 1, b has n >= 2, the highest not 0; r gets n, and is neither. False, and nothing done, if q may need more.
+// The two upper limbs of the shifted b against the three of a, as in divSchool: q is right or one too large
+inline bool divToLimb(Limb *r, const Limb *a, size_t an, const Limb *b, size_t n, Limb &q) {
+  const int s = __builtin_clzll(b[n - 1]);
+  auto shifted = [s](const Limb *x, size_t i) { return s ? x[i] << s | (i ? x[i - 1] >> (64 - s) : 0) : x[i]; };
+  const Limb top = an > n ? a[n] : 0, d = shifted(b, n - 1), d2 = shifted(b, n - 2);
+  if (s && top >> (64 - s)) {
+    return false;
+  }
+  const Limb u2 = s ? top << s | a[n - 1] >> (64 - s) : top;
+  if (u2 >= d) {
+    return false;
+  }
+  const Wide u = (Wide)u2 << 64 | shifted(a, n - 1);
+  Limb qh;
+  if (u2 < (Limb)1 << 20) { // a small one: 64 bits by at least 44, at most one too large
+    const int k = u2 ? 64 - __builtin_clzll(u2) : 0;
+    qh = (Limb)(u >> k) / (d >> k);
+    qh -= (Wide)qh * d > u;
+  } else {
+    qh = (Limb)(u / d);
+  }
+  Wide rest = u - (Wide)qh * d;
+  while (!(rest >> 64) && (Wide)qh * d2 > (rest << 64 | shifted(a, n - 2))) {
+    --qh;
+    rest += d;
+  }
+  std::copy(a, a + n, r);
+  if (top < subMul(r, b, n, qh)) {
+    --qh;
+    addN(r, r, b, n);
+  }
+  q = qh;
+  return true;
 }
 
 // The time of divNewton in blocks of k limbs, in products of the length N of a transform and log N: 5 transforms for each step of

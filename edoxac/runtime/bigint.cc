@@ -162,37 +162,47 @@ edoxaTerm *termOf(const Big &b) {
   return finish(t, p, b.m.size(), b.neg);
 }
 int cmpView(const View &a, const View &b) { return a.n != b.n ? (a.n < b.n ? -1 : 1) : cmpN(a.p, b.p, a.n); }
-// a + b, or a - b
-edoxaTerm *addTerms(edoxaTerm *s, edoxaTerm *t, bool minus) {
+// a + b, or a - b. own: 1 if nothing else uses s, 2 if nothing else uses t, 3 for both: they came from addTerms or mulTerms,
+// and the sum may take their place
+edoxaTerm *addTerms(edoxaTerm *s, edoxaTerm *t, bool minus, int own = 0) {
   View x(s), y(t);
   bool yneg = y.neg != minus;
   const bool swap = x.n < y.n || (x.neg != yneg && cmpView(x, y) < 0);
   const View &a = swap ? y : x, &b = swap ? x : y;
   bool neg = swap ? yneg : x.neg;
+  const bool inPlace = own & (swap ? 2 : 1) && a.p != &a.own;
   Limb *r;
-  edoxaTerm *out = roomOf(a.n + 1, r);
-  if (x.neg == yneg) {
-    Limb c = addN(r, a.p, b.p, b.n);
-    size_t i = b.n;
-    for (; c && i < a.n; ++i) {
-      r[i] = a.p[i] + 1;
-      c = !r[i];
-    }
-    memcpy(r + i, a.p + i, 8 * (a.n - i));
-    r[a.n] = c;
-    return finish(out, r, a.n + c, neg);
+  edoxaTerm *out;
+  if (inPlace) {
+    out = bytesOf(swap ? t : s);
+    r = const_cast<Limb *>(a.p);
+  } else {
+    out = roomOf(a.n + 1, r);
   }
-  Limb c = subN(r, a.p, b.p, b.n);
+  const bool minusMag = x.neg != yneg;
+  Limb c = minusMag ? subN(r, a.p, b.p, b.n) : addN(r, a.p, b.p, b.n);
   size_t i = b.n;
   for (; c && i < a.n; ++i) {
-    r[i] = a.p[i] - 1;
-    c = !a.p[i];
+    const Limb was = a.p[i];
+    r[i] = minusMag ? was - 1 : was + 1;
+    c = minusMag ? !was : !r[i];
   }
-  memcpy(r + i, a.p + i, 8 * (a.n - i));
-  return finish(out, r, a.n, neg);
+  if (!inPlace) {
+    memcpy(r + i, a.p + i, 8 * (a.n - i));
+  }
+  if (minusMag || !c) {
+    return finish(out, r, a.n, neg);
+  }
+  if (inPlace) { // it has no room for one more
+    Limb *q;
+    out = roomOf(a.n + 1, q);
+    memcpy(q, r, 8 * a.n);
+    r = q;
+  }
+  r[a.n] = c;
+  return finish(out, r, a.n + 1, neg);
 }
 Limb mulLimb(Limb *r, const Limb *a, size_t n, Limb x) { // r = a * x; the limb above
-  Limb c = 0;
   if (!(x & (x - 1))) { // a power of 2
     int k = __builtin_ctzll(x);
     if (!k) {
@@ -205,16 +215,7 @@ Limb mulLimb(Limb *r, const Limb *a, size_t n, Limb x) { // r = a * x; the limb 
     }
     return a[n - 1] >> (64 - k);
   }
-  if (n >= 32) { // the fast loop
-    std::fill(r, r + n, 0);
-    return addMul(r, a, n, x);
-  }
-  for (size_t i = 0; i < n; ++i) {
-    Wide s = (Wide)a[i] * x + c;
-    r[i] = (Limb)s;
-    c = (Limb)(s >> 64);
-  }
-  return c;
+  return mulN(r, a, n, x);
 }
 edoxaTerm *mulTerms(edoxaTerm *s, edoxaTerm *t) {
   View x(s), y(deref(s) == deref(t) ? s : t);
@@ -391,6 +392,17 @@ EDOXA_FN edoxa_big_mul_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
   *out = mulTerms(a, b);
   return 1;
 }
+// The same for an argument that nothing else uses (own, see addTerms), as R * 2 in R * 2 + 3
+EDOXA_FN edoxa_big_add_own(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out, int32_t own) {
+  int64_t v;
+  *out = bothShort(a, b) && !__builtin_add_overflow(a->i, b->i, &v) ? edoxa_int(v) : addTerms(a, b, false, own);
+  return 1;
+}
+EDOXA_FN edoxa_big_sub_own(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out, int32_t own) {
+  int64_t v;
+  *out = bothShort(a, b) && !__builtin_sub_overflow(a->i, b->i, &v) ? edoxa_int(v) : addTerms(a, b, true, own);
+  return 1;
+}
 EDOXA_OPERATION(edoxa_big_add)
 EDOXA_OPERATION(edoxa_big_sub)
 EDOXA_OPERATION(edoxa_big_mul)
@@ -470,6 +482,13 @@ EDOXA_FN edoxa_big_div_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
     *out = edoxa_int(a->i / b->i);
     return 1;
   }
+  if (View x(a), y(b); y.n == 1) {
+    Limb *q;
+    edoxaTerm *t = roomOf(x.n, q);
+    divByLimb(q, x.p, x.n, y.p[0]);
+    *out = finish(t, q, x.n, x.neg != y.neg);
+    return 1;
+  }
   Big x, d, q, r;
   divide(a, b, x, d, q, r);
   *out = termOf(q);
@@ -480,6 +499,24 @@ EDOXA_FN edoxa_big_mod_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
     int64_t r = a->i % b->i;
     *out = edoxa_int(r && (r < 0) != (b->i < 0) ? r + b->i : r);
     return 1;
+  }
+  if (View x(a), y(b); y.n == 1) {
+    Limb r = divByLimb(nullptr, x.p, x.n, y.p[0]);
+    r = r && x.neg != y.neg ? y.p[0] - r : r;
+    if (isShort(&r, 1, y.neg)) {
+      *out = shortOf(&r, r != 0, y.neg);
+      return 1;
+    }
+  } else if (y.n > 1 && (x.n == y.n || x.n == y.n + 1)) { // most steps of Euclid's algorithm
+    Limb *r, q;
+    edoxaTerm *t = roomOf(y.n, r);
+    if (divToLimb(r, x.p, x.n, y.p, y.n, q)) {
+      if (x.neg != y.neg && std::any_of(r, r + y.n, [](Limb l) { return l != 0; })) {
+        subN(r, y.p, r, y.n);
+      }
+      *out = finish(t, r, y.n, y.neg);
+      return 1;
+    }
   }
   Big x, d, q, r;
   divide(a, b, x, d, q, r);

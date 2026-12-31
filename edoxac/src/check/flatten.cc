@@ -107,6 +107,20 @@ public:
     return G;
   }
 
+  // V = ( if C then X else Y ): (C -> V = X ; V = Y)
+  template <class Ty> GoalP iteTo(const TermP &V, const TermP &T, const Ty &EqType) {
+    GoalP I = Goal::make(Goal::ITE, T->Line);
+    I->Sub.push_back(goal(T->Lam->Body));
+    for (int K = 0; K < 2; ++K) {
+      GoalP U = Goal::make(Goal::Unify, T->Line);
+      U->A = V;
+      U->B = T->Lam->Params[K];
+      U->EqType = EqType;
+      I->Sub.push_back(goal(U));
+    }
+    return I;
+  }
+
   // Extract function calls, applications and lambdas from T into Pre
   TermP ext(const TermP &T, std::vector<GoalP> &Pre) {
     if (T->K != Term::Functor) {
@@ -118,17 +132,7 @@ public:
     if (T->R == Term::RIte) {
       // ( if C then X else Y ): V where (C -> V = X ; V = Y)
       TermP V = freshVar(T->Line);
-      GoalP I = Goal::make(Goal::ITE, T->Line);
-      I->Sub.push_back(goal(T->Lam->Body));
-      for (int K = 0; K < 2; ++K) {
-        std::vector<GoalP> Branch;
-        TermP X = ext(T->Lam->Params[K], Branch);
-        GoalP U = Goal::make(Goal::Unify, T->Line);
-        U->A = V;
-        U->B = X;
-        I->Sub.push_back(conj(Branch, U));
-      }
-      Pre.push_back(I);
+      Pre.push_back(iteTo(V, T, nullptr));
       return V;
     }
     std::vector<TermP> Args;
@@ -316,6 +320,12 @@ public:
           GoalP C = call(F->Fn, Args, G->Line);
           C->EqType = G->EqType;
           return conj(Pre, C);
+        }
+        // X = ( if .. ): each branch gives X its value itself. With a variable in
+        // between, X would be bound after the if, and a call in a branch would
+        // never be the last one: a loop would keep all its frames.
+        if (V->K == Term::Var && F->K == Term::Functor && F->R == Term::RIte) {
+          return iteTo(V, F, G->EqType);
         }
       }
       auto N = std::make_shared<Goal>(*G);

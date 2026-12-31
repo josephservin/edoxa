@@ -420,37 +420,37 @@ A program in Edoxa would use `creal` (section 9.1), whose numbers can be kept, p
 \nextgroupplot[xmin=0.1, xmax=10, ymin=0.4, ymax=12.6, y dir=reverse, height=7.44cm,
   ytick={1,...,12}, yticklabels={{Ackermann 2},{Ackermann 3},{Harmonic sum},{Nested roots},{Sorting},{Simpson},{Logistic map},{Muller},{Hilbert matrix},{Newton},{Gauss and Legendre},{Functions}}, xlabel={time of \texttt{creal} / time of iRRAM}]
 \draw[thick, black!60] (axis cs:1,0.4) -- (axis cs:1,12.6);
-\draw[black!30, line width=1.2pt] (axis cs:1.720,1) -- (axis cs:2.426,1);
-\draw[black!30, line width=1.2pt] (axis cs:1.417,2) -- (axis cs:2.413,2);
-\draw[black!30, line width=1.2pt] (axis cs:1.176,3) -- (axis cs:1.528,3);
-\draw[black!30, line width=1.2pt] (axis cs:0.726,4) -- (axis cs:0.852,4);
-\draw[black!30, line width=1.2pt] (axis cs:0.280,5) -- (axis cs:0.800,5);
-\draw[black!30, line width=1.2pt] (axis cs:0.330,6) -- (axis cs:0.985,6);
-\draw[black!30, line width=1.2pt] (axis cs:0.569,7) -- (axis cs:1.646,7);
-\draw[black!30, line width=1.2pt] (axis cs:0.869,8) -- (axis cs:1.395,8);
-\draw[black!30, line width=1.2pt] (axis cs:0.394,9) -- (axis cs:1.519,9);
-\draw[black!30, line width=1.2pt] (axis cs:0.654,10) -- (axis cs:1.022,10);
-\draw[black!30, line width=1.2pt] (axis cs:0.598,11) -- (axis cs:1.126,11);
-\draw[black!30, line width=1.2pt] (axis cs:0.228,12) -- (axis cs:0.654,12);
-\addplot[small size] coordinates {(1.720,1) (1.417,2) (1.176,3) (0.726,4) (0.800,5) (0.330,6) (1.147,7) (1.395,8) (0.394,9) (0.737,10) (0.598,11) (0.408,12)};
-\addplot[middle size] coordinates {(1.875,1) (1.818,2) (1.495,3) (0.823,4) (0.779,5) (0.759,6) (1.646,7) (1.203,8) (0.955,9) (0.654,10) (1.109,11) (0.654,12)};
-\addplot[large size] coordinates {(2.426,1) (2.413,2) (1.528,3) (0.852,4) (0.280,5) (0.985,6) (0.569,7) (0.869,8) (1.519,9) (1.022,10) (1.126,11) (0.228,12)};
+\draw[black!30, line width=1.2pt] (axis cs:1.708,1) -- (axis cs:2.344,1);
+\draw[black!30, line width=1.2pt] (axis cs:1.571,2) -- (axis cs:2.419,2);
+\draw[black!30, line width=1.2pt] (axis cs:1.078,3) -- (axis cs:1.455,3);
+\draw[black!30, line width=1.2pt] (axis cs:0.737,4) -- (axis cs:0.830,4);
+\draw[black!30, line width=1.2pt] (axis cs:0.288,5) -- (axis cs:0.797,5);
+\draw[black!30, line width=1.2pt] (axis cs:0.321,6) -- (axis cs:0.967,6);
+\draw[black!30, line width=1.2pt] (axis cs:0.558,7) -- (axis cs:1.612,7);
+\draw[black!30, line width=1.2pt] (axis cs:0.850,8) -- (axis cs:1.413,8);
+\draw[black!30, line width=1.2pt] (axis cs:0.363,9) -- (axis cs:1.488,9);
+\draw[black!30, line width=1.2pt] (axis cs:0.655,10) -- (axis cs:0.992,10);
+\draw[black!30, line width=1.2pt] (axis cs:0.595,11) -- (axis cs:1.133,11);
+\draw[black!30, line width=1.2pt] (axis cs:0.226,12) -- (axis cs:0.650,12);
+\addplot[small size] coordinates {(1.708,1) (1.571,2) (1.078,3) (0.737,4) (0.797,5) (0.321,6) (1.231,7) (1.413,8) (0.363,9) (0.770,10) (0.595,11) (0.379,12)};
+\addplot[middle size] coordinates {(2.027,1) (1.933,2) (1.419,3) (0.776,4) (0.780,5) (0.743,6) (1.612,7) (1.191,8) (0.968,9) (0.655,10) (1.133,11) (0.650,12)};
+\addplot[large size] coordinates {(2.344,1) (2.419,2) (1.455,3) (0.830,4) (0.288,5) (0.967,6) (0.558,7) (0.850,8) (1.488,9) (0.992,10) (1.096,11) (0.226,12)};
 \nextgroupplot[xmin=0.1, xmax=10, ymin=0.4, ymax=8.6, y dir=reverse, height=5.36cm,
   ytick={1,...,8}, yticklabels={{Ackermann 3},{Ackermann 4},{Logistic map},{Factorial},{Fibonacci},{Machin},{Lucas and Lehmer},{Euclid}}, xlabel={time of \texttt{integer} / time of GMP}]
 \draw[thick, black!60] (axis cs:1,0.4) -- (axis cs:1,8.6);
-\draw[black!30, line width=1.2pt] (axis cs:0.217,1) -- (axis cs:0.354,1);
-\draw[black!30, line width=1.2pt] (axis cs:0.222,2) -- (axis cs:6.599,2);
-\draw[black!30, line width=1.2pt] (axis cs:0.603,3) -- (axis cs:1.538,3);
-\draw[black!30, line width=1.2pt] (axis cs:2.800,4) -- (axis cs:3.750,4);
-\draw[black!30, line width=1.2pt] (axis cs:3.143,5) -- (axis cs:4.433,5);
-\draw[black!30, line width=1.2pt] (axis cs:1.800,6) -- (axis cs:3.210,6);
-\draw[black!30, line width=1.2pt] (axis cs:1.127,7) -- (axis cs:2.072,7);
-\draw[black!30, line width=1.2pt] (axis cs:1.143,8) -- (axis cs:5.036,8);
-\addplot[small size] coordinates {(0.217,1) (0.222,2) (1.538,3) (2.800,4) (3.143,5) (1.800,6) (2.072,7) (1.143,8)};
+\draw[black!30, line width=1.2pt] (axis cs:0.210,1) -- (axis cs:0.344,1);
+\draw[black!30, line width=1.2pt] (axis cs:0.333,2) -- (axis cs:1.392,2);
+\draw[black!30, line width=1.2pt] (axis cs:0.600,3) -- (axis cs:1.600,3);
+\draw[black!30, line width=1.2pt] (axis cs:1.932,4) -- (axis cs:3.353,4);
+\draw[black!30, line width=1.2pt] (axis cs:1.521,5) -- (axis cs:3.715,5);
+\draw[black!30, line width=1.2pt] (axis cs:1.571,6) -- (axis cs:2.266,6);
+\draw[black!30, line width=1.2pt] (axis cs:1.090,7) -- (axis cs:1.927,7);
+\draw[black!30, line width=1.2pt] (axis cs:0.917,8) -- (axis cs:1.348,8);
+\addplot[small size] coordinates {(0.218,1) (0.333,2) (1.600,3) (2.750,4) (2.500,5) (1.571,6) (1.927,7) (0.917,8)};
 \addlegendentry{small size}
-\addplot[middle size] coordinates {(0.230,1) (6.599,2) (0.725,3) (3.750,4) (4.433,5) (3.210,6) (1.499,7) (4.357,8)};
+\addplot[middle size] coordinates {(0.210,1) (1.392,2) (0.697,3) (3.353,4) (3.715,5) (2.266,6) (1.421,7) (1.244,8)};
 \addlegendentry{middle size}
-\addplot[large size] coordinates {(0.354,1) (0.603,3) (3.542,4) (3.272,5) (2.194,6) (1.127,7) (5.036,8)};
+\addplot[large size] coordinates {(0.344,1) (0.600,3) (1.932,4) (1.521,5) (1.730,6) (1.090,7) (1.348,8)};
 \addlegendentry{large size}
 \end{groupplot}
 \end{tikzpicture}
@@ -461,50 +461,50 @@ A program in Edoxa would use `creal` (section 9.1), whose numbers can be kept, p
 
 | Task | Size | `creal` | iRRAM | `creal` / iRRAM |
 |:---|---:|---:|---:|---:|
-| Ackermann 2, argument | 20 | 0.043 | 0.025 | 1.7 |
-|  | 40 | 0.075 | 0.040 | 1.9 |
-|  | 80 | 0.228 | 0.094 | 2.4 |
-| Ackermann 3, argument | 2 | 0.034 | 0.024 | 1.4 |
-|  | 3 | 0.060 | 0.033 | 1.8 |
-|  | 4 | 0.181 | 0.075 | 2.4 |
-| Harmonic sum, terms | 1,000 | 0.227 | 0.193 | 1.2 |
-|  | 10,000 | 1.74 | 1.17 | 1.5 |
-|  | 100,000 | 16.9 | 11.1 | 1.5 |
-| Nested roots, roots | 100 | 0.082 | 0.113 | 0.73 |
-|  | 1,000 | 0.340 | 0.413 | 0.82 |
-|  | 10,000 | 2.86 | 3.36 | 0.85 |
-| Sorting, numbers | 100 | 0.152 | 0.190 | 0.80 |
+| Ackermann 2, argument | 20 | 0.041 | 0.024 | 1.7 |
+|  | 40 | 0.075 | 0.037 | 2.0 |
+|  | 80 | 0.225 | 0.096 | 2.3 |
+| Ackermann 3, argument | 2 | 0.033 | 0.021 | 1.6 |
+|  | 3 | 0.058 | 0.030 | 1.9 |
+|  | 4 | 0.179 | 0.074 | 2.4 |
+| Harmonic sum, terms | 1,000 | 0.207 | 0.192 | 1.1 |
+|  | 10,000 | 1.65 | 1.16 | 1.4 |
+|  | 100,000 | 15.9 | 11.0 | 1.5 |
+| Nested roots, roots | 100 | 0.084 | 0.114 | 0.74 |
+|  | 1,000 | 0.326 | 0.420 | 0.78 |
+|  | 10,000 | 2.76 | 3.33 | 0.83 |
+| Sorting, numbers | 100 | 0.145 | 0.182 | 0.80 |
 |  | 1,000 | 1.34 | 1.72 | 0.78 |
-|  | 10,000 | 16.0 | 57.0 | 0.28 |
-| Simpson, double pieces | 10 | 0.162 | 0.491 | 0.33 |
-|  | 100 | 1.01 | 1.33 | 0.76 |
-|  | 1,000 | 9.54 | 9.69 | 1.0 |
-| Logistic map, steps | 100 | 0.172 | 0.150 | 1.1 |
-|  | 1,000 | 2.08 | 1.26 | 1.6 |
-|  | 10,000 | 86.5 | 152 | 0.57 |
-| Muller, steps | 100 | 0.357 | 0.256 | 1.4 |
-|  | 1,000 | 6.64 | 5.52 | 1.2 |
-|  | 10,000 | 1,130 | 1,300 | 0.87 |
-| Hilbert matrix, rows | 10 | 0.056 | 0.142 | 0.39 |
-|  | 20 | 0.831 | 0.870 | 1.0 |
-|  | 40 | 20.5 | 13.5 | 1.5 |
-| Newton, places | 50 | 0.056 | 0.076 | 0.74 |
-|  | 1,000 | 0.125 | 0.191 | 0.65 |
-|  | 10,000 | 1.74 | 1.70 | 1.0 |
-| Gauss and Legendre, places | 50 | 0.073 | 0.122 | 0.60 |
-|  | 1,000 | 0.264 | 0.238 | 1.1 |
-|  | 10,000 | 3.08 | 2.73 | 1.1 |
-| Functions, places | 50 | 0.161 | 0.395 | 0.41 |
-|  | 1,000 | 1.26 | 1.93 | 0.65 |
-|  | 10,000 | 16.5 | 72.5 | 0.23 |
+|  | 10,000 | 16.2 | 56.2 | 0.29 |
+| Simpson, double pieces | 10 | 0.156 | 0.486 | 0.32 |
+|  | 100 | 0.969 | 1.30 | 0.74 |
+|  | 1,000 | 9.21 | 9.52 | 1.0 |
+| Logistic map, steps | 100 | 0.165 | 0.134 | 1.2 |
+|  | 1,000 | 2.00 | 1.24 | 1.6 |
+|  | 10,000 | 82.9 | 149 | 0.56 |
+| Muller, steps | 100 | 0.349 | 0.247 | 1.4 |
+|  | 1,000 | 6.35 | 5.33 | 1.2 |
+|  | 10,000 | 1,092 | 1,285 | 0.85 |
+| Hilbert matrix, rows | 10 | 0.053 | 0.146 | 0.36 |
+|  | 20 | 0.845 | 0.873 | 1.0 |
+|  | 40 | 19.9 | 13.4 | 1.5 |
+| Newton, places | 50 | 0.057 | 0.074 | 0.77 |
+|  | 1,000 | 0.114 | 0.174 | 0.66 |
+|  | 10,000 | 1.68 | 1.69 | 1.0 |
+| Gauss and Legendre, places | 50 | 0.072 | 0.121 | 0.60 |
+|  | 1,000 | 0.264 | 0.233 | 1.1 |
+|  | 10,000 | 3.00 | 2.74 | 1.1 |
+| Functions, places | 50 | 0.148 | 0.390 | 0.38 |
+|  | 1,000 | 1.24 | 1.91 | 0.65 |
+|  | 10,000 | 16.4 | 72.5 | 0.23 |
 
 : Real numbers. Times in milliseconds, without the start of the programs, on an Apple M3 Max on 2026-12-30: the median of 7 processes, the two programs in turn.
 
-Figure \ref{fig:race} shows both tables. `creal` is faster in 19 of the 36 cases. The factor lies between 0.23 and 2.4, with a geometric mean of 0.92.
+Figure \ref{fig:race} shows both tables. `creal` is faster in 20 of the 36 cases. The factor lies between 0.23 and 2.4, with a geometric mean of 0.92.
 
-- *Loops with short numbers* are where iRRAM leads: by 1.5 for 100,000 terms of the harmonic sum, by up to 2.4 for Ackermann's function. `creal` makes a node for each operation and keeps it; iRRAM computes and forgets. The nested roots and sorting go to `creal` (0.73 to 0.85, and 0.28 for 10,000 numbers).
+- *Loops with short numbers* are where iRRAM leads: by 1.5 for 100,000 terms of the harmonic sum, by up to 2.4 for Ackermann's function. `creal` makes a node for each operation and keeps it; iRRAM computes and forgets. The nested roots and sorting go to `creal` (0.74 to 0.83, and 0.29 for 10,000 numbers).
 - *Simpson's rule* computes 2,001 exponentials with few places in its longest run, and is even there; with fewer pieces it goes to `creal`.
-- *Loops with long numbers* are even or better: 0.57 for 10,000 steps of the logistic map, 0.87 for as many of Muller's recurrence.
+- *Loops with long numbers* are even or better: 0.56 for 10,000 steps of the logistic map, 0.85 for as many of Muller's recurrence.
 - *Functions with many places go to `creal`*: 0.23 for 10,000 places. This is binary splitting (section 8.3). Newton's method and the arithmetic-geometric mean, which are products, quotients and roots of long numbers, are about even.
 
 The graph costs memory. At its peak the process of `creal` held 34 MB for 100,000 terms of the harmonic sum, 42 for sorting 10,000 numbers, 14 for 10,000 steps of Muller's recurrence and 10 for as many of the logistic map; that of iRRAM held 2, 9, 3 and 2. Part of it is garbage, for the collector starts after 32 MB. A million terms take 207 MB, of which about 80 are nodes.
@@ -513,33 +513,33 @@ The graph costs memory. At its peak the process of `creal` held 34 MB for 100,00
 
 | Task | Size | `integer` | GMP | `integer` / GMP |
 |:---|---:|---:|---:|---:|
-| Ackermann 3, argument | 5 | 0.216 | 0.997 | 0.22 |
-|  | 7 | 3.13 | 13.6 | 0.23 |
-|  | 9 | 79.9 | 226 | 0.35 |
-| Ackermann 4, argument | 1 | 0.002 | 0.009 | 0.22 |
-|  | 2 | 64.7 | 9.81 | 6.6 |
-| Logistic map, steps | 10 | 0.020 | 0.013 | 1.5 |
-|  | 16 | 0.388 | 0.535 | 0.73 |
-|  | 20 | 7.62 | 12.6 | 0.60 |
-| Factorial, factors | 100 | 0.014 | 0.005 | 2.8 |
-|  | 1,000 | 0.135 | 0.036 | 3.8 |
-|  | 10,000 | 10.1 | 2.85 | 3.5 |
-| Fibonacci, sums | 1,000 | 0.044 | 0.014 | 3.1 |
-|  | 10,000 | 0.758 | 0.171 | 4.4 |
-|  | 100,000 | 49.2 | 15.0 | 3.3 |
-| Machin, places | 100 | 0.027 | 0.015 | 1.8 |
-|  | 1,000 | 0.504 | 0.157 | 3.2 |
-|  | 10,000 | 30.9 | 14.1 | 2.2 |
-| Lucas and Lehmer, bits | 500 | 0.172 | 0.083 | 2.1 |
-|  | 2,000 | 2.82 | 1.88 | 1.5 |
-|  | 8,000 | 76.0 | 67.4 | 1.1 |
-| Euclid, power | 100 | 0.016 | 0.014 | 1.1 |
-|  | 1,000 | 0.183 | 0.042 | 4.4 |
-|  | 10,000 | 4.30 | 0.854 | 5.0 |
+| Ackermann 3, argument | 5 | 0.241 | 1.11 | 0.22 |
+|  | 7 | 2.87 | 13.7 | 0.21 |
+|  | 9 | 76.2 | 221 | 0.34 |
+| Ackermann 4, argument | 1 | 0.002 | 0.006 | 0.33 |
+|  | 2 | 13.2 | 9.51 | 1.4 |
+| Logistic map, steps | 10 | 0.016 | 0.010 | 1.6 |
+|  | 16 | 0.357 | 0.512 | 0.70 |
+|  | 20 | 7.55 | 12.6 | 0.60 |
+| Factorial, factors | 100 | 0.011 | 0.004 | 2.8 |
+|  | 1,000 | 0.114 | 0.034 | 3.4 |
+|  | 10,000 | 5.48 | 2.84 | 1.9 |
+| Fibonacci, sums | 1,000 | 0.035 | 0.014 | 2.5 |
+|  | 10,000 | 0.639 | 0.172 | 3.7 |
+|  | 100,000 | 22.9 | 15.0 | 1.5 |
+| Machin, places | 100 | 0.022 | 0.014 | 1.6 |
+|  | 1,000 | 0.349 | 0.154 | 2.3 |
+|  | 10,000 | 24.4 | 14.1 | 1.7 |
+| Lucas and Lehmer, bits | 500 | 0.158 | 0.082 | 1.9 |
+|  | 2,000 | 2.67 | 1.88 | 1.4 |
+|  | 8,000 | 73.4 | 67.3 | 1.1 |
+| Euclid, power | 100 | 0.011 | 0.012 | 0.92 |
+|  | 1,000 | 0.051 | 0.041 | 1.2 |
+|  | 10,000 | 1.17 | 0.869 | 1.3 |
 
 : Whole numbers. Times in milliseconds, measured as in the table before.
 
-GMP is faster in 17 of the 23 cases, and the geometric mean is 1.6. `integer` wins where numbers stay short, since one of up to 64 bits needs no memory of its own (Ackermann 3, 0.22 to 0.35), and where long numbers are multiplied (logistic map, 0.60 for 20 steps). It loses most, by a factor of up to 6.6, where a long number meets a short one or is changed a little many times, as in Ackermann 4, the factorial, Fibonacci's numbers and Euclid's algorithm. The programs for GMP change such a number in place there, while in Edoxa each result is a new number.
+GMP is faster in 16 of the 23 cases, and the geometric mean is 1.2. `integer` wins where numbers stay short, since one of up to 64 bits needs no memory of its own (Ackermann 3, 0.21 to 0.34), and where long numbers are multiplied (logistic map, 0.60 for 20 steps). It loses most, by a factor of up to 3.7, with numbers of a few hundred to a few thousand bits, as in the factorial and Fibonacci's numbers. The programs for GMP change such a number in place, while in Edoxa each result is a new number. There is one exception: the compiler sees that $2R$ in $2R+3$ is used only once, and the sum takes its place. With longer numbers the arithmetic counts more than the new numbers, and the factor falls to between 1.3 and 1.9 (Ackermann 4, the factorial, Fibonacci's numbers and Euclid's algorithm in their longest runs).
 
 What is left to gain in `creal` lies in the nodes of long loops, in time and in memory, not in the arithmetic of long numbers.
 

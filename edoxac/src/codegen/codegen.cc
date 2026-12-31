@@ -579,6 +579,7 @@ public:
   Value *Frame = nullptr;
   std::function<Function *(const PredDecl *, int)> CpsOf, DirectOf, TailOf;
   NativeOf NativeFor;
+  std::function<Function *(const std::string &, int)> IntegerOwn; // see Generator::integerOwn
 
   // What is known of the variables here. Term and Num: the slot is valid; a
   // number is then bound to it. Neither: the variable has not been used.
@@ -602,6 +603,9 @@ public:
   std::map<std::string, char> Nums;         // the variables that are numbers, and their kind
   std::map<std::string, unsigned> NumSlots;
   Counts Occurs;                            // in the whole clause
+  // The variables that hold a new integer, and the function that made each: a
+  // second occurrence, in the same function, is the last use of the number
+  std::map<std::string, Function *> NewIntegers;
   // For a block that undoes bindings (failBlock): where to go instead if there
   // are none, that is if Binds is still this number
   std::map<BasicBlock *, std::pair<int, BasicBlock *>> Clean;
@@ -1805,6 +1809,26 @@ public:
     return C;
   }
 
+  // Which of the two numbers of G, a sum or a difference, does nothing else use:
+  // 1 the first, 2 the second, 3 both? R * 2 in R * 2 + 3 is one, and the sum may
+  // take its place. Its variable occurs only here and where it was made, and that
+  // was in the same function: one that is entered again on backtracking would find
+  // the number changed.
+  int ownIntegers(const GoalP &G) {
+    int Own = 0;
+    for (int I = 0; I < 2; ++I) {
+      const TermP &A = G->Args[I];
+      if (A->K != Term::Var || Occurs[A->Name] != 2) {
+        continue;
+      }
+      auto It = NewIntegers.find(A->Name);
+      if (It != NewIntegers.end() && It->second == Builder.GetInsertBlock()->getParent()) {
+        Own |= 1 << I;
+      }
+    }
+    return Own;
+  }
+
   // A foreign native call whose results go to variables that nothing has used, or
   // are numbers that are known: $n, then a comparison for each known one; $b for a
   // test, which has no results. It binds nothing, so a failure has nothing to undo,
@@ -1832,6 +1856,13 @@ public:
         Vs.push_back(N.In[I] ? num(G->Args[I], N.In[I]) : build(G->Args[I]));
       }
     }
+    const std::string &Name = G->Pred->Foreign;
+    const bool Sum = Name == "edoxa_big_add" || Name == "edoxa_big_sub", Makes = Sum || Name == "edoxa_big_mul";
+    if (int Own = Sum && unused(G->Args[2]) ? ownIntegers(G) : 0) {
+      setTerm(G->Args[2]->Name, Builder.CreateCall(IntegerOwn(Name, Own), Vs));
+      NewIntegers[G->Args[2]->Name] = Builder.GetInsertBlock()->getParent();
+      return true;
+    }
     CallInst *Call = Builder.CreateCall(Test ? N.B : N.N, Vs);
     Call->setCallingConv(CallingConv::Tail);
     BasicBlock *Ok = newBlock("called");
@@ -1850,6 +1881,9 @@ public:
         Builder.SetInsertPoint(Same);
       } else {
         K == 'T' ? setTerm(A->Name, R) : setNum(A->Name, R);
+        if (Makes) {
+          NewIntegers[A->Name] = Builder.GetInsertBlock()->getParent();
+        }
       }
     }
     return true;
@@ -3023,6 +3057,7 @@ public:
     G.CpsOf = [this](const PredDecl *Q, int M) { return cpsOf(Q, M); };
     G.DirectOf = [this](const PredDecl *Q, int M) { return directOf(Q, M); };
     G.TailOf = [this](const PredDecl *Q, int M) { return tailOf(Q, M); };
+    G.IntegerOwn = [this](const std::string &Name, int Own) { return integerOwn(Name, Own); };
     G.NativeFor = [this](const PredDecl *Q, int M) -> Native * {
       auto It = Natives.find({Q, M});
       if (It != Natives.end()) {
@@ -3148,7 +3183,8 @@ public:
   // The operations of integer (lib/integers.edoxa) on two short ones, inline: an
   // integer that fits in 64 bits is a cell with tag T_INT. A result that does not
   // fit, and every other argument, goes to the runtime function C.
-  Function *inlineInteger(const std::string &Name, FunctionCallee C) {
+  // With Own (ownIntegers), C has it as its last argument.
+  Function *inlineInteger(const std::string &Name, FunctionCallee C, int Own = 0) {
     static const std::map<std::string, Intrinsic::ID> Operations = {{"edoxa_big_add", Intrinsic::sadd_with_overflow},
                                                                     {"edoxa_big_sub", Intrinsic::ssub_with_overflow},
                                                                     {"edoxa_big_mul", Intrinsic::smul_with_overflow}};
@@ -3161,8 +3197,8 @@ public:
     if (Op == Operations.end() && Cmp == Comparisons.end()) {
       return nullptr;
     }
-    Function *F = Function::Create(C.getFunctionType(), Function::InternalLinkage, "edoxa.inline." + Name,
-                                   TheModule.get());
+    FunctionType *Ty = Own ? FunctionType::get(i32Ty(), {ptrTy(), ptrTy(), ptrTy()}, false) : C.getFunctionType();
+    Function *F = Function::Create(Ty, Function::InternalLinkage, "edoxa.inline." + Name, TheModule.get());
     F->addFnAttr(Attribute::AlwaysInline);
     BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F), *Short = BasicBlock::Create(TheContext, "short", F);
     BasicBlock *Slow = BasicBlock::Create(TheContext, "slow", F);
@@ -3190,7 +3226,28 @@ public:
     for (auto &A : F->args()) {
       Args.push_back(&A);
     }
+    if (Own) {
+      Args.push_back(B.getInt32(Own));
+    }
     B.CreateRet(B.CreateCall(C, Args));
+    return F;
+  }
+
+  // integer(a, b) -> the sum or difference, with Own of the arguments to be used up
+  std::map<std::pair<std::string, int>, Function *> IntegerOwns;
+  Function *integerOwn(const std::string &Name, int Own) {
+    Function *&F = IntegerOwns[{Name, Own}];
+    if (!F) {
+      FunctionType *Ty = FunctionType::get(i32Ty(), {ptrTy(), ptrTy(), ptrTy(), i32Ty()}, false);
+      Function *Op = inlineInteger(Name, TheModule->getOrInsertFunction(Name + "_own", Ty), Own);
+      F = Function::Create(FunctionType::get(ptrTy(), {ptrTy(), ptrTy()}, false), Function::InternalLinkage,
+                           "edoxa.own." + Name, TheModule.get());
+      F->addFnAttr(Attribute::AlwaysInline);
+      IRBuilder<> B(BasicBlock::Create(TheContext, "entry", F));
+      Value *Out = B.CreateAlloca(ptrTy());
+      B.CreateCall(Op, {F->getArg(0), F->getArg(1), Out});
+      B.CreateRet(B.CreateLoad(ptrTy(), Out));
+    }
     return F;
   }
 

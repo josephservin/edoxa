@@ -34,7 +34,7 @@ for f in tests/*.k tests/*.edoxa examples/*.k examples/*.edoxa; do
   [ "$n" = functions_test ] && f=$(sh tests/opened.sh "$OUT/functions.d")
   if $EDOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
     case $n in
-    memory) args="--heap-mb 128" ;;  # needs gigabytes without a collector
+    memory | integers_in_place_test) args="--heap-mb 128" ;;  # needs gigabytes without a collector
     *) args= ;;
     esac
     limit "$OUT/$n" $args > "$OUT/$n.out" 2>&1 < /dev/null
@@ -51,7 +51,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test integer_test rational_test buffers_test nodes_test; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test integer_test integers_in_place_test rational_test buffers_test nodes_test; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8
