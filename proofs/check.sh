@@ -65,6 +65,17 @@ open Edoxa
 #print axioms Ball.split_spec
 #print axioms Ball.series_near
 #print axioms Ball.exp_sound
+#print axioms Ball.expLong_sound
+#print axioms Ball.table32
+#print axioms Ball.table1024
+#print axioms Ball.tableLog
+#print axioms Ball.tableInverses
+#print axioms Ball.high_near
+#print axioms Ball.part_near
+#print axioms Ball.zpow_near
+#print axioms Ball.reduced_near
+#print axioms Ball.middle_near
+#print axioms Ball.quick_fits
 #print axioms Ball.exp_ge
 #print axioms Ball.log_step
 #print axioms Ball.log_sound
@@ -186,7 +197,12 @@ if echo "$out" | tr ',[]' '\n\n\n' | grep -q -E "sorryAx|ofReduceBool|trustCompi
   echo "0 proved, 1 failed"; exit 1
 fi
 echo "$n proved, 0 failed"
-# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
+# The tables of exp: the same digits in the runtime and in Quick.lean (log 2 stands there with its lowest limb first)
+runtime=$(grep -v 'Log2\[' ../edoxac/runtime/quick_tables.h | grep -o '0x[0-9a-f]*' | cut -c3- | tr -d '\n')
+runtime=$runtime$(grep 'Log2\[' ../edoxac/runtime/quick_tables.h | grep -o '0x[0-9a-f]*' | cut -c3- | awk '{ s = $0 s } END { print s }')
+model=$(sed '/^def high/,$d' EdoxaProofs/Quick.lean | grep -o '0x[0-9a-f]*' | cut -c3- | tr -d '\n')
+[ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/quick_tables.h and EdoxaProofs/Quick.lean differ"; exit 1; }
+# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
   mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa slots.edoxa exacts.edoxa tells.edoxa .lake/balls.d/ || exit 1
   sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \

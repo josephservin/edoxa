@@ -12,6 +12,7 @@
 // copies outside the heap (get, termOf).
 #include "ball128.h"
 #include "mag.h"
+#include "quick.h"
 #include "rt.h"
 
 #include <algorithm>
@@ -832,11 +833,13 @@ namespace {
   EDOXA_FN name(edoxaTerm **a) { return edoxa_unify(a[2], termOf(functions::compute(f, getBall(a[0]), edoxa_int_value(deref(a[1]))), a[0])); }
 FUNCTION(edoxa_ball_sqrt, 'v')
 FUNCTION(edoxa_ball_exp, 'e')
+FUNCTION(edoxa_ball_exp_long, 'E')
 FUNCTION(edoxa_ball_log, 'l')
 FUNCTION(edoxa_ball_sin, 's')
 FUNCTION(edoxa_ball_cos, 'c')
 FUNCTION(edoxa_ball_arctan, 'a')
 FUNCTION(edoxa_ball_exp_pieces, 'P')
+FUNCTION(edoxa_ball_exp_part, 'T')
 FUNCTION(edoxa_ball_sin_pieces, 'S')
 FUNCTION(edoxa_ball_cos_pieces, 'C')
 #undef FUNCTION

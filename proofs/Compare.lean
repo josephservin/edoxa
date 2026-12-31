@@ -25,6 +25,7 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "max" => some (max x y p)
   | "sqrt" => some (sqrt x p)
   | "exp" => some (exp x p)
+  | "epart" => some (.ok { m := expPart x.m.toNat, r := 20, e := -126 })
   | "log" => some (log x p)
   | "sin" => some (sin x p)
   | "cos" => some (cos x p)

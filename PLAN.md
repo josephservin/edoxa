@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-31 FLINT with Arb takes part too: `creal` takes 1.1 times its time in the mean (0.17 to 11; most lost with `exp` of few places, 4.5 microseconds against 0.4), `integer` 1.7 times (0.74 to 3.7).* *Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.5 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
+*Since 2026-12-31 FLINT with Arb takes part too: `creal` takes as long in the mean (0.17 to 4.4; before `exp` with few places was built it was 1.1, up to 11), `integer` 1.7 times (0.74 to 3.7).* *Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.5 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1336,7 +1336,7 @@ The Hilbert matrix with 40 rows gains too (10.7 ms, iRRAM 13.5). All of `creal` 
 
 ### The functions with few places
 
-*Status: designed 2026-12-31 with a prototype of `exp` ([quick.h](dokumentation/prototypes/quick_functions/quick.h)); not built. Asked for by the user after the comparison with Arb.*
+*Status: designed 2026-12-31 with a prototype of `exp` ([quick.h](dokumentation/prototypes/quick_functions/quick.h)). Step 1, `exp`, is built and proved; steps 2 and 3 are open. Asked for by the user after the comparison with Arb.*
 
 **Where it stands.** Nanoseconds for one call, in a sum of 1,000 of them with `creal` (less than 100 of these are for the sum), and in Arb by itself with 96 bits:
 
@@ -1377,7 +1377,7 @@ With 50 places nothing is gained, since the run then needs more than 120 bits. A
 
 **Steps**
 
-1. `exp` in `runtime/quick.h`, called by `functions::exp`; with the model and the proof.
+1. `exp` in `runtime/quick.h`, called by `functions::exp`; with the model and the proof. *Done 2026-12-31.* 40 ns by itself; in a sum with 20 places 4,750 → 500 ns, `log` 11,800 → 6,700; Simpson with 1,000 double pieces 9.1 → 1.6 ms (iRRAM 9.5, Arb 0.88). In the race `creal` takes 0.71 times the time of iRRAM (0.80 before) and as long as Arb (1.1 before). `proofs/EdoxaProofs/Quick.lean`: `exp_sound`, the tables (computed again by the kernel), `quick_fits` (128 bits are enough); e^t is wrong by less than 13 units, and the ball has 20. `proofs/check.sh` compares the balls, e^t before rounding, and the digits of the tables. `tests/quick_test.cc` compares with Arb, by hand. The library's own text stays the way for more bits (`expLong`), and `functions_test` checks that the two ways meet.
 2. `sin` and `cos`; then `log`; then `arctan`, each with model and proof.
 3. The same with 256 bits, for 30 to 65 places, if the first two steps give what the prototype says.
 

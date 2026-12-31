@@ -8,7 +8,7 @@ with whole numbers by binary splitting; the product of all these is squared S ti
 * `terms_spec`, `prod_le`   with the number of terms taken, the last one is at most 2^-w
 * `series_near`     what is missing after n terms is no more than the last one, for abs x <= 1
 * `pieces_sound`    the product over the pieces
-* `exp_sound`       **if x is in the ball a, and `exp` of a gives a ball, then e^x is in it**
+* `expLong_sound`   **if x is in the ball a, and `expLong` of a gives a ball, then e^x is in it**
 
 The theorems hold in every ordered field with a function e for which `IsExp` holds: e (x + y) = e x * e y, and for abs x <= 1 the sums 1 + x + x^2/2! + ...
 come as close to e x as one likes. That the real numbers have one is well known, and not shown here. `Compare.lean` compares `exp` with the library.
@@ -97,8 +97,8 @@ def expMiddle (x : Ball) (p : Int) : Result Ball :=
 def expRest (x : Ball) (p : Int) : Result Ball :=
   if x.r = 0 then .ok (lit 1) else add (lit 1) { m := 0, r := x.r, e := x.e + 1 } p
 
-/-- `exp`. -/
-def exp (x : Ball) (p : Int) : Result Ball :=
+/-- `exp` for any number of bits. For few of them Quick.lean has another way to the middle. -/
+def expLong (x : Ball) (p : Int) : Result Ball :=
   if 0 < len x.r + x.e then .error .tooFew
   else if 61 < len x.m.natAbs + x.e then .error .tooLarge
   else do
@@ -585,18 +585,9 @@ theorem middle_sound {e : K → K} (he : IsExp e) {x : Ball} {p : Int} (hp : 0 <
   rw [z]
   exact squared_sound he s.toNat b r
 
-/-- **The ball of `exp` holds e^x**, for each x in the ball it was given. -/
-theorem exp_sound {e : K → K} (he : IsExp e) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : exp a p = .ok c) :
-    Holds (e x) c := by
-  unfold exp at r
-  split at r
-  · cases r
-  next r1 =>
-  split at r
-  · cases r
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  obtain ⟨d, hd, r⟩ := bind_ok r
-  have m := middle_sound he hp hz
+/-- From the middle of the ball to all of it. -/
+theorem rest_sound {e : K → K} (he : IsExp e) {x : K} {a z d c : Ball} {p : Int} (r1 : ¬ 0 < len a.r + a.e) (hx : Holds x a)
+    (m : Holds (e ((a.m : K) * 2 ^ a.e)) z) (hd : expRest a p = .ok d) (r : mul z d p = .ok c) : Holds (e x) c := by
   have t1 : ((a.r : Int) : K) * 2 ^ a.e ≤ 1 := by
     have l := lt_len a.r
     have l0 := len_nonneg a.r
@@ -626,6 +617,20 @@ theorem exp_sound {e : K → K} (he : IsExp e) {x : K} {a c : Ball} {p : Int} (h
       rwa [show 1 + (e (x - (a.m : K) * 2 ^ a.e) - 1) = e (x - (a.m : K) * 2 ^ a.e) by grind] at this
   have := mul_sound m hd r
   rwa [← he.add, show (a.m : K) * 2 ^ a.e + (x - (a.m : K) * 2 ^ a.e) = x by grind] at this
+
+/-- **The ball of `exp` holds e^x**, for each x in the ball it was given. -/
+theorem expLong_sound {e : K → K} (he : IsExp e) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : expLong a p = .ok c) :
+    Holds (e x) c := by
+  unfold expLong at r
+  split at r
+  · cases r
+  next r1 =>
+  split at r
+  · cases r
+  obtain ⟨z, hz, r⟩ := bind_ok r
+  obtain ⟨d, hd, r⟩ := bind_ok r
+  have m := middle_sound he hp hz
+  exact rest_sound he r1 hx m hd r
 
 end
 end Edoxa.Ball

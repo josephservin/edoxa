@@ -156,7 +156,7 @@ Ball expPieces(Big y, bool negative, int64_t a, int64_t w) {
   }
   return z;
 }
-Ball exp(const Ball &x, int64_t p) {
+Ball expLong(const Ball &x, int64_t p) { // exp_here of the library
   const With all{p};
   const int64_t b = length(x.m) + x.e;
   if (lengthOf(x.r) + x.e > 0) {
@@ -183,6 +183,19 @@ Ball exp(const Ball &x, int64_t p) {
     }
   }
   return all.mul(z, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
+}
+
+Ball exp(const Ball &x, int64_t p) {
+  Ball128 a, z, c, y;
+  if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::exp(a, p, z)) {
+    return expLong(x, p);
+  }
+  const Ball128 one = ball128::whole(1);
+  if ((!a.r || ball128::add(one, {0, a.r, a.e + 1, false}, false, p, c)) && ball128::multiply(z, a.r ? c : one, p, y)) {
+    return longOf(y);
+  }
+  const With all{p};
+  return all.mul(longOf(z), x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
 }
 
 // sin_pieces: for y = Y / 2^v < 2^-a, from the angle 0
@@ -338,9 +351,14 @@ Ball compute(char f, const Ball &x, int64_t p) {
   switch (f) {
   case 'v': return sqrt(x, p);
   case 'e': return exp(x, p);
+  case 'E': return expLong(x, p);
   case 'l': return log(x, p);
   case 'a': return arctan(x, p);
   case 'p': return pi(p);
+  case 'T': { // e^t with its error by itself, t = X / 2^128, for the comparison with the proof
+    const Mag &m = x.m.m;
+    return longOf({quick::expPart((m.size() > 1 ? (Wide)m[1] << 64 : 0) | (m.empty() ? 0 : m[0])), quick::Error, -126, false});
+  }
   case 'P': return expPieces(magnitude(x), x.m.neg, x.e, p);
   }
   Ball s, c;

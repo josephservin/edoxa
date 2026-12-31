@@ -4,6 +4,7 @@
 -- the library calls for up to 2048 bits, as here: tests/functions_test.edoxa compares these two.   Arguments: how many, and a seed
 module balls.
 accumulate precise_open, integers, processes, lists.
+extern runtime { func exp_part  precise -> int -> precise = "edoxa_ball_exp_part". }
 func next  int -> int.                                          -- a simple random sequence
 next S = (S * 1103515245 + 12345) mod 2147483648.
 func long  int -> int -> integer.                                -- about 24 bits for each step
@@ -25,6 +26,20 @@ func sized  int -> precise -> precise.
 sized S (ball M _ _) = ball M R E :-
     S1 = next S, L = bit_length M, E = pick S 105 - 40 - L, K = pick S1 4, J = pick (next S1) 60,
     R = (if K = 0 then big 0 else if K = 1 then big J else shift (big (J + 1)) (max 0 (min (~ E - 6 - J) (L - 5)))).
+
+-- An argument for the way of exp with few bits (runtime/quick.h): short, or next to a multiple of log 2, where the reduction may go wrong
+func few  int -> precise -> precise.
+few S (ball _ R _) = ball M R1 E :-
+    S1 = next S, S2 = next S1, S3 = next S2, N = long S1 (pick S 4),
+    ( pick S1 3 = 0 -> K = pick S2 (if pick S3 2 = 0 then 40 else 900000), E = ~ 100, L = big K * log_2 + big (pick S3 7 - 3)
+    ; L = N, E = pick S2 45 - 24 - bit_length N ),
+    M = (if pick S3 2 = 0 then L else ~ L), R1 = (if pick S 3 = 0 then R mod big 4294967296 else big (pick S3 3)).
+
+-- With exp's few bits by themselves, before anything is rounded: t < 23/32, with 128 digits
+type parts  int -> int -> precise -> o.
+parts P S0 Y :-
+    S1 = next S0, T = ball (long S1 5 mod shift (big 23) 123) zero (~ 128),
+    line "epart" P T Y, run (z\ z = exp_part T P).
 
 -- exp_pieces by itself: a mistake there is too small to be seen in most results of exp. A number below 2^-A, with W bits
 type pieces  int -> int -> precise -> int -> o.
@@ -69,7 +84,7 @@ rounds N S0 :-
       line "div" P X Y, run (z\ z = ball_div X Y P),
       line "min" P X Y, run (z\ precision P => z = min X Y), line "max" P X Y, run (z\ precision P => z = max X Y),
       line "sqrt" P X Y, run (z\ precision P => z = sqrt X), line "sqrt" P Y X, run (z\ precision P => z = sqrt Y),
-      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
+      line "exp" P X Y, run (z\ precision P => z = exp X), sized S1 X = V, line "exp" P V Y, run (z\ precision P => z = exp V), few S3 X = U, F = (if pick S1 5 = 0 then 110 + pick S2 6 else 4 + pick S1 109), line "exp" F U Y, run (z\ precision F => z = exp U), parts P S3 Y, positive S2 X = L, line "log" P L Y, run (z\ precision P => z = log L), ( N mod 100 = 0 -> T = X ; T = V ),                  -- some angles are huge
       line "sin" P T Y, run (z\ precision P => z = sin T), line "cos" P T Y, run (z\ precision P => z = cos T), angles (16 + P) (8 + pick S1 30) V, pieces (16 + P) (16 + pick S1 30) V (pick S3 2 * 2 - 1),
       line "arctan" P V Y, run (z\ precision P => z = arctan V), line "arctan" P Y X, run (z\ precision P => z = arctan Y), nears (P + 10) (1 + pick S1 150) V,
       -- close to 0, about where the short way begins, and far below
