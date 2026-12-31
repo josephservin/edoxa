@@ -1,0 +1,2 @@
+kinds_wrong.edoxa:3: error: ambiguous kind shape: kind_a.shape or kind_b.shape
+kinds_wrong.edoxa:5: error: undefined kind kind_c.shape (the module kind_c is not accumulated here)

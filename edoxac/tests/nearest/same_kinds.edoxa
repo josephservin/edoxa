@@ -1,0 +1,43 @@
+-- Public kinds of one name in several modules: two that are accumulated, and one of the program
+-- itself beside one of the library.
+module same_kinds.
+accumulate kind_a, kind_b, schedules, hybrid, bratman, bdi_cycle, processes, json.
+
+type p  kind_a.shape -> o.
+p S :- area_a S A, print A, nl.
+type q  kind_b.shape int -> o.
+q S :- first_b S X, print X, nl.
+
+measure sized.                          -- a macro means the kind of its own module
+
+-- the nearest one: these are the kinds of this module
+kind outcome ::= won int | lost.
+kind agent ::= smith | jones.
+typeabbrev pairs (list (pair agent outcome)).
+type say  outcome -> o.
+say (won N) :- print "won ", print N, nl.
+say lost :- print "lost", nl.
+type ended  processes.outcome -> o.
+ended finished :- print "finished", nl.
+ended (failed _) :- print "failed", nl.
+ended cancelled :- print "cancelled", nl.
+type all  pairs -> o.
+all [].
+all [pr A O | Ps] :- print A, print " ", say O, all Ps.
+
+-- a block makes an agent of the module agents
+kind prop ::= wet | dry.
+agent gardener : prop {
+    believe wet.
+    desire d when dry.
+}
+type name  agents.agent prop -> string -> o.
+name K N :- agent_name K N.
+
+type main  o.
+main :-
+    p (round 2), sized (round 3), q (many [round 7]),
+    all [pr smith (won 3), pr jones lost],
+    start fail P, await P O, ended O,
+    gardener K, name K N, print N, nl,
+    to_json (won 5) J, print J, nl.

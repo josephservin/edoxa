@@ -1,0 +1,6 @@
+module kind_a.
+kind shape ::= round int | flat.
+type area_a  shape -> int -> o.
+area_a (round R) A :- A is 3 * R * R.
+area_a flat 0.
+macro measure P { type P  shape -> o. P S :- area_a S A, print #P, print " ", print A, nl. }

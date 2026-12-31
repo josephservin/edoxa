@@ -1,0 +1,5 @@
+module kinds_builtin.
+accumulate kind_a.
+kind list ::= empty.
+type main  o.
+main.

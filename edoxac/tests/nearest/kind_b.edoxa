@@ -1,0 +1,5 @@
+module kind_b.
+kind shape A ::= round A | many (list (shape A)).
+type first_b  shape A -> A -> o.
+first_b (round X) X.
+first_b (many [S | _]) X :- first_b S X.

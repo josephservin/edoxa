@@ -170,7 +170,11 @@ accumulate lists, kelsen.
   - norms, and system blocks: `kelsen`;
   - model blocks: `ihl`.
 
-There is one global namespace for kinds, except private ones (below). A predicate, function or constructor
+Modules can have kinds of the same name. A name means the kind of the module itself, else the one that is visible.
+If two are visible, it is an error, "ambiguous kind task: schedules.task or bratman.task", and the
+name is written with its module (below). In messages such kinds always have their module. The kinds of
+`builtin`, as `list` or `int`, have their names for themselves; only a private kind can share them. A kind whose name no
+other module has can be used without accumulating its module. A predicate, function or constructor
 name may be overloaded by type; the type checker selects the one reading
 that type-checks (§15).
 
@@ -236,8 +240,7 @@ private func weight  person -> int.
 `private accumulate lists.` is for what a module needs only inside: a module that accumulates this one
 does not get `lists` with it, neither its predicates nor its macros, and can use the names for itself.
 Public macros of the module can still use them in their bodies. If a module accumulates `lists` both
-ways, it is for all. Kinds are not hidden by this: except private ones, they have one namespace for
-the whole program.
+ways, it is for all. A kind is hidden by this only if other modules have a kind of the same name.
 
 A **private constructor** of a public kind hides how a value is made:
 

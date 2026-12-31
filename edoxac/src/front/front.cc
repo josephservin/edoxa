@@ -1596,13 +1596,13 @@ public:
       error(L, "bad proposition type " + S.PropType->str());
       return;
     }
-    addPred(S.Name, Type::pred({Type::con("lorder", {Prop})}), L, "", {}, Det::Det, false);
+    addPred(S.Name, Type::pred({Type::con("kelsen.lorder", {Prop})}), L, "", {}, Det::Det, false);
     Clauses.push_back({Term::app(S.Name, {orderTerm(S.Norms, S.Name, L)}, L), L});
     // name_model Ks F M :- name O, kelsen_model O Ks F M.   (the system as an
     // IHL model, for the agents Ks)
     std::string Mdl = S.Name + "_model";
     addPred(Mdl,
-            Type::pred({Type::con("list", {Type::con("agent", {Prop})}), Type::con("kframe"), Type::con("ihl_model")}),
+            Type::pred({Type::con("list", {Type::con("agents.agent", {Prop})}), Type::con("kelsen.kframe"), Type::con("ihl.ihl_model")}),
             L, "", {}, Det::Det, false);
     TermP OV = Term::var("O", L), KsV = Term::var("Ks", L), FV = Term::var("F", L), MV = Term::var("M", L);
     Clauses.push_back({Term::app(":-", {Term::app(Mdl, {KsV, FV, MV}, L),
@@ -1900,14 +1900,14 @@ public:
       }
       States.push_back(Term::app("kstate", {str(S.Name, L), mkList(WTs, nullptr, L), prs(Same), prs(Sees), prs(Val)}, L));
     }
-    addPred(Mo.Name, Type::pred({Type::con("ihl_model")}), L, "", {}, Det::Det, false);
+    addPred(Mo.Name, Type::pred({Type::con("ihl.ihl_model")}), L, "", {}, Det::Det, false);
     Clauses.push_back({Term::app(Mo.Name, {Term::app("ihl", {mkList(Order, nullptr, L), mkList(States, nullptr, L),
                                                                prs(Mo.Nominals)},
                                                      L)},
                                  L),
                        L});
     std::string FN = Mo.Name + "_formula";
-    addPred(FN, Type::pred({Type::con("string"), Type::con("ihf")}), L, "", {}, Det::Det, false);
+    addPred(FN, Type::pred({Type::con("string"), Type::con("ihl.ihf")}), L, "", {}, Det::Det, false);
     for (auto &F : Mo.Formulas) {
       Clauses.push_back({Term::app(FN, {str(F.first, L), F.second}, L), L});
     }
@@ -2447,7 +2447,7 @@ public:
       error(L, "bad proposition type " + A.PropType->str());
       return;
     }
-    TypeP AgentT = Type::con("agent", {Prop});
+    TypeP AgentT = Type::con("agents.agent", {Prop});
     addPred(A.Name, Type::pred({AgentT}), L, "", {}, Det::Det, false);
     auto items = [&](const std::vector<std::pair<std::string, TermP>> &Xs) {
       std::vector<TermP> Out;
@@ -2482,8 +2482,8 @@ public:
     // name_methods Ms.   name_mind M :- name K, name_methods Ms, M = mind K Ms [].
     if (!A.Methods.empty()) {
       std::string Ms = A.Name + "_methods", Mind = A.Name + "_mind";
-      addPred(Ms, Type::pred({Type::con("list", {Type::con("method", {Prop})})}), L, "", {}, Det::Det, false);
-      addPred(Mind, Type::pred({Type::con("mind", {Prop})}), L, "", {}, Det::Det, false);
+      addPred(Ms, Type::pred({Type::con("list", {Type::con("bratman.method", {Prop})})}), L, "", {}, Det::Det, false);
+      addPred(Mind, Type::pred({Type::con("bratman.mind", {Prop})}), L, "", {}, Det::Det, false);
       clause(Term::app(Ms, {items(A.Methods)}, L), nullptr);
       TermP KV = Term::var("K", L), MsV = Term::var("Ms", L), MV = Term::var("M", L);
       clause(Term::app(Mind, {MV}, L),
@@ -2494,7 +2494,7 @@ public:
     // of the one before, changed by the moment's own
     if (!A.Moments.empty()) {
       std::string Tl = A.Name + "_timeline";
-      addPred(Tl, Type::pred({Type::con("list", {Type::con("moment", {Prop})})}), L, "", {}, Det::Det, false);
+      addPred(Tl, Type::pred({Type::con("list", {Type::con("hybrid.moment", {Prop})})}), L, "", {}, Det::Det, false);
       auto W = A.Beliefs;
       std::vector<TermP> Ms;
       for (auto &Mo : A.Moments) {
@@ -2511,7 +2511,7 @@ public:
     // name_order O :- s1 O1, ..., merge_orders [Own, O1, ...] O.
     if (!A.Norms.empty() || !A.Obeys.empty()) {
       std::string Ord = A.Name + "_order";
-      addPred(Ord, Type::pred({Type::con("lorder", {Prop})}), L, "", {}, Det::Det, false);
+      addPred(Ord, Type::pred({Type::con("kelsen.lorder", {Prop})}), L, "", {}, Det::Det, false);
       std::vector<TermP> Gs, Os{orderTerm(A.Norms, A.Name, L)};
       for (size_t I = 0; I < A.Obeys.size(); ++I) {
         TermP OV = Term::var("O" + std::to_string(I + 1), L);
@@ -2523,7 +2523,7 @@ public:
       clause(Term::app(Ord, {OV}, L), conj(Gs));
       // name_model F M :- name K, name_order O, kelsen_model O [K] F M.
       std::string Mdl = A.Name + "_model";
-      addPred(Mdl, Type::pred({Type::con("kframe"), Type::con("ihl_model")}), L, "", {}, Det::Det, false);
+      addPred(Mdl, Type::pred({Type::con("kelsen.kframe"), Type::con("ihl.ihl_model")}), L, "", {}, Det::Det, false);
       TermP KV = Term::var("K", L), FV = Term::var("F", L), MV = Term::var("M", L), OV2 = Term::var("O", L);
       clause(Term::app(Mdl, {FV, MV}, L),
              conj({Term::app(A.Name, {KV}, L), Term::app(Ord, {OV2}, L),

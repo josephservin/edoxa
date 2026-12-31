@@ -169,7 +169,7 @@ std::string PredDecl::id() const {
 
 TypeDef *Module::findType(const std::string &N, size_t Arity) const {
   for (auto &T : Types) {
-    if (T->Name == N && T->Params.size() == Arity) {
+    if ((T->Name == N || T->Name == Name + "." + N) && T->Params.size() == Arity) {
       return T.get();
     }
   }

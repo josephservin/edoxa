@@ -69,7 +69,7 @@ struct TypeDef {
   TypeP EquivTo;
   bool Exported = false;
   bool CtorsExported = false; // false for abstract exports
-  bool Private = false; // known in its module only. After resolution Name is module.name
+  bool Private = false; // known in its module only. After resolution Name is module.name, as for public kinds of one name in several modules
   bool Incomparable = false; // incomparable t: = and the standard order say nothing of its terms
   // literals f, g, h: the functions that make a number of the type from an int, from digits and an exponent, from many digits
   struct PredDecl *OfInt = nullptr, *OfDecimal = nullptr, *OfDigits = nullptr;

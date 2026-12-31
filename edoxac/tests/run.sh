@@ -193,12 +193,12 @@ check warn_cases "$OUT/warn_cases.out" tests/expected/warn_cases.out
 } > "$OUT/classic.out" 2>&1
 check classic "$OUT/classic.out" tests/expected/classic.out
 # names that are declared in several modules, and private ones
-for n in nearest nearest_macro qualified private opaque hygiene hidden hidden_both unused; do
+for n in nearest nearest_macro qualified private opaque hygiene hidden hidden_both unused same_kinds; do
   $EDOXAC tests/nearest/$n.edoxa -o "$OUT/$n" 2>&1 | sed "s|^tests/nearest/||" > "$OUT/$n.out"
   limit "$OUT/$n" >> "$OUT/$n.out" 2>&1
   check $n "$OUT/$n.out" tests/expected/$n.out
 done
-for n in nearest_wrong hygiene_wrong hygiene_twice qualified_wrong qualified_types qualified_names private_wrong hidden_wrong library_wrong opaque_wrong opaque_types opaque_open opaque_twice opaque_cases; do
+for n in nearest_wrong hygiene_wrong hygiene_twice qualified_wrong qualified_types qualified_names private_wrong hidden_wrong library_wrong opaque_wrong opaque_types opaque_open opaque_twice opaque_cases kinds_wrong kinds_types kinds_builtin; do
   $EDOXAC tests/nearest/$n.edoxa --check 2>&1 | sed "s|^tests/nearest/||" > "$OUT/$n.out"
   check $n "$OUT/$n.out" tests/expected/$n.out
 done

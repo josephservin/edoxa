@@ -1,0 +1,7 @@
+-- Two kinds of one name are two kinds
+module kinds_types.
+accumulate kind_a, kind_b.
+type r  kind_a.shape -> o.
+r _.
+type main  o.
+main :- r (many [round 1]).

@@ -2,8 +2,9 @@
 //
 // A kind is a type constructor (kind tree type -> type). A constant declared
 // with a type whose result is a kind is a constructor of that kind
-// (type node tree A -> A -> tree A -> tree A). Kinds have one global
-// namespace. A module sees its own declarations and those of every module it
+// (type node tree A -> A -> tree A -> tree A). If two modules of the program
+// declare public kinds of one name, each has the name module.kind in the table
+// of kinds, as a private kind has. A module sees its own declarations and those of every module it
 // accumulates, transitively (lambdaProlog's accumulate), except the private ones.
 #include "check/check.h"
 #include "logger/logger.h"
@@ -13,6 +14,7 @@
 #include <iterator>
 
 static std::map<std::string, TypeDef *> TypeTable;
+static std::map<std::string, std::vector<TypeDef *>> Shared; // the names of public kinds of several modules
 static std::map<const Module *, Scope> Scopes;
 
 TypeDef *typeDefByName(const std::string &Q) {
@@ -183,7 +185,8 @@ public:
 
   // The kinds in T, a type of the module M. A private kind has the name module.kind in the
   // table, and is meant by its name alone in its module and in the macros of the module; a.shape is
-  // the kind shape, if the module a declares it and is visible
+  // the kind shape, if the module a declares it and is visible. A public kind whose name other modules
+  // have too is meant by its name alone in its module, and where no other of them is visible
   void kinds(const TypeP &T, const Module &M, const std::string &File, int Line) {
     for (auto &A : T->Args) {
       kinds(A, M, File, Line);
@@ -208,10 +211,30 @@ public:
     std::string Mod, Plain, Why;
     bool Split = splitName(T->Name, Mod, Plain);
     TypeDef *D = typeDefByName(T->Name);
-    if (D && (!D->Private || D->Module == M.Name || (T->Of && D->Module == *T->Of))) {
+    if (auto It = Shared.find(T->Name); It != Shared.end()) {
+      const Scope *Macro = T->Of ? scopeNamed(*T->Of) : nullptr; // a macro means what its module sees
+      std::vector<std::string> Seen, All;
+      for (TypeDef *X : It->second) {
+        All.push_back(X->Name);
+        if ((Macro ? Macro->Modules : Modules).count(X->Module)) {
+          Seen.push_back(X->Name);
+        }
+      }
+      if (Seen.size() == 1) {
+        T->Name = Seen[0];
+        return;
+      }
+      std::string Which;
+      for (auto &N : Seen.empty() ? All : Seen) {
+        Which += (Which.empty() ? "" : " or ") + N;
+      }
+      Why = Seen.empty() ? "undefined kind " + T->Name + " (" + Which + ": not accumulated here)"
+                         : "ambiguous kind " + T->Name + ": " + Which;
+    } else if (D && Split && !D->Private && !Modules.count(Mod)) {
+      Why = "undefined kind " + T->Name + " (the module " + Mod + " is not accumulated here)";
+    } else if (D && (!D->Private || D->Module == M.Name || (T->Of && D->Module == *T->Of))) {
       return;
-    }
-    if (D) {
+    } else if (D) {
       Why = privateIn(Plain, Mod, D->File, D->Line);
     } else if (Split) {
       D = typeDefByName(Plain);
@@ -401,8 +424,17 @@ public:
   }
 
   bool run() {
+    std::map<std::string, std::set<const Module *>> Public;
     for (auto &M : P.Modules) {
       for (auto &T : M->Types) {
+        if (!T->Private) {
+          Public[T->Name].insert(M.get());
+        }
+      }
+    }
+    for (auto &M : P.Modules) {
+      for (auto &T : M->Types) {
+        const std::string Name = T->Name;
         if (T->Private) {
           if (std::any_of(M->Types.begin(), M->Types.end(), [&](auto &O) { return O != T && O->Name == T->Name; })) {
             LogErrorAt(T->File, T->Line, "kind " + T->Name + " is declared twice");
@@ -410,9 +442,23 @@ public:
           }
           T->Name = M->Name + "." + T->Name;
         }
-        if (TypeTable.count(T->Name)) {
-          LogErrorAt(T->File, T->Line, "kind " + T->Name + " is declared in two modules");
+        const auto &Of = Public[Name];
+        bool Several = !T->Private && Of.size() > 1;
+        if (Several && M->Name != "builtin" &&
+            std::any_of(Of.begin(), Of.end(), [](const Module *X) { return X->Name == "builtin"; })) {
+          LogErrorAt(T->File, T->Line, "kind " + Name + " is built in; a private kind can have this name");
           continue;
+        }
+        Several &= M->Name != "builtin";
+        if (Several) {
+          T->Name = M->Name + "." + Name;
+        }
+        if (TypeTable.count(T->Name)) {
+          LogErrorAt(T->File, T->Line, "kind " + Name + " is declared twice");
+          continue;
+        }
+        if (Several) {
+          Shared[Name].push_back(T.get());
         }
         TypeTable[T->Name] = T.get();
       }

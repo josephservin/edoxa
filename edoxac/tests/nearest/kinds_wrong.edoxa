@@ -1,0 +1,8 @@
+module kinds_wrong.
+accumulate kind_a, kind_b.
+type p  shape -> o.
+p _.
+type q  kind_c.shape -> o.
+q _.
+type main  o.
+main.

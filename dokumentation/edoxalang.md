@@ -484,6 +484,8 @@ How it works:
   file. If two accumulated modules have it, the call is reported as ambiguous.
 - **To say which one:** `lists.member(X, L)`, the module, a point and the name, without
   spaces, is always the `member` of `lists`.
+- **Kinds too:** two modules can each have a kind `outcome`. In a file with its own `outcome` the name means that one; if
+  two others are visible, write `processes.outcome`.
 - **What does not become visible:** what is declared with `private type`,
   `private func`, `private kind` or `private macro`. It is for the module itself, and other files can use
   the same names for something else. A kind can also be public and its constructors private: then
