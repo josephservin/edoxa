@@ -1,5 +1,5 @@
 /-
-`sin` and `cos` of `precise` for up to 112 bits (edoxac/runtime/quick.h), and `sin` and `cos` for all.
+`sin` and `cos` of `precise` for up to 112 bits (edoxac/runtime/quick.h). QuickTrig256.lean goes on to 244 bits, and has `sin` and `cos` for all.
 
 x = k pi/2 +- t with t at most a little more than pi/4, and t = i/32 + j/1024 + u with u < 2^-10. Sines and cosines of i/32 and j/1024 stand in tables,
 sin u is a sum of 5 terms, and cos u = 1 - 2 sin^2 (u/2). As in Quick.lean, all is computed with whole numbers, 128 bits behind the point.
@@ -10,7 +10,6 @@ sin u is a sum of 5 terms, and cos u = 1 - 2 sin^2 (u/2). As in Quick.lean, all 
 * `trigPart_near`  sin t and cos t
 * `turns`          k quarter turns
 * `trig_near`      sin x and cos x for the middle of a ball
-* `sinCos_sound`, `sin_sound`, `cos_sound`   **if x is in the ball a, and `sin` (`cos`) of a gives a ball, then sin x (cos x) is in it**
 * `trig_fits`      nothing is longer than the 128 bits it has in the runtime, and no difference is negative
 -/
 import EdoxaProofs.Quick
@@ -111,23 +110,11 @@ def quickTrig (x : Ball) (p : Int) : Option (Ball × Ball) :=
     else none
   else none
 
-/-- `sin_cos`. -/
-def sinCos (x : Ball) (p : Int) : Result (Ball × Ball) :=
-  match quickTrig x p with
-  | some z => if 0 < len x.r + x.e then .error .tooFew else do
-    let s ← round z.1 (p + 8)
-    let c ← round z.2 (p + 8)
-    trigRest x (s, c) p
-  | none => sinCosLong x p
-
-def sin (x : Ball) (p : Int) : Result Ball := do add (← sinCos x p).1 (lit 0) p
-def cos (x : Ball) (p : Int) : Result Ball := do add (← sinCos x p).2 (lit 0) p
-
 /-! ### The tables -/
 
 /-- Is the ball between a / 2^s and b / 2^s? -/
 def inBand (c : Ball) (a b : Int) (s : Nat) : Bool :=
-  decide (-300 ≤ c.e ∧ a * 2 ^ (300 - s) ≤ (c.m - c.r) * 2 ^ (c.e + 300).toNat ∧ (c.m + c.r) * 2 ^ (c.e + 300).toNat ≤ b * 2 ^ (300 - s) ∧ s ≤ 300)
+  decide (-400 ≤ c.e ∧ a * 2 ^ (400 - s) ≤ (c.m - c.r) * 2 ^ (c.e + 400).toNat ∧ (c.m + c.r) * 2 ^ (c.e + 400).toNat ≤ b * 2 ^ (400 - s) ∧ s ≤ 400)
 
 /-- Are the two balls between these numbers? -/
 def bothIn (r : Result (Ball × Ball)) (a1 b1 a2 b2 : Int) (s : Nat) : Bool := match r with
@@ -156,20 +143,20 @@ theorem inBand_sound {v : K} {c : Ball} (hv : Holds v c) {a b : Int} {s : Nat} (
   have t := _root_.of_decide_eq_true t
   obtain ⟨t0, t1, t2, t3⟩ := t
   unfold Holds at hv
-  obtain ⟨n, hn⟩ : ∃ n : Nat, c.e = n - (300 : Nat) := ⟨(c.e + 300).toNat, by omega⟩
-  rw [show (c.e + 300).toNat = n by omega] at t1 t2
+  obtain ⟨n, hn⟩ : ∃ n : Nat, c.e = n - (400 : Nat) := ⟨(c.e + 400).toNat, by omega⟩
+  rw [show (c.e + 400).toNat = n by omega] at t1 t2
   have t1 := le_cast (K := K) t1
   have t2 := le_cast (K := K) t2
   rw [Ring.intCast_mul, Ring.intCast_mul, cast_pow, cast_pow] at t1 t2
-  have pw : (2 : K) ^ c.e * 2 ^ (300 : Nat) = 2 ^ n := by
+  have pw : (2 : K) ^ c.e * 2 ^ (400 : Nat) = 2 ^ n := by
     rw [← Field.zpow_natCast, ← Field.zpow_add two_ne, hn, ← Field.zpow_natCast]; congr 1; omega
-  have p300 := Std.le_of_lt (pow_pos (K := K) 300)
-  have v1 := OrderedRing.mul_le_mul_of_nonneg_right hv.1 p300
-  have v2 := OrderedRing.mul_le_mul_of_nonneg_right hv.2 p300
+  have p400 := Std.le_of_lt (pow_pos (K := K) 400)
+  have v1 := OrderedRing.mul_le_mul_of_nonneg_right hv.1 p400
+  have v2 := OrderedRing.mul_le_mul_of_nonneg_right hv.2 p400
   rw [Semiring.mul_assoc, pw] at v1 v2
-  have sp : (2 : K) ^ 300 = 2 ^ s * 2 ^ (300 - s) := by rw [← Semiring.pow_add]; congr 1; omega
+  have sp : (2 : K) ^ 400 = 2 ^ s * 2 ^ (400 - s) := by rw [← Semiring.pow_add]; congr 1; omega
   rw [sp, ← Semiring.mul_assoc] at v1 v2
-  constructor <;> apply le_of_mul (pow_pos (K := K) (300 - s))
+  constructor <;> apply le_of_mul (pow_pos (K := K) (400 - s))
   · exact Std.le_trans t1 v1
   · exact Std.le_trans v2 t2
 
@@ -187,7 +174,7 @@ theorem both_sound (t : IsTrig sn cs) {m k p : Int} (hp : 0 < p) {a1 b1 a2 b2 : 
 
 /-! ### Differences -/
 
-theorem le_of_val {h : K} (u : Unit128 h) {N M : Nat} (l : val h N ≤ val h M) : N ≤ M := by
+theorem le_of_val {n : Nat} {h : K} (u : Unit n h) {N M : Nat} (l : val h N ≤ val h M) : N ≤ M := by
   apply Classical.byContradiction
   intro c
   have a := val_mono u (show M + 1 ≤ N by omega)
@@ -383,11 +370,11 @@ theorem versine_near (t : IsTrig sn cs) {h : K} (u : Unit128 h) {U : Nat} (hU : 
   constructor <;> grind
 
 /-- A number n of the tables, for y. -/
-theorem half_val {h : K} (u : Unit128 h) {n : Nat} {y : K} (a : (((n : Int)) : K) ≤ y * 2 ^ 127) (b : y * 2 ^ 127 ≤ ((((n : Int) + 1 : Int)) : K)) :
+theorem half_val {m : Nat} {h : K} (u : Unit (m + 1) h) {n : Nat} {y : K} (a : (((n : Int)) : K) ≤ y * 2 ^ m) (b : y * 2 ^ m ≤ ((((n : Int) + 1 : Int)) : K)) :
     -h ≤ val h n - y / 2 ∧ val h n - y / 2 ≤ 0 := by
   have o := u.one
   have p := Std.le_of_lt u.pos
-  have hh : (2 : K) ^ 127 * h = 1 / 2 := by grind
+  have hh : (2 : K) ^ m * h = 1 / 2 := by rw [Semiring.pow_succ] at o; grind
   have a := OrderedRing.mul_le_mul_of_nonneg_right a p
   have b := OrderedRing.mul_le_mul_of_nonneg_right b p
   rw [Semiring.mul_assoc, hh] at a b
@@ -395,9 +382,8 @@ theorem half_val {h : K} (u : Unit128 h) {n : Nat} {y : K} (a : (((n : Int)) : K
   unfold val; constructor <;> grind
 
 /-- The product of two numbers of the tables. -/
-theorem pair_near {h : K} (u : Unit128 h) {A B : Nat} {x y : K} (hx : 0 ≤ x ∧ x ≤ 1) (hy : 0 ≤ y ∧ y ≤ 1) (a : -h ≤ val h A - x / 2 ∧ val h A - x / 2 ≤ 0)
-    (b : -h ≤ val h B - y / 2 ∧ val h B - y / 2 ≤ 0) : -(4 * h) ≤ val h (high A B) - x * y / 4 ∧ val h (high A B) - x * y / 4 ≤ 0 := by
-  have n := high_near u A B
+theorem pair_near {b : Nat} {h c : K} (u : Unit b h) {A B H : Nat} (n : val h A * val h B - c * h ≤ val h H ∧ val h H ≤ val h A * val h B) {x y : K} (hx : 0 ≤ x ∧ x ≤ 1) (hy : 0 ≤ y ∧ y ≤ 1) (a : -h ≤ val h A - x / 2 ∧ val h A - x / 2 ≤ 0)
+    (b : -h ≤ val h B - y / 2 ∧ val h B - y / 2 ≤ 0) : -((c + 1) * h) ≤ val h H - x * y / 4 ∧ val h H - x * y / 4 ≤ 0 := by
   have p := u.pos
   have A0 := val_nonneg u A
   have B0 := val_nonneg u B
@@ -431,10 +417,10 @@ theorem tables_near (t : IsTrig sn cs) {h : K} (u : Unit128 h) {i j : Nat} (hi :
   have ca := half_val u a.2.1 a.2.2
   have sb := half_val u b.1.1 b.1.2
   have cb := half_val u b.2.1 b.2.2
-  have p1 := pair_near u ⟨a1, ua.1.2⟩ ⟨b2, ub.2.2⟩ sa cb
-  have p2 := pair_near u ⟨a2, ua.2.2⟩ ⟨b1, ub.1.2⟩ ca sb
-  have p3 := pair_near u ⟨a2, ua.2.2⟩ ⟨b2, ub.2.2⟩ ca cb
-  have p4 := pair_near u ⟨a1, ua.1.2⟩ ⟨b1, ub.1.2⟩ sa sb
+  have p1 := pair_near u (high_near u _ _) ⟨a1, ua.1.2⟩ ⟨b2, ub.2.2⟩ sa cb
+  have p2 := pair_near u (high_near u _ _) ⟨a2, ua.2.2⟩ ⟨b1, ub.1.2⟩ ca sb
+  have p3 := pair_near u (high_near u _ _) ⟨a2, ua.2.2⟩ ⟨b2, ub.2.2⟩ ca cb
+  have p4 := pair_near u (high_near u _ _) ⟨a1, ua.1.2⟩ ⟨b1, ub.1.2⟩ sa sb
   unfold pairS pairC
   rw [val_add, val_sub h r]
   clear a b a1 a2 b1 b2 sa ca sb cb ua ub pos r
@@ -571,9 +557,11 @@ theorem spin_is (n : Nat) : (spin n : K × K) = if n % 4 = 0 then (0, 1) else if
     · rw [show (n + 1) % 4 = 3 by omega, c]; simp only [ite_true]; ext <;> simp <;> grind
     · rw [show (n + 1) % 4 = 0 by omega, c]; simp only [ite_true]; ext <;> simp <;> grind
 
-theorem turns (t : IsTrig sn cs) {h : K} (u : Unit128 h) (n : Nat) :
-    (-(((n : Int) : K) * (h / 2097152)) ≤ sn (((n : Int) : K) * tableP) - (spin n).1 ∧ sn (((n : Int) : K) * tableP) - (spin n).1 ≤ ((n : Int) : K) * (h / 2097152)) ∧
-    (-(((n : Int) : K) * (h / 2097152)) ≤ cs (((n : Int) : K) * tableP) - (spin n).2 ∧ cs (((n : Int) : K) * tableP) - (spin n).2 ≤ ((n : Int) : K) * (h / 2097152)) := by
+/-- P is a quarter turn, but for 2^-22 h. -/
+def IsTurn (sn cs : K → K) (h P : K) : Prop :=
+  (-(h / 4194304) ≤ sn P - 1 ∧ sn P - 1 ≤ h / 4194304) ∧ (-(h / 4194304) ≤ cs P ∧ cs P ≤ h / 4194304)
+
+theorem table_turn (t : IsTrig sn cs) {h : K} (u : Unit128 h) : IsTurn sn cs h tableP := by
   have b := both_sound t (by omega) tableTurn
   rw [show ((((2 * quarter : Nat) : Int)) : K) * 2 ^ (-192 : Int) = tableP from rfl] at b
   have o := u.one
@@ -585,7 +573,13 @@ theorem turns (t : IsTrig sn cs) {h : K} (u : Unit128 h) (n : Nat) :
   have s2 : sn tableP - 1 ≤ h / 4194304 := le_of_mul p (by grind)
   have c1 : -(h / 4194304) ≤ cs tableP := le_of_mul p (by grind)
   have c2 : cs tableP ≤ h / 4194304 := le_of_mul p (by grind)
-  clear b e p o
+  exact ⟨⟨s1, s2⟩, c1, c2⟩
+
+theorem turns (t : IsTrig sn cs) {b : Nat} {h tableP : K} (u : Unit b h) (one : IsTurn sn cs h tableP) (n : Nat) :
+    (-(((n : Int) : K) * (h / 2097152)) ≤ sn (((n : Int) : K) * tableP) - (spin n).1 ∧ sn (((n : Int) : K) * tableP) - (spin n).1 ≤ ((n : Int) : K) * (h / 2097152)) ∧
+    (-(((n : Int) : K) * (h / 2097152)) ≤ cs (((n : Int) : K) * tableP) - (spin n).2 ∧ cs (((n : Int) : K) * tableP) - (spin n).2 ≤ ((n : Int) : K) * (h / 2097152)) := by
+  obtain ⟨⟨s1, s2⟩, c1, c2⟩ := one
+  have hp := u.pos
   induction n with
   | zero =>
     rw [show (((0 : Nat) : Int) : K) = 0 from Ring.intCast_zero, show (0 : K) * tableP = 0 by grind, sin_zero t, t.one]
@@ -611,11 +605,11 @@ theorem turns (t : IsTrig sn cs) {h : K} (u : Unit128 h) (n : Nat) :
     refine ⟨⟨?_, ?_⟩, ⟨?_, ?_⟩⟩ <;> grind
 
 /-- k quarter turns and y. -/
-theorem turned_near (t : IsTrig sn cs) {h : K} (u : Unit128 h) {k : Nat} (l : k ≤ 2 ^ 20) (y : K) :
+theorem turned_near (t : IsTrig sn cs) {b : Nat} {h tableP : K} (u : Unit b h) (one : IsTurn sn cs h tableP) {k : Nat} (l : k ≤ 2 ^ 20) (y : K) :
     let r : K × K := if k % 4 = 0 then (sn y, cs y) else if k % 4 = 1 then (cs y, -sn y) else if k % 4 = 2 then (-sn y, -cs y) else (-cs y, sn y)
     (-h ≤ sn (((k : Int) : K) * tableP + y) - r.1 ∧ sn (((k : Int) : K) * tableP + y) - r.1 ≤ h) ∧
     (-h ≤ cs (((k : Int) : K) * tableP + y) - r.2 ∧ cs (((k : Int) : K) * tableP + y) - r.2 ≤ h) := by
-  have a := turns t u k
+  have a := turns t u one k
   have hp := u.pos
   have nl := le_cast (K := K) (show (k : Int) ≤ 1048576 by omega)
   rw [show ((1048576 : Int) : K) = 1048576 from Ring.intCast_ofNat 1048576] at nl
@@ -679,14 +673,17 @@ theorem quarters_near {h : K} (u : Unit128 h) {V : Nat} (lv : V < 2 ^ 148) {k T 
 
 /-! ### sin x and cos x -/
 
+theorem four_times {a b e : K} (l : -e ≤ a - b / 4 ∧ a - b / 4 ≤ e) : -(4 * e) ≤ 4 * a - b ∧ 4 * a - b ≤ 4 * e := by constructor <;> grind
+theorem widen {a e f : K} (l : -e ≤ a ∧ a ≤ e) (m : e ≤ f) : -f ≤ a ∧ a ≤ f := by constructor <;> grind
+
 /-- From the numbers S and C near sin t / 4 and cos t / 4 to those for the whole angle, X and Y. -/
-theorem turned_ball {h γ σ X Y v3 v4 : K} (hp : 0 < h) {k : Nat} {I J : Int}
-    (pn : -(18 * h) ≤ (J : K) * h - γ / 4 ∧ (J : K) * h - γ / 4 ≤ 18 * h) (q5 : -(72 * h) ≤ 4 * ((I : K) * h) - σ ∧ 4 * ((I : K) * h) - σ ≤ 72 * h)
+theorem turned_ball {h E γ σ X Y v3 v4 : K} {k : Nat} {I J : Int}
+    (pn : -E ≤ 4 * ((J : K) * h) - γ ∧ 4 * ((J : K) * h) - γ ≤ E) (q5 : -E ≤ 4 * ((I : K) * h) - σ ∧ 4 * ((I : K) * h) - σ ≤ E)
     (tn : let r : K × K := if k % 4 = 0 then (σ, γ) else if k % 4 = 1 then (γ, -σ) else if k % 4 = 2 then (-σ, -γ) else (-γ, σ)
       (-h ≤ v3 - r.1 ∧ v3 - r.1 ≤ h) ∧ (-h ≤ v4 - r.2 ∧ v4 - r.2 ≤ h))
     (na : (-h ≤ X - v3 ∧ X - v3 ≤ h) ∧ (-h ≤ Y - v4 ∧ Y - v4 ≤ h)) :
-    (-(80 * h) ≤ 4 * (((turned k I J).1 : K) * h) - X ∧ 4 * (((turned k I J).1 : K) * h) - X ≤ 80 * h) ∧
-    (-(80 * h) ≤ 4 * (((turned k I J).2 : K) * h) - Y ∧ 4 * (((turned k I J).2 : K) * h) - Y ≤ 80 * h) := by
+    (-(E + 2 * h) ≤ 4 * (((turned k I J).1 : K) * h) - X ∧ 4 * (((turned k I J).1 : K) * h) - X ≤ E + 2 * h) ∧
+    (-(E + 2 * h) ≤ 4 * (((turned k I J).2 : K) * h) - Y ∧ 4 * (((turned k I J).2 : K) * h) - Y ≤ E + 2 * h) := by
   have neg : ∀ n : Int, ((-n : Int) : K) * h = -((n : K) * h) := fun n => by rw [Ring.intCast_neg]; grind
   unfold turned
   dsimp only at tn
@@ -739,7 +736,7 @@ theorem trig_near (t : IsTrig sn cs) {x : Ball} {p : Int} {z : Ball × Ball} (r 
   rw [ax] at s1 s2
   rw [show ((V : Int) : K) * h = val h V from rfl] at s1
   rw [show (((V : Int) : K) + 1) * h = val h V + h by unfold val; grind] at s2
-  have tn := turned_near t u kl (if b then -val h T else val h T)
+  have tn := turned_near t u (table_turn t u) kl (if b then -val h T else val h T)
   have na := near_angle t (x := ((k : Int) : K) * tableP + if b then -val h T else val h T) (y := ((x.m.natAbs : Int) : K) * 2 ^ x.e) (t := h)
     (by grind) (by grind) (by grind)
   clear d1 d2 s1 s2 ax sq hq
@@ -764,13 +761,14 @@ theorem trig_near (t : IsTrig sn cs) {x : Ball} {p : Int} {z : Ball × Ball} (r 
     have q2 : ((P.2 : Int) : K) * h = val h P.2 := rfl
     have q3 : sn (if b then -val h T else val h T) = if b then -sn (val h T) else sn (val h T) := by split <;> first | exact t.odd _ | rfl
     have q4 : cs (if b then -val h T else val h T) = cs (val h T) := by split <;> first | exact t.even _ | rfl
-    have q5 : -(72 * h) ≤ 4 * (if b then -val h P.1 else val h P.1) - (if b then -sn (val h T) else sn (val h T)) ∧
-        4 * (if b then -val h P.1 else val h P.1) - (if b then -sn (val h T) else sn (val h T)) ≤ 72 * h := by
+    have q5 : -(4 * (18 * h)) ≤ 4 * (if b then -val h P.1 else val h P.1) - (if b then -sn (val h T) else sn (val h T)) ∧
+        4 * (if b then -val h P.1 else val h P.1) - (if b then -sn (val h T) else sn (val h T)) ≤ 4 * (18 * h) := by
       split <;> constructor <;> grind
     rw [q3, q4] at tn
     rw [← q1] at q5
     rw [← q2] at pn
-    exact turned_ball hp pn.2 q5 tn na
+    have r := turned_ball (four_times pn.2) (E := 4 * (18 * h)) q5 tn na
+    exact ⟨widen r.1 (by grind), widen r.2 (by grind)⟩
   dsimp only at both
   generalize turned k (if b then -(P.1 : Int) else P.1) P.2 = r at *
   dsimp only
@@ -781,30 +779,6 @@ theorem trig_near (t : IsTrig sn cs) {x : Ball} {p : Int} {z : Ball × Ball} (r 
   · simp only [n, ite_false]
     rw [show (x.m.natAbs : Int) = x.m by omega] at both
     exact ⟨ball _ _ both.1.1 both.1.2, ball _ _ both.2.1 both.2.2⟩
-
-theorem sinCos_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) {c : Ball × Ball}
-    (r : sinCos a p = .ok c) : Holds (sn x) c.1 ∧ Holds (cs x) c.2 := by
-  unfold sinCos at r
-  split at r
-  · next z hz =>
-    split at r
-    · cases r
-    next r1 =>
-    obtain ⟨y, hy, r⟩ := bind_ok r
-    obtain ⟨d, hd, r⟩ := bind_ok r
-    have n := trig_near t hz
-    exact trigRest_sound t r1 hx ⟨round_sound n.1 hy, round_sound n.2 hd⟩ r
-  · exact sinCosLong_sound t hp hx r
-
-theorem sin_sound (t : IsTrig sn cs) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : sin a p = .ok c) : Holds (sn x) c := by
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have := add_sound (sinCos_sound t hp hx hz).1 (lit_sound 0) r
-  rwa [Ring.intCast_zero, show sn x + 0 = sn x by grind] at this
-
-theorem cos_sound (t : IsTrig sn cs) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : cos a p = .ok c) : Holds (cs x) c := by
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have := add_sound (sinCos_sound t hp hx hz).2 (lit_sound 0) r
-  rwa [Ring.intCast_zero, show cs x + 0 = cs x by grind] at this
 
 end
 

@@ -198,7 +198,7 @@ theorem turn_free (t : IsTrig sn cs) {h : K} (u : Unit128 h) {A B : Nat} (hA : 2
   obtain ⟨⟨ht, hD, hE, -⟩, rfl⟩ := r
   have pn := trigPart_near t u ht
   have qn := quarter_near u
-  have tn := turned_near t u (k := 1) (by decide) (-val h T)
+  have tn := turned_near t u (table_turn t u) (k := 1) (by decide) (-val h T)
   have T0 := val_nonneg u T
   have T1 := val_mono u (Nat.le_of_lt ht)
   rw [show 26 * 2 ^ 123 = 2 ^ 128 / 32 * 26 by decide, val_mul, show (((26 : Nat) : Int) : K) = 26 from Ring.intCast_ofNat 26] at T1

@@ -30,6 +30,8 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "cpart" => some (.ok { m := (trigPart x.m.toNat).2, r := 20, e := -126 })
   | "epart" => some (.ok { m := expPart x.m.toNat, r := 20, e := -126 })
   | "wpart" => some (.ok { m := expPart256 x.m.toNat, r := 56, e := -254 })
+  | "wsin" => some (.ok { m := (trigPart256 x.m.toNat).1, r := 56, e := -254 })
+  | "wcos" => some (.ok { m := (trigPart256 x.m.toNat).2, r := 56, e := -254 })
   | "log" => some (log x p)
   | "sin" => some (sin x p)
   | "cos" => some (cos x p)

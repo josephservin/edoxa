@@ -16,6 +16,7 @@ import EdoxaProofs.Log
 import EdoxaProofs.QuickLog
 import EdoxaProofs.Trig
 import EdoxaProofs.QuickTrig
+import EdoxaProofs.QuickTrig256
 import EdoxaProofs.Arctan
 import EdoxaProofs.QuickArctan
 import EdoxaProofs.PrecisePi

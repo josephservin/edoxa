@@ -185,7 +185,14 @@ Ball expLong(const Ball &x, int64_t p) { // exp_here of the library
   return all.mul(z, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
 }
 
-Mag magOf(const quick256::Quad &a) { return Mag{a.v[0], a.v[1], a.v[2], a.v[3]}; }
+// A result of quick256.h with its error
+Ball ballOf(const quick256::Quad &a, bool neg, int64_t e) {
+  Mag m{a.v[0], a.v[1], a.v[2], a.v[3]};
+  trim(m);
+  neg = neg && !m.empty();
+  return {{neg, std::move(m)}, {quick256::Error}, e};
+}
+Ball rounded(Ball b, int64_t p) { return With{p}.rounded(std::move(b.m), std::move(b.r), b.e); }
 
 // What does not fit into 128 bits
 Ball exp256(const Ball &x, int64_t p) {
@@ -194,7 +201,7 @@ Ball exp256(const Ball &x, int64_t p) {
   if (p < 4 || p > quick256::MostBits || lengthOf(x.r) + x.e > 0 || !quick256::exp(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, z, k)) {
     return expLong(x, p);
   }
-  const Ball y = With{p + 8}.rounded({false, magOf(z)}, {quick256::Error}, k - 254);
+  const Ball y = rounded(ballOf(z, false, k - 254), p + 8);
   const With all{p};
   return all.mul(y, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
 }
@@ -289,10 +296,25 @@ Ball turnedOn(const Ball &y, const Ball &s, const Ball &c, const With &o) {
 }
 Ball middle(Ball b) { return exactly(std::move(b.m), b.e); }
 
+// What does not fit into 128 bits
+void sinCos256(const Ball &x, int64_t p, Ball &sine, Ball &cosine) {
+  quick256::Quad s, c;
+  bool below, left;
+  if (p < 4 || p > quick256::MostBits || lengthOf(x.r) + x.e > 0 || !quick256::sinCos(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, p, s, below, c, left)) {
+    return sinCosLong(x, p, sine, cosine);
+  }
+  sine = rounded(ballOf(s, below, -254), p + 8);
+  cosine = rounded(ballOf(c, left, -254), p + 8);
+  if (!x.r.empty()) {
+    const With all{p};
+    sine = all.add(sine, around(x.r, x.e));
+    cosine = all.add(cosine, around(x.r, x.e));
+  }
+}
 void sinCos(const Ball &x, int64_t p, Ball &sine, Ball &cosine) {
   Ball128 a, s, c;
   if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::sinCos(a, p, s, c)) {
-    return sinCosLong(x, p, sine, cosine);
+    return sinCos256(x, p, sine, cosine);
   }
   const Ball128 d{0, a.r, a.e, false};
   Ball128 y, z;
@@ -422,10 +444,15 @@ Ball compute(char f, const Ball &x, int64_t p) {
     }
     return longOf({quick::expPart(t), quick::Error, -126, false});
   }
-  case 'W': { // the same with 256 bits, t = X / 2^256
+  case 'W': case 'M': case 'N': { // the same with 256 bits, t = X / 2^256
     quick256::Quad t{};
     std::copy(x.m.m.data(), x.m.m.data() + x.m.m.size(), t.v);
-    return {{false, magOf(quick256::expPart(t))}, {quick256::Error}, -254};
+    if (f != 'W') {
+      quick256::Quad s, c;
+      quick256::trigPart(t, s, c);
+      return ballOf(f == 'M' ? s : c, false, -254);
+    }
+    return ballOf(quick256::expPart(t), false, -254);
   }
   case 'P': return expPieces(magnitude(x), x.m.neg, x.e, p);
   }

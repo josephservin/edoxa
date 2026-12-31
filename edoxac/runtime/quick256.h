@@ -1,6 +1,6 @@
 #pragma once
-// exp for up to 244 bits, where quick.h ends: the same steps with 256 bits behind the point, one table more and a longer series.
-// proofs/EdoxaProofs/QuickExp256.lean proves it for the same steps, and proofs/check.sh compares the balls: change both together.
+// exp, sin and cos for up to 244 bits, where quick.h ends: the same steps with 256 bits behind the point and longer series, and for exp one table more.
+// proofs/EdoxaProofs/QuickExp256.lean and QuickTrig256.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
 #include "ball64.h"
 #include "quick256_tables.h"
 
@@ -60,13 +60,12 @@ inline Quad expPart(const Quad &T) {
   return plus(z, z);
 }
 
-// z = e^x * 2^(254 - k) for x = m * 2^e, or -m * 2^e if neg; m has n limbs, and the last is not 0. False if x is not for this
-inline bool exp(const uint64_t *m, size_t n, int64_t e, bool neg, Quad &z, int64_t &k) {
+// |x| * 2^256 = N * 2^256 + F, cut off, for x = m * 2^e; m has n limbs, and the last is not 0. False if x is 0, too long or not below 2^20
+inline bool fixed(const uint64_t *m, size_t n, int64_t e, Quad &F, uint64_t &N) {
   if (!n || n > 4 || e < -((int64_t)1 << 40) || e > 20 || (int64_t)(n - 1) * 64 + ball64::length(m[n - 1]) + e > 20) {
     return false;
   }
-  // |x| = N + F / 2^256, cut off: the limbs of m * 2^(e + 256)
-  uint64_t f[5] = {};
+  uint64_t f[5] = {}; // the limbs of m * 2^(e + 256)
   const int64_t up = e + 256, limbs = up >> 6;
   const int bits = (int)(up & 63);
   for (size_t i = 0; i < n; ++i) {
@@ -78,17 +77,34 @@ inline bool exp(const uint64_t *m, size_t n, int64_t e, bool neg, Quad &z, int64
       f[at + 1] |= m[i] >> (64 - bits);
     }
   }
-  const Quad F{{f[0], f[1], f[2], f[3]}}, log2{{Log2[1], Log2[2], Log2[3], Log2[4]}};
-  // q is x / log 2, sometimes too small by 1: then the rest is a little more than log 2, for which the tables have room
-  const uint64_t N = f[4], q = (uint64_t)((Wide)(N << 40 | F.v[3] >> 24) * 0xb8aa3b295c17f0bb >> 103);
-  Wide c = (Wide)Log2[0] * q >> 64;
-  Quad low, t;
+  F = {{f[0], f[1], f[2], f[3]}};
+  N = f[4];
+  return true;
+}
+// c * k / 2^64 for a number c of 5 limbs: the lower 256 bits. What is above goes into top
+inline Quad times(const uint64_t (&c)[5], uint64_t k, uint64_t &top) {
+  Wide a = (Wide)c[0] * k >> 64;
+  Quad z;
   for (int i = 0; i < 4; ++i) {
-    c += (Wide)Log2[i + 1] * q;
-    low.v[i] = (uint64_t)c;
-    c >>= 64;
+    a += (Wide)c[i + 1] * k;
+    z.v[i] = (uint64_t)a;
+    a >>= 64;
   }
-  if (N != (uint64_t)c + minus(F, low, t)) { // never
+  top = (uint64_t)a;
+  return z;
+}
+
+// z = e^x * 2^(254 - k) for x = m * 2^e, or -m * 2^e if neg. False if x is not for this
+inline bool exp(const uint64_t *m, size_t n, int64_t e, bool neg, Quad &z, int64_t &k) {
+  Quad F, t;
+  uint64_t N, M;
+  if (!fixed(m, n, e, F, N)) {
+    return false;
+  }
+  // q is x / log 2, sometimes too small by 1: then the rest is a little more than log 2, for which the tables have room
+  const uint64_t q = (uint64_t)((Wide)(N << 40 | F.v[3] >> 24) * 0xb8aa3b295c17f0bb >> 103);
+  const Quad low = times(Log2, q, M), log2{{Log2[1], Log2[2], Log2[3], Log2[4]}};
+  if (N != M + minus(F, low, t)) { // never
     return false;
   }
   k = (int64_t)q;
@@ -102,6 +118,64 @@ inline bool exp(const uint64_t *m, size_t n, int64_t e, bool neg, Quad &z, int64
     return false;
   }
   z = expPart(t);
+  return true;
+}
+
+// sin u * 2^256 for u = U / 2^256 < 2^-10, with the terms up to u^19; wrong by less than 11
+inline Quad sinSmall(const Quad &U) {
+  const Quad v = high(U, U);
+  Quad a = OddInverses[8], z; // 1/3! - u^2/5! + ... + u^16/19!
+  for (int q = 7; q >= 0; --q) {
+    minus(OddInverses[q], high(a, v), a);
+  }
+  minus(U, high(high(U, v), a), z);
+  return z;
+}
+
+// s = sin t * 2^254 and c = cos t * 2^254 for t = T / 2^256 < 26/32, wrong by less than Error
+inline void trigPart(const Quad &T, Quad &s, Quad &c) {
+  const uint64_t top = T.v[3];
+  const Quad &s1 = Sin32[top >> 59], &c1 = Cos32[top >> 59], &s2 = Sin1024[top >> 54 & 31], &c2 = Cos1024[top >> 54 & 31];
+  Quad u = T, half;
+  u.v[3] &= ((uint64_t)1 << 54) - 1;
+  for (int i = 0; i < 4; ++i) {
+    half.v[i] = u.v[i] >> 1 | (i < 3 ? u.v[i + 1] << 63 : 0);
+  }
+  const Quad a = sinSmall(u), h = sinSmall(half), h2 = high(h, h), b = plus(h2, h2); // b = 1 - cos u = 2 sin^2 (u/2)
+  const Quad s3 = plus(high(s1, c2), high(c1, s2));
+  Quad c3;
+  minus(high(c1, c2), high(s1, s2), c3);
+  minus(s3, high(s3, b), s);
+  s = plus(s, high(c3, a));
+  minus(c3, high(c3, b), c);
+  minus(c, high(s3, a), c);
+}
+
+// The sine and the cosine of x = m * 2^e, or -m * 2^e if neg, * 2^254, without their signs, for p bits. False if x is not for this
+inline bool sinCos(const uint64_t *m, size_t n, int64_t e, bool neg, int64_t p, Quad &sine, bool &below, Quad &cosine, bool &left) {
+  Quad F, T;
+  uint64_t N, M;
+  if (!fixed(m, n, e, F, N) || (int64_t)(n - 1) * 64 + ball64::length(m[n - 1]) + e < p - 244) { // a small angle has too few bits here
+    return false;
+  }
+  // the nearest number k of quarter turns, and what is left: at most a little more than pi / 4
+  const uint64_t k = (uint64_t)(((Wide)(N << 40 | F.v[3] >> 24) * 0xa2f9836e4e441529 + ((Wide)1 << 103)) >> 104);
+  const Quad low = times(Quarter, 2 * k, M);
+  uint64_t rest = N - M - minus(F, low, T);
+  const bool under = rest >> 63;
+  if (under) {
+    rest = M - N - minus(low, F, T);
+  }
+  if (rest || T.v[3] >> 59 >= 26) { // never
+    return false;
+  }
+  Quad u, v;
+  trigPart(T, u, v);
+  const bool turned = k & 1, half = k >> 1 & 1; // (s, c), (c, -s), (-s, -c), (-c, s)
+  sine = turned ? v : u;
+  cosine = turned ? u : v;
+  below = ((!turned && under) != half) != neg;
+  left = (turned && !under) != half;
   return true;
 }
 

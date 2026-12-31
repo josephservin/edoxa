@@ -15,7 +15,7 @@ Assumed: sine and cosine as in Trig.lean (`IsTrig`), and a function at with sin 
 The arc tangent of the real numbers is such a function, as pi / 2 < 8/5; no derivative and no pi is needed.
 -/
 import EdoxaProofs.Log
-import EdoxaProofs.QuickTrig
+import EdoxaProofs.QuickTrig256
 namespace Edoxa.Ball
 open Lean.Grind
 
