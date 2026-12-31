@@ -1336,7 +1336,7 @@ The Hilbert matrix with 40 rows gains too (10.7 ms, iRRAM 13.5). All of `creal` 
 
 ### The functions with few places
 
-*Status: designed 2026-12-31 with a prototype of `exp` ([quick.h](dokumentation/prototypes/quick_functions/quick.h)). Steps 1 and 2 are built and proved: `exp`, `sin`, `cos`, `log` and `arctan`; step 3 is open. Asked for by the user after the comparison with Arb.*
+*Status: designed 2026-12-31 with a prototype of `exp` ([quick.h](dokumentation/prototypes/quick_functions/quick.h)). Steps 1 and 2 are built and proved: `exp`, `sin`, `cos`, `log` and `arctan`; for step 3 there is a prototype of `exp`. Asked for by the user after the comparison with Arb.*
 
 **Where it stands.** Nanoseconds for one call, in a sum of 1,000 of them with `creal` (less than 100 of these are for the sum), and in Arb by itself with 96 bits:
 
@@ -1379,7 +1379,25 @@ With 50 places nothing is gained, since the run then needs more than 120 bits. A
 
 1. `exp` in `runtime/quick.h`, called by `functions::exp`; with the model and the proof. *Done 2026-12-31.* 40 ns by itself; in a sum with 20 places 4,750 → 500 ns, `log` 11,800 → 6,700; Simpson with 1,000 double pieces 9.1 → 1.6 ms (iRRAM 9.5, Arb 0.88). In the race `creal` takes 0.71 times the time of iRRAM (0.80 before) and as long as Arb (1.1 before). `proofs/EdoxaProofs/Quick.lean`: `exp_sound`, the tables (computed again by the kernel), `quick_fits` (128 bits are enough); e^t is wrong by less than 13 units, and the ball has 20. `proofs/check.sh` compares the balls, e^t before rounding, and the digits of the tables. `tests/quick_test.cc` compares with Arb, by hand. The library's own text stays the way for more bits (`expLong`), and `functions_test` checks that the two ways meet.
 2. `sin` and `cos`; then `log`; then `arctan`, each with model and proof. *`sin` and `cos` done 2026-12-31:* `quick::sinCos`, the pair in 35 ns (Arb 130); in a sum with 20 places a sine 10,200 → 620 ns, an arc tangent through it 21,300 → 10,500. Only one series: cos u = 1 − 2 sin² (u/2). `proofs/EdoxaProofs/QuickTrig.lean`: nothing is assumed of π, the kernel shows that the table's π/2 has a sine near 1 and a cosine near 0. An angle below 2^(p − 119) goes the long way, since too few bits would be left. The race hardly moves, for only one of its tasks has a sine. *`log` done 2026-12-31:* not the way above, but a guess and one correction: `quick::log` finds T near log m with 64-bit integers, a table and six terms, then d = m·e^(−T) − 1 with the proved `exp`, and log m = T + d − d²/2. 57 ns (Arb 132); in a sum with 20 places 6,700 → 680 ns. `proofs/EdoxaProofs/QuickLog.lean`: nothing is assumed of the guess or its table, a bad one fails the test of d and goes the long way. The race does not move, since its logarithms begin at 50 places. *`arctan` done 2026-12-31:* `quick::arctan`, a guess y as for `log`, then the point (a, b) with b/a = x turned back by y with the proved sine and cosine, and one quotient; a is a power of two, so there is no other long division, and above 1 y is π/2 − t. 87 ns (Arb 121); in a sum with 20 places 10,300 → 650 ns. `proofs/EdoxaProofs/QuickArctan.lean`: nothing is assumed of the guess, its table or π. 15 million results against Arb, none outside. Below 2^(p − 116) and above 2^64 it goes the long way.
-3. The same with 256 bits, for 30 to 65 places, if the first two steps give what the prototype says.
+3. The same with 256 bits, for 30 to 60 places. *Prototype of `exp` and design 2026-12-31, below.*
+
+**256 bits.** The prototype ([quick256.h](dokumentation/prototypes/quick_functions/quick256.h)) is the `exp` of step 1 with four limbs for two, for 113 to 244 bits; a sum of 1,000 numbers with D places asks for about 3.4 D + 40 of them. Three tables in place of two (i/32, j/1024, l/32768), so that u < 2^-15 and 13 terms are enough. A product of the upper halves takes 10 products of limbs and is too small by less than 5 units. 6.9 million random results against Arb, none outside; the largest error was 27 units of 2^-254, and 40 are counted.
+
+84 ns by itself, 74 if the last terms take only 128 bits, Arb with 240 bits 197. Eleven ns are not worth a second kind of product in the proof, so: 256 bits for all. In a sum of 1,000 `creal`, and for Simpson's rule with 1,000 double pieces, µs for one function or piece:
+
+| Places | `exp` now | prototype | Simpson now | prototype |
+|---:|---:|---:|---:|---:|
+| 30 | 4.8 | 0.95 | 9.4 | 2.4 |
+| 50 | 5.6 | 0.95 | 11.3 | 2.5 |
+| 60 | 6.0 | 6.0 (242 bits, the limit was still 240) | 11.8 | 2.6 |
+| 66 | 6.5 | 6.4 | 12.3 | 12.3 |
+
+`log` through it, 50 places: 8.0 → 3.8.
+
+- *The code:* `runtime/quick256.h` with its own tables; `functions::exp` asks `quick`, then `quick256`, then `expLong`. The ball comes in and goes out as a long one, for `Ball128` ends at 120 bits.
+- *The proof:* the lemmas of `Quick.lean` speak of h = 2^-128 and of products that lose 3 units. They are to be stated for any h = 2^-n and any loss, and used twice; only the table checks (with 300 bits), the count of errors and 'enough bits' are done again. `log` and `arctan` assume nothing of their guess, so theirs carries over.
+- *The guess of `log` and `arctan`* has about 50 right bits; for 256 a second step is needed: first the 128-bit function, whose ball need not even be believed, then the correction with 256 bits. Its square is then below 2^-220, so the term d²/2 stays and d³ goes.
+- *Order:* `exp`, then `sin` and `cos`, `log`, `arctan`, each with model, proof, comparison and Arb, as before.
 
 **Checks.** Each function against Arb on random balls, also at the borders of the tables and next to multiples of log 2 and π/2; the model against the runtime, bit by bit, as `proofs/check.sh` does for the others; the race; deliberate mistakes in the tables, the reduction and the error.
 
