@@ -1,9 +1,10 @@
-/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean and Gosper.lean against the runtime and the library: reads the lines of balls.edoxa,
-loops.edoxa, slots.edoxa and exacts.edoxa, and computes each result again. -/
+/- The models of EdoxaProofs/Ball.lean, Loop.lean, Graph.lean, Exp.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library: reads the lines of balls.edoxa,
+loops.edoxa, slots.edoxa, exacts.edoxa and tells.edoxa, and computes each result again. -/
 import EdoxaProofs.Graph
 import EdoxaProofs.Log
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Gosper
+import EdoxaProofs.Tests
 open Edoxa.Ball
 
 def show' : Result Ball → String
@@ -97,10 +98,47 @@ def sameExact (l : List String) : Option Bool :=
   | some (m, "ball" :: p :: rest) => some (show' (Edoxa.Gosper.fromExact m.next m.s p.toNat!) == " ".intercalate rest)
   | _ => none
 
+/-- tells.edoxa: a formula written with the operation first, made as the runtime makes it. -/
+partial def formula : List String → Option (Edoxa.Tests.Made × List String)
+  | "i" :: n :: l => do some (.frac (← n.toInt?) 1, l)
+  | "q" :: n :: d :: l => do some (.frac (← n.toInt?) (← d.toNat?), l)
+  | "~" :: l => do let (x, l) ← formula l; some (Edoxa.Tests.makeNeg x, l)
+  | "|" :: l => do let (x, l) ← formula l; some (Edoxa.Tests.makeAbs x, l)
+  | op :: l => do
+    let o : Edoxa.Tests.Two ← match op with
+      | "+" => some .add
+      | "-" => some .sub
+      | "*" => some .mul
+      | "/" => some .div
+      | _ => none
+    let (x, l) ← formula l
+    let (y, l) ← formula l
+    some (Edoxa.Tests.make o x y, l)
+  | [] => none
+/-- What the model tells, as the number of the runtime, and what the runtime told. -/
+def told (l : List String) : Option (Int × Int) := do
+  match ← formula l with
+  | (x, [n, d, m, c, a]) =>
+    let t := match Edoxa.Tests.tells x (← n.toInt?) (← d.toNat?) (← m.toInt?) (← c.toNat?) with
+      | none => 0
+      | some o => (if o.left then 1 else 0) + (if o.right then 2 else 0)
+    some (t, ← a.toInt?)
+  | _ => none
+/-- The runtime may say nothing where the model says something: then the number is computed. -/
+def sameTold (l : List String) : Option Bool := do
+  let (t, a) ← told l
+  some (a = 0 || t = a)
+def untold (l : String) : Bool := match l.splitOn " " with
+  | "tells" :: rest => match told rest with
+    | some (t, a) => a = 0 && t ≠ 0
+    | none => false
+  | _ => false
+
 def check1 (l : String) : Option Bool := do
   match l.splitOn " " with
   | "slots" :: rest => sameSlots {} false rest
   | "exact" :: rest => sameExact rest
+  | "tells" :: rest => sameTold rest
   | "limit" :: p :: a :: s :: b :: m :: r :: e :: rest =>
     let z := limit (madeLimit (← a.toInt?) (← s.toInt?) (← b.toInt?) (← m.toInt?) (← r.toInt?) (← e.toInt?)) (← p.toInt?)
     some (show' z == " ".intercalate rest)
@@ -120,6 +158,7 @@ def main : IO UInt32 := do
   let h ← IO.getStdin
   let mut n := 0
   let mut stops := 0
+  let mut silent := 0
   let mut bad := 0
   repeat
     let l ← h.getLine
@@ -127,8 +166,10 @@ def main : IO UInt32 := do
     let l := l.trimAsciiEnd.toString
     n := n + 1
     if l.endsWith "bits" || l.endsWith "zero" || l.endsWith "negative" || l.endsWith "large" then stops := stops + 1
+    if untold l then silent := silent + 1
     if check1 l != some true then
       bad := bad + 1
       if bad ≤ 5 then IO.println s!"differs: {l}"
-  IO.println s!"{n} results compared, {stops} of them stops, {bad} differ"
+  let left := if silent = 0 then "" else s!", {silent} times only the model tells something"
+  IO.println s!"{n} results compared, {stops} of them stops{left}, {bad} differ"
   return if bad = 0 && n > 0 then 0 else 1

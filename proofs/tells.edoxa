@@ -1,0 +1,53 @@
+-- What the first ball of a node below creal, or a constant, tells rtest at once (../edoxac/runtime/nodes.cc, edoxa_node_tells), for
+-- Compare.lean: random formulas with bounds near the number, and what is told: 1 below the upper one, 2 above the lower one, 3 both,
+-- 0 nothing.   Arguments: how many, and a seed
+module tells.
+accumulate precise_open, lists.
+kind node  type.
+kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node
+    | negated node | absolute node.
+extern runtime {
+    func node  formula -> node = "edoxa_node_new".
+    type node_tells  rational -> rational -> node -> int -> o = "edoxa_node_tells".
+}
+func next  int -> int.                                          -- a simple random sequence
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func pick  int -> int -> int.
+pick S N = S div 1024 mod N.
+func zero_ratio  rational.
+zero_ratio = ratio (big 0) (big 1).
+
+-- made N S X Q T S1: a node X with up to N operations inside of each other, its number Q, and how it is written
+type made  int -> int -> node -> rational -> string -> int -> o.
+made N S X Q T S1 :-
+    A = next S, B = next A, C = next B, K = pick A 8,
+    ( N > 0, K < 6 ->
+        made (N - 1) B X1 Q1 T1 S2, J = pick B 6,
+        ( J = 4 -> X = node (negated X1), Q = ~ Q1, T = "~ " ^ T1, S1 = S2
+        ; J = 5 -> X = node (absolute X1), Q = (if Q1 < zero_ratio then ~ Q1 else Q1), T = "| " ^ T1, S1 = S2
+        ; ( K = 5 -> X2 = X1, Q2 = Q1, T2 = T1, S1 = S2 ; made (N - 1) S2 X2 Q2 T2 S1 ),                    -- the same number twice: x - x, x / x
+          ( J = 0 -> X = node (plus X1 X2), Q = Q1 + Q2, O = "+ "
+          ; J = 1 -> X = node (minus X1 X2), Q = Q1 - Q2, O = "- "
+          ; ( J = 2 ; Q2 = zero_ratio ) -> X = node (times X1 X2), Q = Q1 * Q2, O = "* "
+          ; X = node (over X1 X2), Q = Q1 / Q2, O = "/ " ),
+          T = O ^ T1 ^ " " ^ T2 )
+    ; P = pick B (if pick A 3 = 0 then 1000000 else 20), W = P * (if pick B 5 = 0 then 40000000000 else 1), S1 = next C,
+      ( K mod 2 = 0 -> V = W - 9, X = node (whole V), Q = ratio (big V) (big 1), T = "i " ^ int_to_string V
+      ; D = 1 + pick C (if pick B 3 = 0 then 1000000 else 9), Q = ratio (big (W - 9)) (big D), X = node (fraction Q), T = "q " ^ fraction_text Q ) ).
+func fraction_text  rational -> string.
+fraction_text R = big_to_string (numerator R) ^ " " ^ big_to_string (denominator R).
+
+-- A fraction near Q, with up to 2^K below the line, less if it would be too long for the runtime
+func near  rational -> int -> int -> rational.
+near Q K0 J = ratio (numerator Q * big 2 ^ K div denominator Q + big (J - 3)) (big 2 ^ K) :-
+    K = max 0 (min K0 (54 - bit_length (numerator Q) + bit_length (denominator Q))).
+type rounds  int -> int -> o.
+rounds N S :-
+    ( N = 0 -> true
+    ; made (pick S 4) (next S) X Q T S1, S2 = next S1, S3 = next S2,
+      L = near Q (pick S1 55) (pick S2 8), R = near Q (pick S2 55) (pick S3 8),
+      ( node_tells L R X A -> true ; A = 0 ),
+      printf "tells %s %s %s %d\n" [s T, s (fraction_text L), s (fraction_text R), i A],
+      rounds (N - 1) (next S3) ).
+type main  o.
+main :- program_args [A, B], string_to_int A N, string_to_int B S, rounds N S.

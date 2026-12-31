@@ -8,6 +8,7 @@ import EdoxaProofs.Assume
 import EdoxaProofs.Ball
 import EdoxaProofs.Loop
 import EdoxaProofs.Graph
+import EdoxaProofs.Tests
 import EdoxaProofs.Exp
 import EdoxaProofs.Log
 import EdoxaProofs.Trig
