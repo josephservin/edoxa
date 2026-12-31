@@ -1475,6 +1475,67 @@ With 50 places nothing is gained, since the run then needs more than 120 bits. A
 
 **Checks.** Each function against Arb on random balls, also at the borders of the tables and next to multiples of log 2 and π/2; the model against the runtime, bit by bit, as `proofs/check.sh` does for the others; the race; deliberate mistakes in the tables, the reduction and the error.
 
+### The functions with 80 to 1,300 places
+
+*Status: designed 2026-12-31 with a prototype ([fixed.h](dokumentation/prototypes/quick_functions/fixed.h), [test_fixed.cc](dokumentation/prototypes/quick_functions/test_fixed.cc)); nothing is built. Asked for by the user: with 1,000 places the functions were the last case where Arb led by far, 3.8 times in the race.*
+
+**Where it stands.** Above 244 bits the work is done by binary splitting. µs for one call with √2, in the C++ runtime and in Arb:
+
+| Places | `exp` | Arb | `log` | Arb | `sin` | Arb | `arctan` | Arb |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 60 | 0.20 | 0.22 | 0.27 | 0.19 | 0.30 | 0.24 | 0.38 | 0.23 |
+| 80 | 5.9 | 0.29 | 7.7 | 0.25 | 14 | 0.33 | 14 | 0.30 |
+| 300 | 19 | 2.3 | 29 | 2.0 | 39 | 2.3 | 56 | 2.7 |
+| 1,000 | 73 | 13 | 103 | 16 | 140 | 21 | 190 | 26 |
+
+There are two losses. Binary splitting starts too early: it is made for tens of thousands of places, and next to 80 places it is 20 to 50 times slower than Arb. And above 2,048 bits, some 600 places, the library does the same steps in Edoxa, for twice the time.
+
+**The idea.** Fixed point as in `quick256.h`, but with n limbs, n = 5 to 72, and only two new functions, `exp` and the pair `sin`, `cos`. `log`, `arctan` and π already go through these two, with three times the bits in each step, and gain by themselves.
+
+- *Reduction:* by log 2 or π/2, then three tables (i/32, j/1024, l/32768), so u < 2^-15.
+- *Series:* the powers up to u^m with m about the root of the number of terms, then Horner's scheme in u^m (Paterson and Stockmeyer). In between there are only products and quotients by one limb. With 1,000 places `exp` has about 160 terms and 25 long products.
+- *Fewer limbs:* a term that is later multiplied by a high power of u needs only its upper limbs. That saves a quarter.
+- *`log` and `arctan`* start from the result with 256 bits instead of from 8, for an argument cut to 250 bits. The proofs hold for any start, since the error is computed from what is left.
+- *π* is read from the table that the reduction needs anyway.
+- *The limit* `FunctionBits` goes from 2,048 to 4,500 bits. A call then keeps its worker for less than 0.1 ms, which other processes do not notice. For more bits the library goes on as today.
+
+**What the prototype shows.** µs, in the runtime; for the first four the factor to Arb in brackets:
+
+| Places | `exp` | `log` | `sin` | `arctan` | π |
+|---:|---:|---:|---:|---:|---:|
+| 80 | 0.57 (1.9) | 2.5 (9.7) | 1.0 (3.2) | 3.4 (12) | 0.05 |
+| 300 | 2.4 (1.0) | 8.1 (4.0) | 4.3 (1.9) | 11 (3.9) | 0.08 |
+| 1,000 | 20 (1.5) | 35 (2.2) | 35 (1.8) | 55 (2.1) | 0.10 |
+
+A whole request to `creal` with a new argument, from the graph to the digits, now → prototype:
+
+| Places | `exp` | `log` | `sin` | `arctan` | the expression of the race |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 14 → 7 | 17 → 10 | 22 → 8 | 24 → 11 | 59 → 17 |
+| 300 | 31 → 13 | 40 → 19 | 52 → 15 | 68 → 21 | 165 → 39 |
+| 1,000 | 148 → 45 | 200 → 61 | 237 → 60 | 376 → 81 | 895 → 179 |
+
+20,000 random balls with 245 to 4,445 bits against Arb: all contain the number, none is wider than expected. The largest error of the parts was 9 units of the last limb (without the short product below); a ball of 512 units costs nothing, since the lowest limb is there for that.
+
+**Not taken.** Only the upper half of a long product, less than 10% and up to 24 limbs only, with a larger error and a proof of its own. The cosine as √(1 − sin²): 20% above 700 places, but slower below 300, so there would be two ways. Tables made at the first use: they would save 167 KB in each program (15%), but a short program would pay some 0.3 ms, and the proof would have to speak of a memory. With two tables in place of three it is about 110 KB, and `exp` with 1,000 places takes 18% more. *Decided by the user:* three.
+
+**The proof.** As for 256 bits the model does the same steps and must give the same balls. New is that n is a variable:
+
+1. a product cut to n limbs is too small by less than one unit: simpler than with 256 bits, since the whole product is formed;
+2. the series as a loop, with the invariant "a / c is the sum of the terms so far, wrong by less than k units", for any n, any m and any signs;
+3. the terms with fewer limbs: what is cut off is below one unit after the powers that still come;
+4. the rest of the series from the number of terms (`terms` has this lemma in `Exp`);
+5. the tables with 4,608 bits, computed again by the kernel. All of them at once may be too slow; then the first number of each table by `expLong`, and each other one as a product with it, whose error is known;
+6. `log` and `arctan`: the other start needs no lemma (`logStep_sound` holds for any y).
+
+**Steps**
+
+1. `exp` in `runtime/fixed.h`, with tables, model, proof, comparison and Arb; `FunctionBits` = 4,500 here and in the library; the start of `log`.
+2. `sin` and `cos`; the start of `arctan`; π from the table.
+3. The last step of `log` and `arctan` in fixed point too, for 80 to 200 places, where they are still 5 to 12 times behind Arb. Only if step 2 shows that it matters.
+
+**Checks.** The comparison of the model with the runtime bit by bit, with all n from 5 to 72; Arb by hand on random balls, at the borders of the tables and next to multiples of log 2 and π/2; the largest numbers in every limb, for the carries; two processes at the same time on several workers, since the prototype's buffers are static and must become the worker's own; x86-64 with the plain loops; deliberate mistakes; the race.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
