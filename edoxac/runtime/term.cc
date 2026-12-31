@@ -128,6 +128,14 @@ extern "C" edoxaTerm *edoxa_string_n(const char *s, size_t n) {
   return t;
 }
 
+// n bytes that the caller writes, with no zero byte after them (for bigint.cc)
+edoxaTerm *stringRoom(size_t n, char *&bytes) {
+  size_t head;
+  edoxaTerm *t = stringCell(n, n, head);
+  t->str = bytes = (char *)t + head;
+  return t;
+}
+
 extern "C" const char *edoxa_string_bytes(edoxaTerm *t, size_t *len, int32_t *terminated) {
   t = deref(t);
   if (t->tag != T_STR) {
@@ -1515,6 +1523,9 @@ int compareTerms(edoxaTerm *a, edoxaTerm *b) {
     case T_STRUCT:
       if (a->ctor() != b->ctor()) {
         return cmp(a->ctor(), b->ctor());
+      }
+      if (isBig(a) && isBig(b)) {
+        return compareBig(a, b);
       }
       if (isRat(a) && isRat(b)) {
         return compareRat(a, b);

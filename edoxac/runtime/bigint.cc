@@ -4,14 +4,12 @@
 // An integer that fits in 64 bits is the cell of an int, and always: termOf makes no
 // other. Compiled code computes with two such integers itself (inlineForeign in
 // codegen.cc). A longer one is the structure $big with one string, which no program can
-// write. Its bytes are chosen so that the order of the strings is the order of the
-// numbers and equal numbers have equal strings:
-//   the sign (1: negative, 2: not), the number of bytes of the magnitude (4 bytes, the
-//   highest first), the magnitude (the highest first, no zero in front);
-//   all after the sign is complemented if the number is negative.
-// So unification, maps, copies and messages need to know nothing of it, and the standard
-// order (compareTerms) only that a long number is not between two short ones. Arithmetic
-// on long numbers is done on vectors outside the heap (mag.h).
+// write: the limbs of the magnitude as mag.h has them, the lowest first and the highest
+// not 0, and a last byte for the sign (1: negative, 2: not). So equal numbers have equal
+// strings, and unification, maps and copies need to know nothing of it; the standard order
+// (compareTerms) asks compareBig. Sums, differences and products read the limbs where they
+// are (View) and write into the new string (roomOf, finish). The other operations work on
+// copies outside the heap (get, termOf).
 #include "mag.h"
 #include "rt.h"
 
@@ -94,64 +92,159 @@ edoxaTerm *bytesOf(edoxaTerm *t) {
   return deref(t->args()[0]);
 }
 
-// 8 bytes, the highest first
-Limb swapped(Limb x) { return __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ? __builtin_bswap64(x) : x; }
-Limb limbAt(const char *p) {
-  Limb x;
-  memcpy(&x, p, 8);
-  return swapped(x);
-}
-Big get(edoxaTerm *t) {
-  t = deref(t);
-  if (t->tag == T_INT) {
-    return ofInt(t->i);
-  }
-  std::string_view s = strView(bytesOf(t));
-  Big b;
-  b.neg = s[0] == 1;
-  Limb flip = b.neg ? ~(Limb)0 : 0;
-  size_t n = s.size() - 5;
-  b.m.resize((n + 7) / 8);
-  const char *p = s.data() + s.size();
-  for (size_t i = 0; i < n / 8; ++i) {
-    b.m[i] = limbAt(p -= 8) ^ flip;
-  }
-  if (n % 8) { // the highest limb has fewer bytes
-    Limb x = 0;
-    for (size_t i = n % 8; i; --i) {
-      x = x << 8 | (uint8_t)(p[-(ptrdiff_t)i] ^ (char)flip);
+// The limbs of an integer where they are. A short one has its limb here
+struct View {
+  const Limb *p;
+  size_t n;
+  bool neg;
+  Limb own;
+  explicit View(edoxaTerm *t) {
+    t = deref(t);
+    if (t->tag == T_INT) {
+      neg = t->i < 0;
+      own = neg ? 0 - (Limb)t->i : (Limb)t->i;
+      n = own != 0;
+      p = &own;
+      return;
     }
-    b.m.back() = x;
+    std::string_view s = strView(bytesOf(t));
+    p = (const Limb *)s.data();
+    n = s.size() / 8;
+    neg = s.back() == 1;
   }
+  View(const View &) = delete;
+};
+Big get(edoxaTerm *t) {
+  View v(t);
+  Big b;
+  b.neg = v.neg;
+  b.m.append(v.p, v.p + v.n);
   return b;
 }
-
+// A new string with room for n limbs, at p
+edoxaTerm *roomOf(size_t n, Limb *&p) {
+  char *c;
+  edoxaTerm *t = stringRoom(8 * n + 1, c);
+  p = (Limb *)c;
+  return t;
+}
+bool isShort(const Limb *p, size_t n, bool neg) { return !n || (n == 1 && p[0] <= (uint64_t)INT64_MAX + neg); }
+edoxaTerm *shortOf(const Limb *p, size_t n, bool neg) { return edoxa_int(!n ? 0 : (int64_t)(neg ? 0 - p[0] : p[0])); }
+// The integer whose n limbs were written into t, at p
+edoxaTerm *finish(edoxaTerm *t, Limb *p, size_t n, bool neg) {
+  const size_t had = n;
+  while (n && !p[n - 1]) {
+    --n;
+  }
+  if (isShort(p, n, neg)) {
+    return shortOf(p, n, neg);
+  }
+  if (n < had - had / 4 && had > 8) { // do not keep much more than is needed
+    Limb *q;
+    edoxaTerm *u = roomOf(n, q);
+    memcpy(q, p, 8 * n);
+    t = u;
+    p = q;
+  }
+  t->arity = (int32_t)(8 * n + 1);
+  ((char *)p)[8 * n] = neg ? 1 : 2;
+  edoxaTerm *a[1] = {t};
+  return structOf(EDOXA_CTOR("$big", 0), 1, a);
+}
 edoxaTerm *termOf(const Big &b) {
-  if (b.m.empty()) {
+  if (isShort(b.m.data(), b.m.size(), b.neg)) {
+    return shortOf(b.m.data(), b.m.size(), b.neg);
+  }
+  Limb *p;
+  edoxaTerm *t = roomOf(b.m.size(), p);
+  memcpy(p, b.m.data(), 8 * b.m.size());
+  return finish(t, p, b.m.size(), b.neg);
+}
+int cmpView(const View &a, const View &b) { return a.n != b.n ? (a.n < b.n ? -1 : 1) : cmpN(a.p, b.p, a.n); }
+// a + b, or a - b
+edoxaTerm *addTerms(edoxaTerm *s, edoxaTerm *t, bool minus) {
+  View x(s), y(t);
+  bool yneg = y.neg != minus;
+  const bool swap = x.n < y.n || (x.neg != yneg && cmpView(x, y) < 0);
+  const View &a = swap ? y : x, &b = swap ? x : y;
+  bool neg = swap ? yneg : x.neg;
+  Limb *r;
+  edoxaTerm *out = roomOf(a.n + 1, r);
+  if (x.neg == yneg) {
+    Limb c = addN(r, a.p, b.p, b.n);
+    size_t i = b.n;
+    for (; c && i < a.n; ++i) {
+      r[i] = a.p[i] + 1;
+      c = !r[i];
+    }
+    memcpy(r + i, a.p + i, 8 * (a.n - i));
+    r[a.n] = c;
+    return finish(out, r, a.n + c, neg);
+  }
+  Limb c = subN(r, a.p, b.p, b.n);
+  size_t i = b.n;
+  for (; c && i < a.n; ++i) {
+    r[i] = a.p[i] - 1;
+    c = !a.p[i];
+  }
+  memcpy(r + i, a.p + i, 8 * (a.n - i));
+  return finish(out, r, a.n, neg);
+}
+Limb mulLimb(Limb *r, const Limb *a, size_t n, Limb x) { // r = a * x; the limb above
+  Limb c = 0;
+  if (!(x & (x - 1))) { // a power of 2
+    int k = __builtin_ctzll(x);
+    if (!k) {
+      memcpy(r, a, 8 * n);
+      return 0;
+    }
+    r[0] = a[0] << k;
+    for (size_t i = 1; i < n; ++i) {
+      r[i] = a[i] << k | a[i - 1] >> (64 - k);
+    }
+    return a[n - 1] >> (64 - k);
+  }
+  if (n >= 32) { // the fast loop
+    std::fill(r, r + n, 0);
+    return addMul(r, a, n, x);
+  }
+  for (size_t i = 0; i < n; ++i) {
+    Wide s = (Wide)a[i] * x + c;
+    r[i] = (Limb)s;
+    c = (Limb)(s >> 64);
+  }
+  return c;
+}
+edoxaTerm *mulTerms(edoxaTerm *s, edoxaTerm *t) {
+  View x(s), y(deref(s) == deref(t) ? s : t);
+  if (!x.n || !y.n) {
     return edoxa_int(0);
   }
-  if (b.m.size() == 1 && b.m[0] <= (uint64_t)INT64_MAX + b.neg) {
-    return edoxa_int((int64_t)(b.neg ? 0 - b.m[0] : b.m[0]));
+  if (x.n + y.n > MaxLimbs) {
+    edoxa_fatal("the integer is too large");
   }
-  size_t n = (bitsOf(b.m) + 7) / 8;
-  Limb flip = b.neg ? ~(Limb)0 : 0;
-  char few[128];
-  std::unique_ptr<char[]> many;
-  char *s = n + 5 <= sizeof few ? few : (many.reset(new char[n + 5]), many.get());
-  s[0] = b.neg ? 1 : 2;
-  for (size_t k = 0; k < 4; ++k) {
-    s[1 + k] = (char)((n >> (24 - 8 * k)) ^ flip);
+  Limb *r;
+  edoxaTerm *out = roomOf(x.n + y.n, r);
+  size_t i = 0, j = 0;
+  while (!x.p[i]) {
+    ++i;
   }
-  char *p = s + n + 5;
-  for (size_t i = 0; i < n / 8; ++i) {
-    Limb x = swapped(b.m[i] ^ flip);
-    memcpy(p -= 8, &x, 8);
+  while (!y.p[j]) {
+    ++j;
   }
-  for (size_t i = 0; i < n % 8; ++i) {
-    *--p = (char)((b.m.back() >> (8 * i)) ^ flip);
+  std::fill(r, r + i + j, 0);
+  size_t an = x.n - i, bn = y.n - j, n = std::min(an, bn);
+  Mag tmp;
+  if (n >= KaratsubaFrom) {
+    tmp.resize(roomFor(std::min(std::max(an, bn), n + n / 2)));
   }
-  edoxaTerm *a[1] = {edoxa_string_n(s, n + 5)};
-  return structOf(EDOXA_CTOR("$big", 0), 1, a);
+  if (n == 1) {
+    const Limb *p = an == 1 ? y.p + j : x.p + i;
+    r[x.n + y.n - 1] = mulLimb(r + i + j, p, std::max(an, bn), an == 1 ? x.p[i] : y.p[j]);
+    return finish(out, r, x.n + y.n, x.neg != y.neg);
+  }
+  mulAny(r + i + j, x.p + i, an, x.p == y.p ? x.p + i : y.p + j, bn, tmp.data());
+  return finish(out, r, x.n + y.n, x.neg != y.neg);
 }
 int32_t ret(edoxaTerm *out, const Big &b) { return edoxa_unify(out, termOf(b)); }
 
@@ -214,21 +307,14 @@ int compareBig(edoxaTerm *a, edoxaTerm *b) {
   if (a->tag == T_INT && b->tag == T_INT) {
     return a->i < b->i ? -1 : a->i > b->i;
   }
-  // a long number is below all short ones or above them
-  if (a->tag == T_INT) {
-    return strView(bytesOf(b))[0] == 1 ? 1 : -1;
-  }
-  std::string_view s = strView(bytesOf(a));
-  if (b->tag == T_INT) {
-    return s[0] == 1 ? -1 : 1;
-  }
-  return s.compare(strView(bytesOf(b)));
+  View x(a), y(b);
+  return x.neg != y.neg ? (x.neg ? -1 : 1) : x.neg ? cmpView(y, x) : cmpView(x, y);
 }
 
 bool isBig(const edoxaTerm *t) {
   return t->tag == T_STRUCT && t->arity == 1 && t->cid == EDOXA_CTOR("$big", 0);
 }
-bool isNegativeBig(edoxaTerm *t) { return isBig(t) && strView(bytesOf(t))[0] == 1; } // of a long one
+bool isNegativeBig(edoxaTerm *t) { return isBig(t) && strView(bytesOf(t)).back() == 1; } // of a long one
 std::string showBig(edoxaTerm *t) { return decimal(get(t)); }
 
 EDOXA_FN edoxa_big_of_int(edoxaTerm **a) {
@@ -288,12 +374,12 @@ static bool bothShort(edoxaTerm *&a, edoxaTerm *&b) {
   }
 EDOXA_FN edoxa_big_add_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
   int64_t v;
-  *out = bothShort(a, b) && !__builtin_add_overflow(a->i, b->i, &v) ? edoxa_int(v) : termOf(add(get(a), get(b), false));
+  *out = bothShort(a, b) && !__builtin_add_overflow(a->i, b->i, &v) ? edoxa_int(v) : addTerms(a, b, false);
   return 1;
 }
 EDOXA_FN edoxa_big_sub_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
   int64_t v;
-  *out = bothShort(a, b) && !__builtin_sub_overflow(a->i, b->i, &v) ? edoxa_int(v) : termOf(add(get(a), get(b), true));
+  *out = bothShort(a, b) && !__builtin_sub_overflow(a->i, b->i, &v) ? edoxa_int(v) : addTerms(a, b, true);
   return 1;
 }
 EDOXA_FN edoxa_big_mul_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
@@ -301,8 +387,7 @@ EDOXA_FN edoxa_big_mul_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
     *out = edoxa_int(v);
     return 1;
   }
-  Big x = get(a);
-  *out = termOf(a == b ? mul(x, x) : mul(x, get(b))); // a square takes less time
+  *out = mulTerms(a, b);
   return 1;
 }
 EDOXA_OPERATION(edoxa_big_add)

@@ -59,6 +59,10 @@ main :-
     pairs borders, print "borders", nl, some 4096 1, print "some", nl,
     P = big 2 ^ 63, Least = ~ P,
     solutions (x\ member x [5, P, ~ 5, Least - 1, 0, Least, P - 1, P * P, ~ (P * P)]) L, print L, nl,
+    -- long ones: by sign, then by length, then from the highest digits on
+    A = big 10 ^ 40, B = big 2 ^ 400, solutions (x\ member x [B, ~ A, A + 1, B - 1, A, ~ B, 7, ~ A - 1, 1 - B, A + P * P, ~ 7]) O,
+    forall (append _ (V1 :: V2 :: _) O) (V1 < V2, not (V2 =< V1)),
+    ( O = [~ B, 1 - B, ~ A - 1, ~ A, ~ 7, 7, A, A + 1, A + P * P, B - 1, B] -> print "long order" ; print "wrong order" ), nl,
     list_to_map [pr P "2^63", pr (P - 1) "2^63 - 1", pr Least "-2^63", pr (Least - 1) "-2^63 - 1", pr 0 "0"] M,
     forall (member X [P - 1 + 1, P + 1 - 2, Least - 1 + 1, Least - 1, P - P]) (get_map X M V, print V, nl),
     ( big_to_int Least I -> print I ; print "none" ), nl, ( big_to_int P J -> print J ; print "none" ), nl,

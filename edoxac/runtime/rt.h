@@ -269,6 +269,7 @@ int compareTerms(edoxaTerm *a, edoxaTerm *b);
 std::string showTerm(edoxaTerm *t, bool quoteStrings = true);
 // Integers of any size (bigint.cc); t is dereferenced
 bool isBig(const edoxaTerm *t); // a long integer; a short one is a T_INT
+edoxaTerm *stringRoom(size_t n, char *&bytes); // a string of n bytes, to be written
 int compareBig(edoxaTerm *a, edoxaTerm *b); // two integers, short or long
 bool isNegativeBig(edoxaTerm *t);
 std::string showBig(edoxaTerm *t);

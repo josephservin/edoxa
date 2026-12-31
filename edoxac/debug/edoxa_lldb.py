@@ -210,15 +210,14 @@ def show(mem, address, depth=0):
 
 
 def show_big(mem, t):
-    """An integer, from its string: the sign, 4 bytes of length, the magnitude (runtime/bigint.cc)."""
-    if t.tag != STR or t.arity < 5:
+    """A long integer, from its string: the magnitude, the lowest byte first, and the sign (runtime/bigint.cc)."""
+    if t.tag != STR or t.arity < 9:
         raise Bad()
     if t.arity > 1000:  # Python refuses to print very long numbers
-        return "<<integer of %d bytes>>" % (t.arity - 5)
+        return "<<integer of %d bytes>>" % (t.arity - 1)
     data = mem.read(struct.unpack("<Q", mem.read(t.address + 8, 8))[0], t.arity)
-    if data[0] == 1:
-        return str(-int.from_bytes(bytes(b ^ 0xFF for b in data[5:]), "big"))
-    return str(int.from_bytes(data[5:], "big"))
+    n = int.from_bytes(data[:-1], "little")  # all processors that Edoxa runs on have the lowest byte first
+    return str(-n if data[-1] == 1 else n)
 
 
 def show_constant(mem, t, depth):

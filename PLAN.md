@@ -1005,7 +1005,7 @@ of measurements of the section above, before and after.
 
 ### Short and long `integer`
 
-*Status: designed 2026-12-30, asked for by the user on that day. Steps 1 to 3 built 2026-12-30 (results below the steps); step 4, long numbers, is open.*
+*Status: designed 2026-12-30, asked for by the user on that day. All four steps built 2026-12-30 (results below the steps).*
 
 **Where it stood.** An `integer` was always the structure `$big` with one string: sign, length, and the bytes of the number, the highest first, so that the order of the strings is the order of the numbers. Nothing else in the runtime has to know what a number is, but each operation copies its arguments out of the strings, computes, and makes two new objects, also for 1 + 1. The profile of the naive Ackermann function shows copies, allocation and unification, and no arithmetic.
 
@@ -1057,26 +1057,26 @@ The answers agree. The tests give 438 passed and 5 failed; the five are `integer
 
 Steps 1 to 3 belong together and are worth it alone. Step 4 is independent of them and touches the balls of `creal`, whose mantissas are the same long numbers.
 
-**What the prototype of step 4 shows** (2026-12-30, outside the repository, not built in):
+**Built: step 4.** Tried in a prototype first, then built in the same form (2026-12-30):
 
-| nanoseconds | before | prototype | GMP |
+| nanoseconds | before | now | GMP |
 |---|---:|---:|---:|
-| X + X, 100 bits | 42 | 19 | 22 |
-| X + X, 1,000 bits | 116 | 20 | 24 |
-| X + X, 8,000 bits | 281 | 56 | 50 |
-| X + X, 65,536 bits | 1,775 | 430 | 327 |
-| 2 X + 3, 1,000 bits | 199 | 43 | 29 |
-| 2 X + 3, 8,000 bits | 474 | 106 | 117 |
-| 2 X + 3, 65,536 bits | 3,344 | 826 | 621 |
+| X + X, 100 bits | 42 | 22 | 22 |
+| X + X, 1,000 bits | 116 | 19 | 24 |
+| X + X, 8,000 bits | 281 | 54 | 50 |
+| X + X, 65,536 bits | 1,775 | 418 | 327 |
+| 2 X + 3, 1,000 bits | 199 | 41 | 29 |
+| 2 X + 3, 8,000 bits | 474 | 108 | 117 |
+| 2 X + 3, 65,536 bits | 3,344 | 805 | 621 |
 
-GMP makes and frees a number for each result here, as Edoxa does. Ackermann 4 2 in the race goes from 125-145 ms to 58 ms (GMP, which changes one number in place: 9.7), the exact logistic map from 8.4 to 7.5 ms. The cases with `creal` do not change.
+GMP makes and frees a number for each result here, as Edoxa does. Ackermann 4 2 in the race goes from 122 ms to 60 ms (GMP, which changes one number in place: 9.7), the exact logistic map from 7.9 to 7.6 ms. The cases with `creal` do not change; sorting 100,000 of them takes 201 MB instead of 182.
 
 - *The representation is simpler than expected.* `$big` keeps its string: the words, the lowest first, and one last byte for the sign. Equal numbers have equal strings, so `edoxa_unify`, maps and hashes need nothing; only `compareTerms` asks `compareBig`.
 - *`+`, `-` and `*` read the words where they are and write into the new string.* All other operations still copy (`get`, `termOf`), but no longer turn the bytes around. They can follow one by one, where a measurement asks for it.
-- *The heap was a part of the problem.* An object of more than 8 KB took a block of 64 KB of its own, so numbers just above 65,536 bits caused eight times as many collections. Classes of 7, 6, 5, 4, 3 and 2 objects in a block (up to 32 KB) take 2 X + 3 from 1,400 to 990 ns; a product by one word without the general way takes it to 826.
+- *The heap was a part of the problem.* An object of more than 8 KB took a block of 64 KB of its own, so numbers just above 65,536 bits caused eight times as many collections. Classes of 7, 6, 5, 4, 3 and 2 objects in a block (up to 32 KB) take 2 X + 3 from 1,400 to 990 ns; a product by one word without the general way takes it to about 810.
 - *Correct as far as tested:* a random program of 6,000 rounds with numbers of 1 to 70,000 bits and all operations gives the same checksum as the present version. All 444 tests pass.
 
-*To do when it is built:* the debugger (`show_big` in `debug/edoxa_lldb.py`) reads the old bytes; a test for the order of long numbers with the same length and different signs; the size classes as a commit of their own, since they concern all objects.
+The debugger reads the new form, and `tests/short_integers_test.edoxa` checks the order of long numbers by sign, length and digits.
 
 **Goal.** After step 3: Ackermann 3 9 in less than 150 ms in the race, faster than GMP. After step 4: 2 X + 3 with 65,536 bits at most twice the time of GMP. No program slower than today by more than 5%.
 
