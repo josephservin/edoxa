@@ -1005,9 +1005,9 @@ of measurements of the section above, before and after.
 
 ### Short and long `integer`
 
-*Status: designed 2026-12-30 with a prototype outside the repository; nothing of it is built. Asked for by the user on that day.*
+*Status: designed 2026-12-30, asked for by the user on that day. Steps 1 to 3 built 2026-12-30 (results below the steps); step 4, long numbers, is open.*
 
-**Where it stands.** An `integer` is always the structure `$big` with one string: sign, length, and the bytes of the number, the highest first, so that the order of the strings is the order of the numbers. Nothing else in the runtime has to know what a number is, but each operation copies its arguments out of the strings, computes, and makes two new objects, also for 1 + 1. The profile of the naive Ackermann function shows copies, allocation and unification, and no arithmetic.
+**Where it stood.** An `integer` was always the structure `$big` with one string: sign, length, and the bytes of the number, the highest first, so that the order of the strings is the order of the numbers. Nothing else in the runtime has to know what a number is, but each operation copies its arguments out of the strings, computes, and makes two new objects, also for 1 + 1. The profile of the naive Ackermann function shows copies, allocation and unification, and no arithmetic.
 
 **The idea.** *An `integer` that fits in 64 bits is stored as the cell of an `int`; any other as today.* The types keep the two apart, so no program can see it. The form is always the same for the same number: short if and only if it fits. So two equal numbers are still equal as terms, and unification, tables and the keys of maps need nothing new.
 
@@ -1030,15 +1030,30 @@ The answers agree. The tests give 438 passed and 5 failed; the five are `integer
 - *The standard order* (`compareTerms`), used by `sort`, `compare` and maps: a long number stands before every short one if it is negative, and after it if not. This is the one place where forgetting it gives a wrong answer silently. The prototype has not done it.
 - *Reading and printing:* `isBig`, `isNegativeBig` and `showBig` in `term.cc`; a negative short number needs parentheses where a negative long one has them.
 - *Rationals:* numerator and denominator are integers and take the short form too. The fast paths for short fractions (`shortBig`, `termOfWide`) then read a machine number instead of a string.
-- *Everything that writes terms out or reads them in:* `to_json`, messages between programs, saved terms (`codec.cc`), `explain`, and the debugger (`debug/edoxa_lldb.py`). To be looked at one by one, each with a test that has a number on both sides of 2^63.
-- *The smallest `int`, -2^63:* it fits. The prototype sends it the long way round from the fast paths, which is right but must be the same in all places.
+- *Everything that writes terms out or reads them in.* Looked at while building: `to_json`, messages between programs and saved terms do not take an `integer` at all ("has no constructors"), so nothing changes there; the debugger shows a short one as it shows an `int`.
+- *The smallest `int`, -2^63:* it fits, and is short everywhere.
 
 **Steps**
 
-1. *The short form in the runtime.* `get`, `termOf`, the comparisons, the standard order and the list above. No change in the compiler. A test program runs each operation on random numbers near the borders and compares with the long way, which stays in the runtime for this.
+1. *The short form in the runtime.* `get`, `termOf`, the comparisons, the standard order and the list above. No change in the compiler. A test program runs each operation on numbers near the borders and compares with the long way.
 2. *Operations inline.* `+`, `-`, `*`, `<` and the other comparisons: two short arguments and no overflow are done in place, everything else calls the runtime. The compiler already does this for `str_byte` (`inlineForeign`). `S < 0` gained little in the prototype; find out why.
 3. *Literals.* A literal that fits is the cell itself instead of a constant that is kept and looked up, so `N = 0` is one comparison.
 4. *Long numbers.* X + X with 65,536 bits takes 1,745 ns against 329 in GMP, and 2 X + 3 takes 3,539 against 669: about five times. The bytes are turned around and copied on the way in and on the way out, and there are temporary numbers besides. Instead: words of 64 bits, the lowest first, in one object of the heap, read where they are and written directly into the new object. The order of the bytes then no longer gives the order of the numbers, so `compareTerms` and `edoxa_unify` need a case for them. This is the largest change and has no prototype yet; it needs one before it is built.
+
+**Built: steps 1 to 3.** The same measurements, the last row from the race, the median of 5:
+
+| | before | now | `int` |
+|---|---:|---:|---:|
+| Ackermann 3 9, naive, a call | 69.5 ns | 6.9 ns | 4.0 ns |
+| `S + 3` | 42.2 ns | 3.8 ns | |
+| `S * 7` | 45.7 ns | 3.7 ns | |
+| `S = 0` | 32.8 ns | 0.6 ns | |
+| `S < 0` | 15.8 ns | 0.7 ns | |
+| Ackermann 3 9 in the race (GMP: 225 ms) | 790 ms | 118 ms | |
+
+- *`S < 0`* was slow because of two things that have nothing to do with integers. The literal was bound to a variable first; now it stands in the call. And a test of the runtime without results counted as a goal that may bind variables, so a condition set a mark and undid it; now it does not (`foreignCall` in `codegen.cc`). The second also helps tests in C of `extern` blocks.
+- *`div` and `mod`* of short numbers are short in the runtime too, but not inline.
+- *The test* (`tests/short_integers_test.edoxa`) needs no second way in the runtime: X + Y is compared with (X + K) + (Y - K) for K = 2^200, and so on for the other operations. It takes 24 numbers at the borders in all pairs and signs, and 4,096 random pairs of 9 to 72 bits, and checks also the order, `sort` and the keys of maps.
 
 Steps 1 to 3 belong together and are worth it alone. Step 4 is independent of them and touches the balls of `creal`, whose mantissas are the same long numbers.
 

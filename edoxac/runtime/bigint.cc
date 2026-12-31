@@ -1,14 +1,17 @@
 // Integers of any size (lib/integers.edoxa) and, below, fractions of them
 // (lib/rationals.edoxa).
 //
-// An integer is the structure $big with one string, which no program can write. Its
-// bytes are chosen so that the order of the strings is the order of the numbers and
-// equal numbers have equal strings:
+// An integer that fits in 64 bits is the cell of an int, and always: termOf makes no
+// other. Compiled code computes with two such integers itself (inlineForeign in
+// codegen.cc). A longer one is the structure $big with one string, which no program can
+// write. Its bytes are chosen so that the order of the strings is the order of the
+// numbers and equal numbers have equal strings:
 //   the sign (1: negative, 2: not), the number of bytes of the magnitude (4 bytes, the
 //   highest first), the magnitude (the highest first, no zero in front);
 //   all after the sign is complemented if the number is negative.
-// So unification, the standard order, maps, copies and messages need to know nothing
-// of it. Arithmetic is done on vectors outside the heap (mag.h).
+// So unification, maps, copies and messages need to know nothing of it, and the standard
+// order (compareTerms) only that a long number is not between two short ones. Arithmetic
+// on long numbers is done on vectors outside the heap (mag.h).
 #include "mag.h"
 #include "rt.h"
 
@@ -99,6 +102,10 @@ Limb limbAt(const char *p) {
   return swapped(x);
 }
 Big get(edoxaTerm *t) {
+  t = deref(t);
+  if (t->tag == T_INT) {
+    return ofInt(t->i);
+  }
   std::string_view s = strView(bytesOf(t));
   Big b;
   b.neg = s[0] == 1;
@@ -120,6 +127,12 @@ Big get(edoxaTerm *t) {
 }
 
 edoxaTerm *termOf(const Big &b) {
+  if (b.m.empty()) {
+    return edoxa_int(0);
+  }
+  if (b.m.size() == 1 && b.m[0] <= (uint64_t)INT64_MAX + b.neg) {
+    return edoxa_int((int64_t)(b.neg ? 0 - b.m[0] : b.m[0]));
+  }
   size_t n = (bitsOf(b.m) + 7) / 8;
   Limb flip = b.neg ? ~(Limb)0 : 0;
   char few[128];
@@ -194,16 +207,28 @@ std::string decimal(Big b) {
   return s;
 }
 
-int compareBig(edoxaTerm *a, edoxaTerm *b) {
-  return strView(bytesOf(a)).compare(strView(bytesOf(b)));
-}
-
 } // namespace
+
+int compareBig(edoxaTerm *a, edoxaTerm *b) {
+  a = deref(a), b = deref(b);
+  if (a->tag == T_INT && b->tag == T_INT) {
+    return a->i < b->i ? -1 : a->i > b->i;
+  }
+  // a long number is below all short ones or above them
+  if (a->tag == T_INT) {
+    return strView(bytesOf(b))[0] == 1 ? 1 : -1;
+  }
+  std::string_view s = strView(bytesOf(a));
+  if (b->tag == T_INT) {
+    return s[0] == 1 ? -1 : 1;
+  }
+  return s.compare(strView(bytesOf(b)));
+}
 
 bool isBig(const edoxaTerm *t) {
   return t->tag == T_STRUCT && t->arity == 1 && t->cid == EDOXA_CTOR("$big", 0);
 }
-bool isNegativeBig(edoxaTerm *t) { return isBig(t) && strView(bytesOf(t))[0] == 1; }
+bool isNegativeBig(edoxaTerm *t) { return isBig(t) && strView(bytesOf(t))[0] == 1; } // of a long one
 std::string showBig(edoxaTerm *t) { return decimal(get(t)); }
 
 EDOXA_FN edoxa_big_of_int(edoxaTerm **a) {
@@ -212,15 +237,12 @@ EDOXA_FN edoxa_big_of_int(edoxaTerm **a) {
 }
 // fails if the number has more than 64 bits
 EDOXA_FN edoxa_big_to_int(edoxaTerm **a) {
-  Big b = get(a[0]);
-  if (b.m.size() > 1) {
+  edoxaTerm *t = deref(a[0]);
+  if (t->tag != T_INT) {
+    bytesOf(t); // or an error
     return 0;
   }
-  uint64_t u = b.m.empty() ? 0 : b.m[0];
-  if (u > (uint64_t)INT64_MAX + b.neg) {
-    return 0;
-  }
-  return edoxa_unify(a[1], edoxa_int((int64_t)(b.neg ? 0 - u : u)));
+  return edoxa_unify(a[1], t);
 }
 EDOXA_FN edoxa_big_to_string(edoxaTerm **a) { return edoxa_unify(a[1], stringTerm(showBig(a[0]))); }
 EDOXA_FN edoxa_big_of_string(edoxaTerm **a) {
@@ -253,12 +275,39 @@ EDOXA_FN edoxa_big_to_float(edoxaTerm **a) {
   return edoxa_unify(a[1], edoxa_float(b.neg ? -d : d));
 }
 
-EDOXA_FN edoxa_big_add(edoxaTerm **a) { return ret(a[2], add(get(a[0]), get(a[1]), false)); }
-EDOXA_FN edoxa_big_sub(edoxaTerm **a) { return ret(a[2], add(get(a[0]), get(a[1]), true)); }
-EDOXA_FN edoxa_big_mul(edoxaTerm **a) {
-  Big x = get(a[0]);
-  return ret(a[2], deref(a[0]) == deref(a[1]) ? mul(x, x) : mul(x, get(a[1]))); // a square takes less time
+// f_n gives the result, for compiled code that binds no variable to it (nativeRuntime in front.cc); f unifies it
+static bool bothShort(edoxaTerm *&a, edoxaTerm *&b) {
+  a = deref(a), b = deref(b);
+  return a->tag == T_INT && b->tag == T_INT;
 }
+#define EDOXA_OPERATION(name)                                                                                          \
+  EDOXA_FN name(edoxaTerm **a) {                                                                                       \
+    edoxaTerm *r;                                                                                                      \
+    name##_n(a[0], a[1], &r);                                                                                          \
+    return edoxa_unify(a[2], r);                                                                                       \
+  }
+EDOXA_FN edoxa_big_add_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
+  int64_t v;
+  *out = bothShort(a, b) && !__builtin_add_overflow(a->i, b->i, &v) ? edoxa_int(v) : termOf(add(get(a), get(b), false));
+  return 1;
+}
+EDOXA_FN edoxa_big_sub_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
+  int64_t v;
+  *out = bothShort(a, b) && !__builtin_sub_overflow(a->i, b->i, &v) ? edoxa_int(v) : termOf(add(get(a), get(b), true));
+  return 1;
+}
+EDOXA_FN edoxa_big_mul_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
+  if (int64_t v; bothShort(a, b) && !__builtin_mul_overflow(a->i, b->i, &v)) {
+    *out = edoxa_int(v);
+    return 1;
+  }
+  Big x = get(a);
+  *out = termOf(a == b ? mul(x, x) : mul(x, get(b))); // a square takes less time
+  return 1;
+}
+EDOXA_OPERATION(edoxa_big_add)
+EDOXA_OPERATION(edoxa_big_sub)
+EDOXA_OPERATION(edoxa_big_mul)
 
 // lib/big_buffers.edoxa: the digits to the base 2^k, the lowest first
 static int64_t digitBits(edoxaTerm *t, const char *who) {
@@ -319,9 +368,9 @@ EDOXA_FN edoxa_buf_to_big(edoxaTerm **a) {
   return ret(a[2], z);
 }
 
-static void divide(edoxaTerm **a, Big &x, Big &d, Big &q, Big &r) {
-  x = get(a[0]);
-  d = get(a[1]);
+static void divide(edoxaTerm *a, edoxaTerm *b, Big &x, Big &d, Big &q, Big &r) {
+  x = get(a);
+  d = get(b);
   if (d.m.empty()) {
     edoxa_fatal("integer division by zero");
   }
@@ -330,16 +379,29 @@ static void divide(edoxaTerm **a, Big &x, Big &d, Big &q, Big &r) {
   r.neg = x.neg && !r.m.empty();
 }
 // As for int: div cuts off the fraction, mod has the sign of the divisor
-EDOXA_FN edoxa_big_div(edoxaTerm **a) {
+EDOXA_FN edoxa_big_div_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
+  if (bothShort(a, b) && b->i != 0 && b->i != -1) { // the smallest int by -1 is too large for an int
+    *out = edoxa_int(a->i / b->i);
+    return 1;
+  }
   Big x, d, q, r;
-  divide(a, x, d, q, r);
-  return ret(a[2], q);
+  divide(a, b, x, d, q, r);
+  *out = termOf(q);
+  return 1;
 }
-EDOXA_FN edoxa_big_mod(edoxaTerm **a) {
+EDOXA_FN edoxa_big_mod_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {
+  if (bothShort(a, b) && b->i != 0 && b->i != -1) {
+    int64_t r = a->i % b->i;
+    *out = edoxa_int(r && (r < 0) != (b->i < 0) ? r + b->i : r);
+    return 1;
+  }
   Big x, d, q, r;
-  divide(a, x, d, q, r);
-  return ret(a[2], !r.m.empty() && r.neg != d.neg ? add(r, d, false) : r);
+  divide(a, b, x, d, q, r);
+  *out = termOf(!r.m.empty() && r.neg != d.neg ? add(r, d, false) : r);
+  return 1;
 }
+EDOXA_OPERATION(edoxa_big_div)
+EDOXA_OPERATION(edoxa_big_mod)
 EDOXA_FN edoxa_big_gcd(edoxaTerm **a) {
   Big g;
   g.m = gcdMag(get(a[0]).m, get(a[1]).m);
@@ -394,6 +456,10 @@ EDOXA_FN edoxa_big_isqrt(edoxaTerm **a) {
 EDOXA_FN edoxa_big_bits(edoxaTerm **a) {
   return edoxa_unify(a[1], edoxa_int((int64_t)bitsOf(get(a[0]).m)));
 }
+EDOXA_FN edoxa_big_lt_n(edoxaTerm *a, edoxaTerm *b) { return compareBig(a, b) < 0; }
+EDOXA_FN edoxa_big_gt_n(edoxaTerm *a, edoxaTerm *b) { return compareBig(a, b) > 0; }
+EDOXA_FN edoxa_big_le_n(edoxaTerm *a, edoxaTerm *b) { return compareBig(a, b) <= 0; }
+EDOXA_FN edoxa_big_ge_n(edoxaTerm *a, edoxaTerm *b) { return compareBig(a, b) >= 0; }
 EDOXA_FN edoxa_big_lt(edoxaTerm **a) { return compareBig(a[0], a[1]) < 0; }
 EDOXA_FN edoxa_big_gt(edoxaTerm **a) { return compareBig(a[0], a[1]) > 0; }
 EDOXA_FN edoxa_big_le(edoxaTerm **a) { return compareBig(a[0], a[1]) <= 0; }
@@ -748,18 +814,13 @@ struct Short {
   int64_t n, d; // each of less than 57 bits, so a product of two and the sum of two products fit 128
 };
 bool shortBig(edoxaTerm *t, int64_t &v) {
-  std::string_view s = strView(bytesOf(t));
-  size_t n = s.size() - 5;
-  if (n > 7) {
+  t = deref(t);
+  if (t->tag != T_INT) {
+    bytesOf(t); // or an error
     return false;
   }
-  char flip = s[0] == 1 ? -1 : 0;
-  int64_t x = 0;
-  for (size_t i = 0; i < n; ++i) {
-    x = x << 8 | (uint8_t)(s[5 + i] ^ flip);
-  }
-  v = flip ? -x : x;
-  return true;
+  v = t->i;
+  return v < ShortEnd && v > -ShortEnd;
 }
 bool shortRat(edoxaTerm *t, Short &r) {
   t = ratOf(t);
@@ -776,18 +837,8 @@ Big bigOfWide(bool neg, Wide x) {
   }
   return b;
 }
-edoxaTerm *termOfWide(bool neg, Wide x) { // as termOf
-  char s[21], flip = neg ? -1 : 0;
-  size_t n = 0;
-  for (; x; x >>= 8) {
-    s[20 - n++] = (char)x ^ flip;
-  }
-  char *p = s + 16 - n;
-  p[0] = neg ? 1 : 2;
-  p[1] = p[2] = p[3] = flip;
-  p[4] = (char)n ^ flip;
-  edoxaTerm *a[1] = {edoxa_string_n(p, n + 5)};
-  return structOf(EDOXA_CTOR("$big", 0), 1, a);
+edoxaTerm *termOfWide(bool neg, Wide x) {
+  return x <= (Wide)INT64_MAX ? edoxa_int(neg ? -(int64_t)x : (int64_t)x) : termOf(bigOfWide(neg, x));
 }
 int zerosBelow(Wide x) { return (uint64_t)x ? __builtin_ctzll((uint64_t)x) : 64 + __builtin_ctzll((uint64_t)(x >> 64)); } // x > 0
 // n / d, for d != 0

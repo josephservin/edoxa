@@ -224,6 +224,20 @@ struct Constants {
     }
   }
 
+  // Puts T in place of the argument V of a call. So S < 0 binds no variable, and as a condition it needs nothing to be undone
+  static bool putInto(std::vector<GoalP> &Gs, size_t From, const std::string &V, const TermP &T) {
+    for (size_t I = From; I < Gs.size(); ++I) {
+      for (size_t K = 0; Gs[I]->K == Goal::Call && K < Gs[I]->Args.size(); ++K) {
+        if (Gs[I]->Args[K]->K == Term::Var && Gs[I]->Args[K]->Name == V) {
+          Gs[I] = std::make_shared<Goal>(*Gs[I]);
+          Gs[I]->Args[K] = T;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   void goal(Module &M, const Clause &C, GoalP &G) {
     if (!G) {
       return;
@@ -268,6 +282,17 @@ struct Constants {
       const Def &D = Defs.at(Of[I]);
       // One that only other constants use is a part of them
       if (D.Inside > 1 && Uses.at(Of[I]) == (int)D.Inside) {
+        continue;
+      }
+      // An integer that fits in 64 bits is the cell of an int (runtime/bigint.cc): nothing to compute, nothing to keep
+      if (D.G->Pred->Foreign == "edoxa_big_of_int" && D.G->Args[0]->K == Term::Int) {
+        if (Uses.at(Of[I]) == 2 && putInto(Gs, I + 1, Of[I], D.G->Args[0])) {
+          continue;
+        }
+        GoalP U = Goal::make(Goal::Unify, Gs[I]->Line);
+        U->A = Gs[I]->Args.back();
+        U->B = D.G->Args[0];
+        Out.push_back(U);
         continue;
       }
       GoalP N = std::make_shared<Goal>(*Gs[I]);

@@ -1498,6 +1498,9 @@ int compareTerms(edoxaTerm *a, edoxaTerm *b) {
       continue;
     }
     if (a->tag != b->tag) {
+      if ((a->tag == T_INT && isBig(b)) || (b->tag == T_INT && isBig(a))) {
+        return compareBig(a, b);
+      }
       return cmp(a->tag, b->tag);
     }
     switch (a->tag) {

@@ -1,0 +1,71 @@
+-- An integer that fits in 64 bits is stored as an int, a longer one is not (runtime/bigint.cc). So each operation is done here
+-- on numbers around the borders, and once more by way of numbers that are never short: X + K, for a large K.
+module short_integers_test.
+accumulate integers, rationals, lists, maps.
+
+func far  integer.
+far = big 2 ^ 200.
+
+type wrong  string -> integer -> integer -> o.
+wrong What X Y :- print "wrong: ", print What, print " ", print [X, Y], nl.
+
+type same  string -> integer -> integer -> integer -> integer -> o.
+same What X Y A B :- ( A = B, compare_ints A B -> true ; wrong What X Y ).
+type compare_ints  integer -> integer -> o.                     -- equal ones are equal in every way
+compare_ints A B :- A =< B, A >= B, not (A < B), not (A > B), solutions (x\ member x [A, B]) [_], big_to_string A = big_to_string B.
+
+type both  string -> integer -> integer -> o -> o -> o.         -- two goals that must agree
+both What X Y G H :- ( (G -> H ; not H) -> true ; wrong What X Y ).
+
+type check  integer -> integer -> o.
+check X Y :-
+    K = far,
+    same "+" X Y (X + Y) ((X + K) + (Y - K)),
+    same "-" X Y (X - Y) ((X + K) - (Y + K)),
+    same "*" X Y (X * Y) ((X + K) * Y - K * Y),
+    same "~" X Y (~ X) (K - (X + K)),
+    same "abs" X Y (abs X) (max X (~ X)),
+    same "min" X Y (min X Y + max X Y) (X + Y),
+    same "shift" X Y (shift (shift X 70) (~ 70)) X,
+    string_to_big (big_to_string X) Z, same "text" X Y X Z,
+    both "<" X Y (X < Y) (X + K < Y + K), both ">" X Y (X > Y) (X + K > Y + K),
+    both "=<" X Y (X =< Y) (X + K =< Y + K), both ">=" X Y (X >= Y) (X + K >= Y + K),
+    both "=" X Y (X = Y) (X + K = Y + K),
+    ( X < Y -> solutions (x\ member x [Y, X, Y]) [X, Y] ; true ),
+    ( Y = 0 -> true
+    ; Q = X div Y, R = X mod Y,
+      ( abs R < abs Y, ( R = 0 -> true ; (R < 0 -> Y < 0 ; Y > 0) ) -> true ; wrong "mod" X Y ),
+      ( abs (Q * Y) =< abs X, abs (X - Q * Y) < abs Y -> true ; wrong "div" X Y ),
+      same "div" X Y (Q * Y + (X * K - Q * Y * K) div K) X,
+      same "gcd" X Y (gcd X Y) (gcd (X + Y * K) Y) ).
+
+func borders  list integer.
+borders = [0, 1, 2, 3, 255, 256, 257, 1023, 1024, big 2 ^ 31, big 2 ^ 32, 3037000499, 3037000500, big 2 ^ 56, big 2 ^ 62,
+           big 2 ^ 63 - 2, big 2 ^ 63 - 1, big 2 ^ 63, big 2 ^ 63 + 1, big 2 ^ 64 - 1, big 2 ^ 64, big 2 ^ 65, big 2 ^ 126, big 2 ^ 128].
+
+type pairs  list integer -> o.
+pairs L :- forall (member X L, member Y L) (check X Y, check X (~ Y), check (~ X) Y, check (~ X) (~ Y)).
+
+-- numbers of up to 72 bits
+type some  int -> integer -> o.
+some N S :-
+    ( N = 0 -> true
+    ; T = (S * 6364136223846793005 + 1442695040888963407) mod (big 2 ^ 128), A = shift T (~ (56 + N mod 64)),
+      U = (T * 6364136223846793005 + 1442695040888963407) mod (big 2 ^ 128), B = shift U (~ (56 + N div 64 mod 64)),
+      check A B, check (~ A) B, check A (~ B), some (N - 1) U ).
+
+type main o.
+main :-
+    pairs borders, print "borders", nl, some 4096 1, print "some", nl,
+    P = big 2 ^ 63, Least = ~ P,
+    solutions (x\ member x [5, P, ~ 5, Least - 1, 0, Least, P - 1, P * P, ~ (P * P)]) L, print L, nl,
+    list_to_map [pr P "2^63", pr (P - 1) "2^63 - 1", pr Least "-2^63", pr (Least - 1) "-2^63 - 1", pr 0 "0"] M,
+    forall (member X [P - 1 + 1, P + 1 - 2, Least - 1 + 1, Least - 1, P - P]) (get_map X M V, print V, nl),
+    ( big_to_int Least I -> print I ; print "none" ), nl, ( big_to_int P J -> print J ; print "none" ), nl,
+    print [Least div (~ 1), Least mod (~ 1), Least * (~ 1), Least - Least, abs Least], nl,
+    print [quotient P (P - 1), quotient Least 2, quotient (P * P) P], nl, print (just_shown (~ 5) (~ P)), nl.
+
+func quotient  integer -> integer -> rational.
+quotient A B = R :- string_to_rational (big_to_string A ^ "/" ^ big_to_string B) R.
+
+kind shown ::= just_shown integer integer.

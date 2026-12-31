@@ -545,6 +545,27 @@ struct Next {
   Function *F = nullptr;
 };
 
+// edoxa.box_int: edoxa_int, with the shared cells taken inline. A function of
+// its own, inlined by LLVM, so that no caller's block is split here.
+static Function *boxInt() {
+  if (Function *F = TheModule->getFunction("edoxa.box_int")) {
+    return F;
+  }
+  Function *F = Function::Create(FunctionType::get(ptrTy(), {Builder.getInt64Ty()}, false),
+                                 Function::InternalLinkage, "edoxa.box_int", TheModule.get());
+  F->addFnAttr(Attribute::AlwaysInline);
+  IRBuilder<> B(BasicBlock::Create(TheContext, "entry", F));
+  BasicBlock *Small = BasicBlock::Create(TheContext, "small", F), *Big = BasicBlock::Create(TheContext, "big", F);
+  Value *Ix = B.CreateAdd(F->getArg(0), B.getInt64(256));
+  B.CreateCondBr(B.CreateICmpULE(Ix, B.getInt64(1279)), Small, Big);
+  B.SetInsertPoint(Small);
+  Value *Table = TheModule->getOrInsertGlobal("edoxa_small_ints", B.getInt8Ty());
+  B.CreateRet(B.CreateGEP(B.getInt8Ty(), Table, B.CreateMul(Ix, B.getInt64(56))));
+  B.SetInsertPoint(Big);
+  B.CreateRet(B.CreateCall(rt("edoxa_int"), {F->getArg(0)}));
+  return F;
+}
+
 class ClauseGen {
 public:
   const PredDecl &P;
@@ -1060,26 +1081,6 @@ public:
       return Builder.CreateCall(rt("edoxa_int"), {X});
     }
     return Builder.CreateCall(boxInt(), {X});
-  }
-  // edoxa.box_int: edoxa_int, with the shared cells taken inline. A function of
-  // its own, inlined by LLVM, so that no caller's block is split here.
-  Function *boxInt() {
-    if (Function *F = TheModule->getFunction("edoxa.box_int")) {
-      return F;
-    }
-    Function *F = Function::Create(FunctionType::get(ptrTy(), {Builder.getInt64Ty()}, false),
-                                   Function::InternalLinkage, "edoxa.box_int", TheModule.get());
-    F->addFnAttr(Attribute::AlwaysInline);
-    IRBuilder<> B(BasicBlock::Create(TheContext, "entry", F));
-    BasicBlock *Small = BasicBlock::Create(TheContext, "small", F), *Big = BasicBlock::Create(TheContext, "big", F);
-    Value *Ix = B.CreateAdd(F->getArg(0), B.getInt64(256));
-    B.CreateCondBr(B.CreateICmpULE(Ix, B.getInt64(1279)), Small, Big);
-    B.SetInsertPoint(Small);
-    Value *Table = TheModule->getOrInsertGlobal("edoxa_small_ints", B.getInt8Ty());
-    B.CreateRet(B.CreateGEP(B.getInt8Ty(), Table, B.CreateMul(Ix, B.getInt64(56))));
-    B.SetInsertPoint(Big);
-    B.CreateRet(B.CreateCall(rt("edoxa_int"), {F->getArg(0)}));
-    return F;
   }
   Value *smallInt(Value *Ix) {
     Value *Table = TheModule->getOrInsertGlobal("edoxa_small_ints", Builder.getInt8Ty());
@@ -1757,10 +1758,12 @@ public:
   }
 
   // A foreign native call whose results go to variables that nothing has used, or
-  // are numbers that are known: $n, then a comparison for each known one. It
-  // binds nothing, so a failure has nothing to undo, and it leaves no call to do.
+  // are numbers that are known: $n, then a comparison for each known one; $b for a
+  // test, which has no results. It binds nothing, so a failure has nothing to undo,
+  // and it leaves no call to do.
   bool foreignCall(const GoalP &G, const Native &N, BasicBlock *Fail) {
-    if (!G->Pred->ForeignNative || !N.N) {
+    const bool Test = N.Outs.empty();
+    if (!G->Pred->ForeignNative || !(Test ? N.B : N.N)) {
       return false;
     }
     Counts C;
@@ -1781,10 +1784,11 @@ public:
         Vs.push_back(N.In[I] ? num(G->Args[I], N.In[I]) : build(G->Args[I]));
       }
     }
-    CallInst *Call = Builder.CreateCall(N.N, Vs);
+    CallInst *Call = Builder.CreateCall(Test ? N.B : N.N, Vs);
     Call->setCallingConv(CallingConv::Tail);
     BasicBlock *Ok = newBlock("called");
-    Builder.CreateCondBr(Builder.CreateICmpEQ(Builder.CreateExtractValue(Call, 0), i32c(1)), Ok, failTo(Fail));
+    Value *Status = Test ? (Value *)Call : Builder.CreateExtractValue(Call, 0);
+    Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(1)), Ok, failTo(Fail));
     Builder.SetInsertPoint(Ok);
     for (size_t J = 0; J < N.Outs.size(); ++J) {
       const TermP &A = G->Args[N.Outs[J]];
@@ -3093,12 +3097,64 @@ public:
   // where a number is a machine number and every other value a term. $n
   // returns the results, $b unifies them with its arguments. Both are inlined,
   // so a call is a call of f_n, with no term made for a number.
+  // The operations of integer (lib/integers.edoxa) on two short ones, inline: an
+  // integer that fits in 64 bits is a cell with tag T_INT. A result that does not
+  // fit, and every other argument, goes to the runtime function C.
+  Function *inlineInteger(const std::string &Name, FunctionCallee C) {
+    static const std::map<std::string, Intrinsic::ID> Operations = {{"edoxa_big_add", Intrinsic::sadd_with_overflow},
+                                                                    {"edoxa_big_sub", Intrinsic::ssub_with_overflow},
+                                                                    {"edoxa_big_mul", Intrinsic::smul_with_overflow}};
+    static const std::map<std::string, CmpInst::Predicate> Comparisons = {{"edoxa_big_lt", CmpInst::ICMP_SLT},
+                                                                          {"edoxa_big_gt", CmpInst::ICMP_SGT},
+                                                                          {"edoxa_big_le", CmpInst::ICMP_SLE},
+                                                                          {"edoxa_big_ge", CmpInst::ICMP_SGE}};
+    auto Op = Operations.find(Name);
+    auto Cmp = Comparisons.find(Name);
+    if (Op == Operations.end() && Cmp == Comparisons.end()) {
+      return nullptr;
+    }
+    Function *F = Function::Create(C.getFunctionType(), Function::InternalLinkage, "edoxa.inline." + Name,
+                                   TheModule.get());
+    F->addFnAttr(Attribute::AlwaysInline);
+    BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F), *Short = BasicBlock::Create(TheContext, "short", F);
+    BasicBlock *Slow = BasicBlock::Create(TheContext, "slow", F);
+    IRBuilder<> B(Entry);
+    auto IsShort = [&](unsigned I) { return B.CreateICmpEQ(B.CreateLoad(B.getInt32Ty(), F->getArg(I)), B.getInt32(1)); };
+    auto Payload = [&](unsigned I) {
+      return B.CreateLoad(B.getInt64Ty(), B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), F->getArg(I), 16));
+    };
+    Value *First = IsShort(0);
+    B.CreateCondBr(B.CreateAnd(First, IsShort(1)), Short, Slow);
+    B.SetInsertPoint(Short);
+    Value *X = Payload(0), *Y = Payload(1);
+    if (Cmp != Comparisons.end()) {
+      B.CreateRet(B.CreateZExt(B.CreateICmp(Cmp->second, X, Y), B.getInt32Ty()));
+    } else {
+      BasicBlock *Fits = BasicBlock::Create(TheContext, "fits", F);
+      Value *R = B.CreateBinaryIntrinsic(Op->second, X, Y);
+      B.CreateCondBr(B.CreateExtractValue(R, 1), Slow, Fits);
+      B.SetInsertPoint(Fits);
+      B.CreateStore(B.CreateCall(boxInt(), {B.CreateExtractValue(R, 0)}), F->getArg(2));
+      B.CreateRet(B.getInt32(1));
+    }
+    B.SetInsertPoint(Slow);
+    std::vector<Value *> Args;
+    for (auto &A : F->args()) {
+      Args.push_back(&A);
+    }
+    B.CreateRet(B.CreateCall(C, Args));
+    return F;
+  }
+
   // The string primitives that loops call most, inline: a string cell (tag
   // T_STR, its length in arity, its bytes at offset 8) is read here, and
   // anything else (a bound variable, not a string, a string of 2^31 bytes or
   // more) goes to the runtime function C. A function of its own, which LLVM
   // inlines, with the signature of C; nullptr for the other primitives.
   Function *inlineForeign(const std::string &Name, FunctionCallee C) {
+    if (Function *F = inlineInteger(Name, C)) {
+      return F;
+    }
     bool Byte = Name == "edoxa_str_byte", Length = Name == "edoxa_str_length";
     if (!Byte && !Length) {
       return nullptr;
