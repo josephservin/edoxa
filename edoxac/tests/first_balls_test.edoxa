@@ -1,5 +1,5 @@
 -- The first ball of a node (runtime/nodes.cc, runtime/ball64.h) against the operations of runtime/bigint.cc with 64 bits: the same
--- to the last bit. Numbers of all sizes, from random graphs of + - * / ~ abs; and what must have no first ball.
+-- to the last bit. Numbers of all sizes, from random graphs of + - * / ~ abs min max sqrt; and what must have no first ball.
 module first_balls_test.
 accumulate integers, rationals, lists.
 
@@ -7,7 +7,7 @@ kind precise  type.
 incomparable precise.
 type ball  integer -> integer -> int -> precise.
 kind node  type.
-kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node | negated node | absolute node | root node.
+kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node | negated node | absolute node | root node | smaller node node | larger node node | pi.
 extern runtime {
     func new_node  formula -> node = "edoxa_node_new".
     type known  node -> int -> precise -> o = "edoxa_node_known".
@@ -18,11 +18,30 @@ extern runtime {
     func ball_sub  precise -> precise -> int -> precise = "edoxa_ball_sub".
     func ball_mul  precise -> precise -> int -> precise = "edoxa_ball_mul".
     func ball_div  precise -> precise -> int -> precise = "edoxa_ball_div".
+    func ball_round  precise -> int -> precise = "edoxa_ball_round".
 }
 func next  int -> int.
 next S = (S * 1103515245 + 12345) mod 2147483648.
 func pick  int -> int -> int.
 pick S N = S div 1024 mod N.
+
+-- min, max and sqrt as lib/precise_reals.edoxa has them, for 64 bits
+func common  precise -> precise -> int.
+common (ball M R E) (ball N S F) =
+    ( if (M = 0, R = 0) then F else ( if (N = 0, S = 0) then E else max (min E F) (max (E + bit_length M) (F + bit_length N) - 66) ) ).
+type moved  precise -> int -> integer -> integer -> o.
+moved (ball M R E) G M1 R1 :-
+    K = E - G,
+    ( M = 0, R = 0 -> M1 = M, R1 = R
+    ; M1 = shift M K, ( K >= 0 -> R1 = shift R K ; R1 = ~ (shift (~ R) K) + 1 ) ).
+func flipped  precise -> precise.
+flipped (ball M R E) = ball (~ M) R E.
+func lower  precise -> precise -> precise.
+lower X Y = ball_round (ball (A + B) (B - A) (G - 1)) 64 :-
+    G = common X Y, moved X G M R, moved Y G N S, A = min (M - R) (N - S), B = min (M + R) (N + S).
+func rooted  precise -> precise.                       -- for M > R
+rooted (ball M R E) = ball_round (ball S (((shift R K) + S - 1) div S + C) ((E - K) div 2)) 64 :-
+    K = 2 * max 0 (64 - bit_length M div 2 + 2) + E mod 2, A = shift M K, S = isqrt A, ( S * S = A -> C = big 0 ; C = big 1 ).
 
 -- A number of the graph with its first ball
 kind first ::= first node precise.
@@ -31,13 +50,14 @@ same (ball M R E) (ball N S F) :- M = N, R = S, E = F.
 type made  int -> first -> first -> formula -> precise -> o.
 made K (first X A) (first Y B) F C :-
     ( K < 3 -> F = plus X Y, C = ball_add A B 64 ; K < 6 -> F = minus X Y, C = ball_sub A B 64
-    ; K < 9 -> F = times X Y, C = ball_mul A B 64 ; F = over X Y, C = ball_div A B 64 ).
+    ; K < 9 -> F = times X Y, C = ball_mul A B 64 ; K < 11 -> F = over X Y, C = ball_div A B 64
+    ; K = 11 -> F = smaller X Y, C = lower A B ; K = 12 -> F = larger X Y, C = flipped (lower (flipped A) (flipped B)) ; F = root X, C = rooted A ).
 -- Without a first ball the long operation is not tried: it would stop the program
 type grow  int -> int -> list first -> int -> int -> int -> int -> o.
 grow N S L There0 There Bad0 Bad :-
     ( N = 0 -> There = There0, Bad = Bad0
-    ; length L Len, S1 = next S, S2 = next S1, S3 = next S2, nth (pick S1 Len + 1) L (first X A), nth (pick S2 Len + 1) L (first Y B), K = pick S3 11,
-      ( K < 3 -> F = plus X Y ; K < 6 -> F = minus X Y ; K < 9 -> F = times X Y ; F = over X Y ), Z = new_node F,
+    ; length L Len, S1 = next S, S2 = next S1, S3 = next S2, nth (pick S1 Len + 1) L (first X A), nth (pick S2 Len + 1) L (first Y B), K = pick S3 15,
+      ( K < 3 -> F = plus X Y ; K < 6 -> F = minus X Y ; K < 9 -> F = times X Y ; K < 11 -> F = over X Y ; K = 11 -> F = smaller X Y ; K = 12 -> F = larger X Y ; F = root X ), Z = new_node F,
       ( known Z 64 C -> made K (first X A) (first Y B) _ D, ( same C D -> Bad1 = Bad0 ; Bad1 = Bad0 + 1 ), grow (N - 1) S3 (first Z C :: L) (There0 + 1) There Bad1 Bad
       ; grow (N - 1) S3 L There0 There Bad0 Bad ) ).
 -- hidden behind a sum with 2^-70, which is no short fraction: so nothing is computed as a constant
@@ -58,7 +78,8 @@ main :-
     graphs 1000 1 0 T 0 B, ( T > 30000 -> print "many" ; print T ), printf " first balls, %d wrong\n" [i B],
     leaf (ratio 1 3) = first X _, leaf (ratio 0 1) = first Tiny _,
     has "sum" (plus X X), has "minus" (negated X), has "absolute value" (absolute X), has "constant" (fraction (ratio 1 3)), has "1/0" (over X (new_node (whole 0))),
-    has "close to 1/0" (over X (new_node (minus X X))), has "root" (root X), has "sum with a root" (plus X (new_node (root X))), has "1/tiny" (over X Tiny),
+    has "close to 1/0" (over X (new_node (minus X X))), has "root" (root X), has "sum with a root" (plus X (new_node (root X))), has "root of what may be 0" (root (new_node (minus X X))),
+    has "root of a number below 0" (root (new_node (negated X))), has "smaller" (smaller X Tiny), has "larger" (larger X Tiny), has "pi" pi, has "smaller than 1/0" (smaller X (new_node (over X (new_node (whole 0))))), has "1/tiny" (over X Tiny),
     Z = new_node (plus X X), keep Z 128 (ball (big 2) (big 0) 0), clean (new_node (plus Z Z)),
     ( known Z 128 _ -> print "kept" ; print "dropped" ), ( known Z 64 _ -> print ", but not the first ball" ; true ), nl,
     says (ratio 1 4) (ratio 3 4) X, says (ratio 1 4) (ratio 1 3) X, says (ratio 1 3) (ratio 3 4) X, says (ratio 1 2) (ratio 3 4) X, says (ratio 0 1) (ratio 1 4) X,

@@ -44,7 +44,8 @@ main :-
     -- no bit too many: 1 bit tells the first and 2 bits the second; the next one never comes
     rcons upper loop L1, rtest (ratio (~ 1) 2) (ratio (~ 1) 4) (L1 + 0) S1, print S1, print " ", rcons upper (rcons upper loop) L2, rtest (ratio 1 4) (ratio 2 5) (L2 + 0) S2, print S2, nl,
     -- the goal is run once: when it is run, only left or right of these can be told; later, when more is known of Q, both
-    Q = sqrt (creal_ratio (ratio 1 2)), rcons unit (chosen Q) E, digits E 5 = _, digits Q 60 = _, show "chosen" E 5, digits (E + 1) 5 = _, show "again" E 60,
+    -- (Q is the root of 1/2, but without a first ball, which would tell it at once)
+    Q = exp (log (creal_ratio (ratio 1 2)) / 2), rcons unit (chosen Q) E, digits E 5 = _, digits Q 60 = _, show "chosen" E 5, digits (E + 1) 5 = _, show "again" E 60,
     -- what the constructs do to a number: cut off, points, one after the other
     H = creal_ratio (ratio 1 2), R = sqrt H,
     show "tail in" (rtail upper R) 10, show "tail below" (rtail upper (~ R)) 10, show "tail above" (rtail [ratio (~ 1) 1, ratio 0 1] R) 10,
@@ -57,5 +58,7 @@ main :-
     -- a divisor that 64 bits do not tell from 0: more bits must reach its operands too
     Y = creal 1 / 3, rtest (ratio 0 1) (ratio 1 4) ((Y + creal_ratio (ratio 1 2 ^ 101) - Y) / (Y + creal_ratio (ratio 1 2 ^ 100) - Y)) S2, print S2, nl,
     print C1, nl, print (rtail upper R), nl, print (rtail upper (rtail upper C3)), nl, print (rtail [ratio 1 4, ratio 3 4] C3 * 2), nl, print (rtail unit R), nl,
+    -- the first ball of R tells that nothing is cut off; of these nothing is known yet
+    print (rtail upper (exp (~ 1))), nl, print (rtail upper (rtail upper (exp (~ 1)))), nl, print (rtail unit (exp (~ 1))), nl,
     wrong (sigma s\ (sigma h\ (h = ratio 1 2, rtest h h R s))), wrong (sigma x\ (sigma h\ (h = ratio 1 2, rcons [h, ratio 1 4] top x))), wrong (sigma x\ (sigma h\ (h = ratio 1 2, x = rtail [h, h] R))),
     wrong (sigma s\ (rtest (ratio 0 1) (ratio 1 2) (rtail unit (1 / (R - R))) s)).

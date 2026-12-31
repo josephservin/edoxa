@@ -1086,7 +1086,7 @@ The debugger reads the new form, and `tests/short_integers_test.edoxa` checks th
 
 ### `creal` with short numbers
 
-*Status: designed 2026-12-30, asked for by the user on that day. Steps 1 to 3 are built (2026-12-30), step 3 without its last part; step 4 is open.*
+*Status: designed 2026-12-30, asked for by the user on that day. All four steps are built (2026-12-30), step 3 without its last part.*
 
 **Where it stands.** In the race against iRRAM, `creal` wins where numbers are long and loses where they are short. Ackermann's function with a real argument does no arithmetic worth mentioning: each number is a whole number below 1,024, and each test is far from its bounds. Milliseconds, median of 7, before the steps below:
 
@@ -1141,7 +1141,20 @@ The sum of a million terms, sorting, roots and Fibonacci give the same digits an
 
    Best of 7; the single operations best of 2. A call of Ackermann's function takes 18.8 ns with the changes of the runtime alone, 16.2 ns with those of the code generator too. The same digits; the 448 tests pass. The marks help every program, not only `creal`.
    *Checked:* `edoxac/tests/delayed_numbers.edoxa`, conditions on a number that an unknown function gives (`F 1 = N`): there the equation is delayed and must be settled before the condition counts as true. The compiler before gives the same output, and one that never asks fails in it. *Left out:* `creal` without the cell `made` at all. It would save 32 bytes for each other number, but touches the type, its messages and the library.
-4. *A first ball for the other operations* (`sqrt`, `exp`, `min`, H * X + M). Independent of the others. It would help tests on such numbers in the same way; to be measured first.
+4. *A first ball for other operations.* A test on a number with `sqrt`, `min`, `max` or π in it started a run, and so did every further operation on such a number.
+   *Done 2026-12-30* for `sqrt`, `min`, `max` and π (`smaller`, `larger`, `root` in `edoxac/runtime/ball64.h`), the same balls as those of `precise` with 64 bits. Nanoseconds to make a number and test it:
+
+   | | before | now |
+   |---|---:|---:|
+   | `min x 5` | 3,290 | 130 |
+   | `max x 5` | 3,800 | 140 |
+   | `sqrt x` | 3,800 | 150 |
+   | `creal_pi * x` | 34,000 | 120 |
+
+   Sorting 100,000 sums of roots takes 0.22 instead of 0.40 s, 20,000 roots inside of each other 0.04 instead of 0.07 s; sums and the logistic map are as fast as before. The digits are the same. To make a root takes 130 ns instead of 66, for the ball is computed at once.
+   *Checked:* `edoxac/tests/first_balls_test.edoxa` compares more than 30,000 balls in random graphs to the last bit; the model and its proof have the four too (`proofs/EdoxaProofs/Tests.lean`), and that the ball of π is the one proved right (`pi_ball`, `pi_stands`); `proofs/tells.edoxa` compares them.
+   *What one sees:* `rtail` knows of more numbers that nothing is cut off, so `rtail [0, 1] (sqrt (1/2))` prints as `2 * sqrt (1/2) - 1`, the same number. Tests that took `sqrt` for a number without a first ball take `exp (log x / 2)` now.
+   *Left out:* `exp`, `log`, `sin`, `cos`, `arctan` (9 to 75 microseconds for a test). A ball computed at once would make each such number slow to make, also where nobody asks. H * X + M belongs to `rcons` and `rtail`, which must not be asked for a bit too many.
 
 **Is it still right?** *The answers of a test inside `number` or a goal of `rcons` are written down,* so that each later run gives the same ones. With step 2 those that the first ball gives are not. They need not be: the first ball depends only on how the number is made, not on the bits of a run or on what other processes have found. So the same test in the next run finds the same ball and gives the same answer, and also leaves out its place in the list. This is proved in Lean (`proofs/EdoxaProofs/Tests.lean`, 2026-12-30; until then no proof covered the tests that are written down by their place): all runs of a goal that come to an end give the same number (`runs_agree`), in whatever order several processes run it, also if some tests are answered at once, and it is a number that the goal gives with right answers (`run_right`); what the first ball or a constant tells is right (`tells_right`); both together for `creal` are `creal_one`. The proof also shows the limit (`must_be_fixed`): a ball that is kept in a slot depends on what was asked before, so it may *not* be used in this way. The answers of the first ball are compared with those of the runtime on random formulas (`proofs/tells.edoxa`). Assumed, not proved: that a goal depends on nothing but the answers of its tests, which the compiler checks. A test program runs such goals with 8 workers (step 2).
 

@@ -104,6 +104,10 @@ partial def formula : List String → Option (Edoxa.Tests.Made × List String)
   | "q" :: n :: d :: l => do some (.frac (← n.toInt?) (← d.toNat?), l)
   | "~" :: l => do let (x, l) ← formula l; some (Edoxa.Tests.makeNeg x, l)
   | "|" :: l => do let (x, l) ← formula l; some (Edoxa.Tests.makeAbs x, l)
+  | "v" :: l => do let (x, l) ← formula l; some (.sqrt x, l)
+  | "p" :: l => some (.known 0 Edoxa.Tests.piBall, l)
+  | "<" :: l => do let (x, l) ← formula l; let (y, l) ← formula l; some (.min x y, l)
+  | ">" :: l => do let (x, l) ← formula l; let (y, l) ← formula l; some (.max x y, l)
   | op :: l => do
     let o : Edoxa.Tests.Two ← match op with
       | "+" => some .add

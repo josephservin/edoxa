@@ -199,10 +199,12 @@ int64_t bitsArg(edoxaTerm *t) {
 // The operations of ballOperation, by the names that lib/creals.edoxa has for them; and h * x + m, 'm', and the same cut off, 't'. The
 // constructs of LRT ask for their operands themselves, with fewer bits or more than they are asked for: a program that calls
 // itself in the goal of an rcons may not come to an end if it is asked for one bit too many
-struct Operation { const char *name; int32_t arity; char simple, lrt; };
+// first: an operation that only gives a first ball; for more bits the library computes it
+struct Operation { const char *name; int32_t arity; char simple, lrt, first = 0; };
 constexpr Operation Operations[] = {
     {"", 0, 0, 0}, {"plus", 2, '+', 0}, {"minus", 2, '-', 0}, {"times", 2, '*', 0}, {"over", 2, '/', 0}, {"negated", 1, '~', 0}, {"absolute", 1, '|', 0},
-    {"fraction", 1, 'q', 0}, {"whole", 1, 'i', 0}, {"mapped", 4, 'm', 'm'}, {"tailed", 5, 't', 't'}, {"consed", 5, 0, 'c'}};
+    {"fraction", 1, 'q', 0}, {"whole", 1, 'i', 0}, {"mapped", 4, 'm', 'm'}, {"tailed", 5, 't', 't'}, {"consed", 5, 0, 'c'},
+    {"smaller", 2, 0, 0, '<'}, {"larger", 2, 0, 0, '>'}, {"root", 1, 0, 0, 'v'}, {"pi", 0, 0, 0, 'p'}};
 // By the constructor, so that the names are compared once: 0 not known yet, else 1 more than the place in Operations
 const Operation &operationOf(int32_t cid, int32_t arity) {
   static std::atomic<uint8_t> Places[EdoxaMaxCtors];
@@ -399,20 +401,24 @@ static Node *folded(char op, const Node *X, const Node *Y) {
 }
 
 // The first ball of a node with this operation. Nothing is reported: who asks for the number finds the error, if there is one
-static void makeFirst(Node *N) {
+static void makeFirst(Node *N, char op) {
   Ball64 x, y, z;
-  if (!N->simple || N->careful || N->simple == 'i' || N->simple == 'q' || !nodeArg(N->arg[0])->first(x) ||
+  if (!op || N->careful || op == 'i' || op == 'q' || (N->arity >= 1 && !nodeArg(N->arg[0])->first(x)) ||
       (N->arity == 2 && !nodeArg(N->arg[1])->first(y))) {
     return;
   }
   bool there = false;
-  switch (N->simple) {
+  switch (op) {
   case '+': there = ball64::add(x, y, false, z); break;
   case '-': there = ball64::add(x, y, true, z); break;
   case '*': there = ball64::multiply(x, y, z); break;
   case '/': there = ball64::divide(x, y, z); break;
   case '~': there = true, z = x, z.neg = !x.neg && x.m; break;
   case '|': there = true, z = x, z.neg = false; break;
+  case '<': there = ball64::smaller(x, y, z); break;
+  case '>': there = ball64::larger(x, y, z); break;
+  case 'v': there = ball64::root(x, z); break;
+  case 'p': there = true, z = {14488038916154245684u, 2, -62, false}; break; // what precise_pi gives with 64 bits
   }
   if (there) {
     N->firstM = z.m;
@@ -455,7 +461,7 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   uint8_t careful = N->lrt == 'c' ? 2 : N->lrt ? 1 : 0;
   operands(N, [&](edoxaTerm *x) { careful = std::max(careful, nodeArg(x)->careful); });
   N->careful = careful;
-  makeFirst(N);
+  makeFirst(N, O.first ? O.first : O.simple);
   return edoxa_unify(a[1], N->term());
 }
 
@@ -488,7 +494,7 @@ static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
     N->arg[1] = Y ? Y->term() : nullptr;
     N->simple = op;
     N->careful = Y ? std::max(X->careful, Y->careful) : X->careful;
-    makeFirst(N);
+    makeFirst(N, op);
   }
   return madeOf(N);
 }

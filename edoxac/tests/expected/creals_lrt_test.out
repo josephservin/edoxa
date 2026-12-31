@@ -19,10 +19,13 @@ averages: the same
 rlimit: the same
 right
 rcons [0, 1] <<closure>>
-rtail [0, 1] (sqrt (1/2))
-rtail [0, 1] (2 * rcons [1/4, 3/4] <<closure>> - 1)
+2 * sqrt (1/2) - 1
+4 * rcons [1/4, 3/4] <<closure>> - 3
 (4 * rcons [1/4, 3/4] <<closure>> - 2) * 2
-rtail [-1, 1] (sqrt (1/2))
+sqrt (1/2)
+rtail [0, 1] (exp (-1))
+rtail [1/2, 1] (exp (-1))
+rtail [-1, 1] (exp (-1))
 rtest: the first bound must be below the second
 rcons: an interval is [A, B] with -1 =< A =< B =< 1
 rtail: the interval is a point

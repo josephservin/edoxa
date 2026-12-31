@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 // The numbers in [M - R, M + R] * 2^E, where M is m, or -m if neg
@@ -58,30 +59,87 @@ inline bool rounded(Wide m, bool neg, Wide r, int64_t e, Ball64 &z) {
   return true;
 }
 
+inline bool isZero(const Ball64 &b) { return !b.m && !b.r; }
+// The exponent for both: the lower one, but so that the longer number has about 66 bits
+inline int64_t common(const Ball64 &x, const Ball64 &y) {
+  return isZero(x)   ? y.e
+         : isZero(y) ? x.e
+                     : std::max<int64_t>(std::min(x.e, y.e), std::max((int64_t)x.e + length(x.m), (int64_t)y.e + length(y.m)) - 66);
+}
+// b to the exponent e = common: to the left by 66 places at most, and then m has no more than 66
+inline void move(const Ball64 &b, int64_t e, Wide &m, Wide &r) {
+  int64_t k = b.e - e;
+  if (isZero(b)) {
+    m = r = 0;
+  } else if (k >= 0) {
+    m = (Wide)b.m << k;
+    r = (Wide)b.r << k;
+  } else {
+    m = shiftDown(b.m, b.neg, -k);
+    r = shiftUp(b.r, -k) + 1;
+  }
+}
+
 inline bool add(Ball64 x, Ball64 y, bool minus, Ball64 &z) {
   y.neg = y.neg != minus && y.m;
-  const bool noX = !x.m && !x.r, noY = !y.m && !y.r;
-  const int64_t e = noX   ? y.e
-                    : noY ? x.e
-                          : std::max<int64_t>(std::min(x.e, y.e), std::max((int64_t)x.e + length(x.m), (int64_t)y.e + length(y.m)) - 66);
-  // To the exponent e: to the left by 66 places at most, and then m has no more than 66
-  auto moved = [e](const Ball64 &b, Wide &m, Wide &r) {
-    int64_t k = b.e - e;
-    if (!b.m && !b.r) {
-      m = r = 0;
-    } else if (k >= 0) {
-      m = (Wide)b.m << k;
-      r = (Wide)b.r << k;
-    } else {
-      m = shiftDown(b.m, b.neg, -k);
-      r = shiftUp(b.r, -k) + 1;
-    }
-  };
+  const int64_t e = common(x, y);
   Wide a, b, r, s;
-  moved(x, a, r);
-  moved(y, b, s);
+  move(x, e, a, r);
+  move(y, e, b, s);
   const bool same = x.neg == y.neg;
   return rounded(same ? a + b : a > b ? a - b : b - a, same || a > b ? x.neg : y.neg, r + s, e, z);
+}
+
+// min in lib/precise_reals.edoxa: the lower one of the lower ends, and of the upper ones
+inline bool smaller(const Ball64 &x, const Ball64 &y, Ball64 &z) {
+  const int64_t e = common(x, y);
+  Wide a, b, r, s;
+  move(x, e, a, r);
+  move(y, e, b, s);
+  const __int128 m = x.neg ? -(__int128)a : (__int128)a, n = y.neg ? -(__int128)b : (__int128)b;
+  const __int128 lo = std::min(m - (__int128)r, n - (__int128)s), hi = std::min(m + (__int128)r, n + (__int128)s), both = lo + hi;
+  return rounded(both < 0 ? -(Wide)both : (Wide)both, both < 0, (Wide)(hi - lo), e - 1, z);
+}
+inline bool larger(Ball64 x, Ball64 y, Ball64 &z) {
+  x.neg = !x.neg && x.m;
+  y.neg = !y.neg && y.m;
+  if (!smaller(x, y, z)) {
+    return false;
+  }
+  z.neg = !z.neg && z.m;
+  return true;
+}
+
+// sqrt in lib/precise_reals.edoxa. Nothing if 0 may be inside, except for 0 itself
+inline bool root(const Ball64 &x, Ball64 &z) {
+  if (isZero(x)) {
+    z = {};
+    return true;
+  }
+  if (x.neg || x.m <= x.r) {
+    return false;
+  }
+  const int64_t k = 2 * std::max(0, 66 - length(x.m) / 2) + (x.e & 1);
+  if (x.r && length((uint64_t)x.r) + k > 126) {
+    return false;
+  }
+  // The root s of a = m * 2^k, cut off. a may have 134 bits, but the difference from s^2 is short, so 128 bits are enough for it.
+  // The first s, from the processor, is wrong by about 2^15 at most; one step of Newton leaves a few units, and those are counted
+  const Wide a = k < 128 ? (Wide)x.m << k : 0;
+  Wide s = (Wide)std::sqrt(std::ldexp((double)x.m, (int)k));
+  __int128 left = (__int128)(a - s * s);
+  s += (Wide)(left / (__int128)(2 * s));
+  left = (__int128)(a - s * s);
+  while (left < 0) {
+    left += (__int128)(2 * s - 1);
+    --s;
+  }
+  while (left > (__int128)(2 * s)) {
+    left -= (__int128)(2 * s + 1);
+    ++s;
+  }
+  const Wide r = x.r ? (((Wide)x.r << k) + s - 1) / s : 0;
+  return rounded(s, false, r + (left != 0), (x.e - k) / 2, z);
 }
 
 inline bool multiply(const Ball64 &x, const Ball64 &y, Ball64 &z) {

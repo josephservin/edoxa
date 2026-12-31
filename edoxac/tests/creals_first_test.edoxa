@@ -8,7 +8,7 @@ func small  int -> rational.
 small K = ratio 1 2 ^ K.
 -- Three ways to 1/4. The first has no first ball; that of the second is about 2^-64 wide, that of the third 2^-44
 func quarter  creal.
-quarter = sqrt 2 * sqrt 2 / 8.
+quarter = exp (log 2) / 8.
 func nearly  creal.
 nearly = 1 / 4 + (creal_ratio (ratio 1 3) - creal_ratio (ratio 1 3)).
 func roughly  creal.

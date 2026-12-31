@@ -169,6 +169,8 @@ open Edoxa
 #print axioms Tests.runs_agree
 #print axioms Tests.run_right
 #print axioms Tests.must_be_fixed
+#print axioms Tests.pi_ball
+#print axioms Tests.pi_stands
 #print axioms Tests.first_sound
 #print axioms Tests.fold_sound
 #print axioms Tests.make_sound

@@ -5,7 +5,7 @@ module tells.
 accumulate precise_open, lists.
 kind node  type.
 kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node
-    | negated node | absolute node.
+    | negated node | absolute node | smaller node node | larger node node | root node | pi.
 extern runtime {
     func node  formula -> node = "edoxa_node_new".
     type node_tells  rational -> rational -> node -> int -> o = "edoxa_node_tells".
@@ -22,18 +22,25 @@ type made  int -> int -> node -> rational -> string -> int -> o.
 made N S X Q T S1 :-
     A = next S, B = next A, C = next B, K = pick A 8,
     ( N > 0, K < 6 ->
-        made (N - 1) B X1 Q1 T1 S2, J = pick B 6,
-        ( J = 4 -> X = node (negated X1), Q = ~ Q1, T = "~ " ^ T1, S1 = S2
+        made (N - 1) B X1 Q1 T1 S2, J = pick B 10,
+        ( J = 6, Q1 >= zero_ratio -> X = node (root X1), Q = near_root Q1, T = "v " ^ T1, S1 = S2
+        ; J = 7 -> X = node pi, Q = ratio (big 355) (big 113), T = "p", S1 = S2
+        ; J = 4 -> X = node (negated X1), Q = ~ Q1, T = "~ " ^ T1, S1 = S2
         ; J = 5 -> X = node (absolute X1), Q = (if Q1 < zero_ratio then ~ Q1 else Q1), T = "| " ^ T1, S1 = S2
         ; ( K = 5 -> X2 = X1, Q2 = Q1, T2 = T1, S1 = S2 ; made (N - 1) S2 X2 Q2 T2 S1 ),                    -- the same number twice: x - x, x / x
           ( J = 0 -> X = node (plus X1 X2), Q = Q1 + Q2, O = "+ "
           ; J = 1 -> X = node (minus X1 X2), Q = Q1 - Q2, O = "- "
-          ; ( J = 2 ; Q2 = zero_ratio ) -> X = node (times X1 X2), Q = Q1 * Q2, O = "* "
+          ; J = 8 -> X = node (smaller X1 X2), Q = min Q1 Q2, O = "< "
+          ; J = 9 -> X = node (larger X1 X2), Q = max Q1 Q2, O = "> "
+          ; ( J = 2 ; J = 6 ; Q2 = zero_ratio ) -> X = node (times X1 X2), Q = Q1 * Q2, O = "* "
           ; X = node (over X1 X2), Q = Q1 / Q2, O = "/ " ),
           T = O ^ T1 ^ " " ^ T2 )
     ; P = pick B (if pick A 3 = 0 then 1000000 else 20), W = P * (if pick B 5 = 0 then 40000000000 else 1), S1 = next C,
       ( K mod 2 = 0 -> V = W - 9, X = node (whole V), Q = ratio (big V) (big 1), T = "i " ^ int_to_string V
       ; D = 1 + pick C (if pick B 3 = 0 then 1000000 else 9), Q = ratio (big (W - 9)) (big D), X = node (fraction Q), T = "q " ^ fraction_text Q ) ).
+-- The root to about 60 places after the point, in base 2: Q serves only to put the bounds near the number
+func near_root  rational -> rational.
+near_root Q = ratio (isqrt (numerator Q * big 2 ^ 120 div denominator Q)) (big 2 ^ 60).
 func fraction_text  rational -> string.
 fraction_text R = big_to_string (numerator R) ^ " " ^ big_to_string (denominator R).
 

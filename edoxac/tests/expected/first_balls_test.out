@@ -5,8 +5,14 @@ absolute value: yes
 constant: yes
 1/0: no
 close to 1/0: no
-root: no
-sum with a root: no
+root: yes
+sum with a root: yes
+root of what may be 0: no
+root of a number below 0: no
+smaller: yes
+larger: yes
+pi: yes
+smaller than 1/0: no
 1/tiny: yes
 dropped, but not the first ball
-3 2 1 1 2 2 1 1 nothing 
+3 2 1 1 2 2 1 1 2 

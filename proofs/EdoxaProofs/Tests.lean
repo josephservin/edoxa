@@ -19,8 +19,10 @@ A goal is a tree: a test, with the rest for each thing it may offer (left, right
 take the test back, so all of this is in the rest). That a goal depends on nothing but these answers is an assumption; the compiler
 checks that it only computes. Not modelled: tests in other processes that the goal starts, which are not written down, before and now.
 Without quick answers (`seen` is none for all) it is what the runtime did before. `Compare.lean` compares `tells` with the runtime.
+π has a first ball that stands in the runtime: it is the one that is proved right (`pi_ball`, `pi_stands`).
 -/
 import EdoxaProofs.Graph
+import EdoxaProofs.PrecisePi
 namespace Edoxa.Tests
 open Lean.Grind
 
@@ -306,6 +308,11 @@ inductive Made where
   | two (o : Two) (s t : Made)
   | neg (s : Made)
   | abs (s : Made)
+  | min (s t : Made)
+  | max (s t : Made)
+  | sqrt (s : Made)
+  /-- with a first ball that is known: π -/
+  | known (i : Nat) (b : Ball)
   | other (i : Nat)
 
 def Two.run : Two → Ball → Ball → Result Ball
@@ -328,6 +335,16 @@ def Made.first : Made → Option Ball
     | _, _ => none
   | .neg s => Ball.neg <$> s.first
   | .abs s => Ball.abs <$> s.first
+  | .min s t => match s.first, t.first with
+    | some x, some y => kept (Ball.min x y 64)
+    | _, _ => none
+  | .max s t => match s.first, t.first with
+    | some x, some y => kept (Ball.max x y 64)
+    | _, _ => none
+  | .sqrt s => match s.first with
+    | some x => kept (Ball.sqrt x 64)
+    | none => none
+  | .known _ b => some b
   | .other _ => none
 
 /-- `folded`: the operation on two constants. -/
@@ -390,6 +407,10 @@ def Stands (v : Nat → K) : Made → K → Prop
   | .two o s t, x => ∃ y z, Stands v s y ∧ Stands v t z ∧ x = o.fn y z
   | .neg s, x => ∃ y, Stands v s y ∧ x = -y
   | .abs s, x => ∃ y, Stands v s y ∧ 0 ≤ x ∧ (x = y ∨ x = -y)
+  | .min s t, x => ∃ y z, Stands v s y ∧ Stands v t z ∧ IsMin y z x
+  | .max s t, x => ∃ y z, Stands v s y ∧ Stands v t z ∧ IsMax y z x
+  | .sqrt s, x => ∃ y, Stands v s y ∧ IsRoot y x
+  | .known i b, x => x = v i ∧ Holds x b
   | .other i, x => x = v i
 
 theorem pos_cast {d : Nat} (h : 0 < d) : (0 : K) < ((d : Int) : K) := by
@@ -445,7 +466,40 @@ theorem first_sound {v : Nat → K} {t : Made} : ∀ {x : K} {b : Ball}, Stands 
     cases hs : s.first with
     | none => rw [hs] at h; cases h
     | some c => rw [hs] at h; cases h; exact abs_sound (ih hy hs) p e
+  | min s t hs ht =>
+    intro x b ⟨y, z, hy, hz, m⟩ h
+    simp only [Made.first] at h
+    split at h
+    · next c d e f => exact min_sound (hs hy e) (ht hz f) m (fits_kept h)
+    · cases h
+  | max s t hs ht =>
+    intro x b ⟨y, z, hy, hz, m⟩ h
+    simp only [Made.first] at h
+    split at h
+    · next c d e f => exact max_sound (hs hy e) (ht hz f) m (fits_kept h)
+    · cases h
+  | sqrt s hs =>
+    intro x b ⟨y, hy, m⟩ h
+    simp only [Made.first] at h
+    split at h
+    · next c e => exact sqrt_sound (hs hy e) m (fits_kept h)
+    · cases h
+  | known i c => intro x b ⟨_, p⟩ h; cases h; exact p
   | other i => intro x b _ h; cases h
+
+/-- The first ball of π, as it stands in the runtime. -/
+def piBall : Ball := { m := 14488038916154245684, r := 2, e := -62 }
+def gives (r : Result Ball) (b : Ball) : Bool := match r with
+  | .ok c => c = b
+  | .error _ => false
+theorem of_gives {r : Result Ball} {b : Ball} (h : gives r b = true) : r = .ok b := by
+  unfold gives at h
+  split at h
+  · rw [_root_.of_decide_eq_true h]
+  · cases h
+theorem pi_ball : precisePi 64 = .ok piBall := of_gives (by decide +kernel)
+theorem pi_stands {sn cs : K → K} (h : IsTrig sn cs) {v : Nat → K} {i : Nat} (hv : IsPi sn cs (v i)) : Stands v (.known i piBall) (v i) :=
+  ⟨rfl, pi_sound h hv (by omega) pi_ball⟩
 
 /-! ### Constants -/
 
