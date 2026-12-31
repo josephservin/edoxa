@@ -138,7 +138,8 @@ static inline bool isPending(const edoxaTerm *t) { return t->tag == T_APP && t->
 
 // A constant introduced by pi (or by comparing two abstractions)
 static inline bool isConst(const edoxaTerm *t) { return t->tag == T_STRUCT && t->cid == -1 && t->arity == 0; }
-// A node (nodes.cc) is a handle with more behind the number: two slots, and two arguments. In them the runtime stores with edoxa_remember
+// A node (nodes.cc) is a handle with more behind the number: two slots, and two arguments. In them the runtime stores with edoxa_remember.
+// Behind these there may be more, without pointers
 constexpr size_t NodeCell = 64, NodeSlots = 24, NodeArgs = 48;
 
 static inline bool isFunVal(const edoxaTerm *t) { return t->tag == T_LAM || (t->tag == T_CLOSURE && t->kind); }
@@ -280,6 +281,7 @@ std::string showCreal(edoxaTerm *t);    // "" if it is none
 edoxaTerm *ballOperation(char op, edoxaTerm *x, edoxaTerm *y, int64_t bits, edoxaTerm *like);
 // h * x + m for rationals h, m, as image_of in lib/creals.edoxa computes it. If cut, nullptr if it is not plain that it lies in [-1, 1]
 edoxaTerm *ballImage(edoxaTerm *h, edoxaTerm *m, edoxaTerm *x, int64_t bits, bool cut);
+edoxaTerm *ballOfWords(bool neg, uint64_t m, uint32_t r, int64_t e); // of lib/precise_reals.edoxa
 edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like); // n / d, a point if d is 1
 // Fractions of whole numbers below ShortEnd, in lowest terms, d > 0
 constexpr int64_t ShortEnd = (int64_t)1 << 56;

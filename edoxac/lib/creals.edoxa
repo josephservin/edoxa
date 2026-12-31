@@ -1,5 +1,6 @@
 -- creals: real numbers that can be kept. A creal is the number itself, that is, how to compute it: it can be made anywhere, put
--- into a list or sent to a process, and asked for any number of digits later. Making one computes nothing.
+-- into a list or sent to a process, and asked for any number of digits later. Making one computes no more than a
+-- first interval, in a few nanoseconds.
 -- Below it are the intervals of precise_reals: a request computes the number with more and more bits until it is known well
 -- enough. Every answer is true of the number. Whether two of them are equal cannot be decided, so there is no < and = is an error.
 module creals.
@@ -206,7 +207,7 @@ affine H M N = X :- F = formula_of N,
 
 -- What can be told of a number without computing anything
 private type peek  creal_node -> rational -> rational -> o.
-peek N Lo Hi :- ( graph_peek N 1 L U -> Lo = L, Hi = U ; peek_formula (formula_of N) Lo Hi ).
+peek N Lo Hi :- ( graph_constant N Q -> Lo = Q, Hi = Q ; graph_peek N 1 L U -> Lo = L, Hi = U ; peek_formula (formula_of N) Lo Hi ).
 private type peek_formula  formula -> rational -> rational -> o.
 peek_formula F Lo Hi :-
     ( F = whole I -> Lo = ratio I 1, Hi = Lo
@@ -222,14 +223,14 @@ image H M L U (H * L + M) (H * U + M).
 -- rtest L R X S, where L < R: left is a right answer if X < R, right if X > L. X is asked for one bit after the other, never for more
 -- than the test takes: a program that never ends for one more must not be asked for it
 type rtest  rational -> rational -> creal -> side -> o.
-rtest L R (made N) S :-
-    ( L >= R -> error "rtest: the first bound must be below the second" ; true ),
-    graph_test (a\ offered L R N a) A, ( A mod 2 = 1, S = left ; A >= 2, S = right ).
--- rtest L R X: the same as a condition, if rtest 0 (1/2) X then ... else ... True is left
+rtest L R (made N) S :- tested L R N A, ( A mod 2 = 1, S = left ; A >= 2, S = right ).
+-- rtest L R X: the same as a condition, if rtest 0 (1/2) X then ... else ... True is left, also where both are right
 type rtest  rational -> rational -> creal -> o.
-rtest L R X :- once (rtest L R X S), S = left.
+rtest L R (made N) :- tested L R N A, A mod 2 = 1.
+private type tested  rational -> rational -> creal_node -> int -> o.
+tested L R N A :- ( L >= R -> error "rtest: the first bound must be below the second" ; true ), graph_test (a\ offered L R N a) A.
 private type offered  rational -> rational -> creal_node -> int -> o.
-offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
+offered L R N A :- ( graph_tells L R N A0 -> A = A0 ; peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
 private type told  rational -> rational -> rational -> rational -> int -> o.
 told L R Lo Hi A :- A = ( if Hi < R then 1 else 0 ) + ( if Lo > L then 2 else 0 ), A > 0.
 -- limit under its name among these

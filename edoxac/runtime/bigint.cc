@@ -804,6 +804,10 @@ edoxaTerm *fractionTerm(int64_t n, int64_t d) {
   x[1] = termOfWide(false, (Wide)d);
   return structOf(EDOXA_CTOR("$rat", 0), 2, x);
 }
+edoxaTerm *ballOfWords(bool neg, uint64_t m, uint32_t r, int64_t e) {
+  edoxaTerm *x[3] = {termOfWide(neg, m), termOfWide(false, r), edoxa_int(e)};
+  return structOf(EDOXA_CTOR("ball", IncomparableIndex), 3, x);
+}
 int compareRat(edoxaTerm *a, edoxaTerm *b) {
   if (Short s, t; shortRat(a, s) && shortRat(b, t)) {
     __int128 l = (__int128)s.n * t.d, r = (__int128)t.n * s.d;

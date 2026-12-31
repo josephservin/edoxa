@@ -346,6 +346,8 @@ extern runtime {
     private type node_asked    creal_node -> int -> int -> list creal_node -> list int -> o = "edoxa_node_asked".  -- the same, and with how many bits
     -- the same as compute_one, for all up to the first that is not + - * / and the like: it and those after it are left, or the last ball is given
     private type node_advance  list creal_node -> list int -> int -> int -> precise -> list creal_node -> list int -> precise -> o = "edoxa_node_advance".
+    type graph_constant  creal_node -> rational -> o = "edoxa_node_constant".  -- plainly this number
+    type graph_tells  rational -> rational -> creal_node -> int -> o = "edoxa_node_tells".  -- what is seen for rtest at once, as offered
     func graph_node_bits     creal_node -> int = "edoxa_node_bits".  -- 0 if nothing is known
     private type node_careful  creal_node -> o = "edoxa_node_careful".  -- there is an rcons or rtail in it
     type graph_tail_waits  creal_node -> o = "edoxa_node_tail_waits".  -- an rtail with an rcons in it, where something may be cut off
@@ -466,8 +468,17 @@ repeats graph_approximate.
 graph_approximate F N Eps = R :-
     ( Eps =< ratio 0 1 -> error "approximation: the width must be above 0" ; true ),
     B = graph_node_bits N, T = bit_length (numerator Eps) - bit_length (denominator Eps) - 4,
-    ( node_careful N -> K = max 1 (graph_exponent (ratio 2 1 / Eps)), R = asked_from F N Eps T K K 1 64 ; R = approximate_from (x\ x = graph_value F N) Eps T (max 64 (min B most)) no_run ),
+    ( node_careful N -> K = max 1 (graph_exponent (ratio 2 1 / Eps)), R = asked_from F N Eps T K K 1 64 ; R = from_known F N Eps T (max 64 (min B most)) ),
     ( B > 0, graph_node_bits N = B, R = between _ _ -> true ; node_clean N ).          -- else nothing was computed
+-- What is known may do, or tells how many bits to take; a run with P bits would give the same
+private func from_known  (int -> creal_node -> precise) -> creal_node -> rational -> int -> int -> enclosure.
+repeats from_known.
+from_known F N Eps T P = R :-
+    ( node_known N P (ball M D E) ->
+        narrow M D E T Lo Hi,
+        ( Hi - Lo =< Eps -> R = between Lo Hi
+        ; W = bit_length D + 1 + E, R = approximate_from (x\ x = graph_value F N) Eps T (more_bits P (W - T - 2) W no_run) (run P W) )
+    ; R = approximate_from (x\ x = graph_value F N) Eps T P no_run ).
 -- For a number with rcons or rtail in it: only as many bits as Eps takes, N; and P are asked for
 private func asked_from  (int -> creal_node -> precise) -> creal_node -> rational -> int -> int -> int -> int -> int -> enclosure.
 asked_from F X Eps T N P Step B = R :-

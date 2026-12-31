@@ -1,0 +1,12 @@
+many first balls, 0 wrong
+sum: yes
+minus: yes
+absolute value: yes
+constant: yes
+1/0: no
+close to 1/0: no
+root: no
+sum with a root: no
+1/tiny: yes
+dropped, but not the first ball
+3 2 1 1 2 2 1 1 nothing 

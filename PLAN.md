@@ -955,6 +955,12 @@ So the memory grows with the number of operations. For loops that need only the 
      This can be compared with random numbers, and `proofs/EdoxaProofs/Ball.lean` holds for them. What does not fit into the words gets no first ball, and is computed as today.
    - *Making a number then computes something*, about 5 to 10 ns. Nobody can see it: it never stops, and it reports no error. For 1/0 there is no ball, and the error comes when somebody asks, as now.
    - Nothing for numbers with an `rcons` or `rtail` in them, which must not be asked for a bit too many; and nothing yet for `exp` and the like, and what depends on them.
+   *Done 2026-12-30* (`edoxac/runtime/ball64.h`; `first`, `makeFirst`, `node_tells` in `edoxac/runtime/nodes.cc`; `from_known` in `edoxac/lib/precise_reals.edoxa`). A request that is met by what is known starts no process; else it tells how many bits to take. `rtest` compares in machine numbers.
+   The sum with 10 places: 0.21 s and 231 MB instead of 0.91 s and 695 MB, so the goal below is met for the time, and nearly for the memory. The logistic map is as fast as before.
+   *Checked:* 12.8 million random operations against `bigint.cc`, 0 differ (the first version had a wrong error for division by a point, found so); `edoxac/tests/first_balls_test.edoxa` compares more than 30,000 in random graphs. For 1% of the random divisions there is no first ball although it would fit.
+   The Lean model of the slots does not have the first ball as such. For it a first ball is a run with 64 bits that has been done early, and again after each cleaning.
+   *Ackermann gained little:* 2 80 takes 4.2 ms instead of 5.0, 290 ns for a call. No run is left in it; the profile shows the language itself: `1 / 4` and `3 / 4` in the test are divided anew in each call, about 200 of the 290 ns by a rough measurement. *Next for it:* the compiler computes
+   operations between literals of `rational` once.
 4. **Runs without lists.** For more than 64 bits: the runtime goes through the graph with a stack of its own and gives up the ball of a node when the last one that needs it is done, if nobody has asked for that node itself. So a run keeps only the balls it still needs, not one for each node.
    The order of the nodes needs 8 bytes for each, instead of a list cell of 32 and a table.
 

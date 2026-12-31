@@ -2885,7 +2885,7 @@ module kept.
 
 type main  o.
 main :-
-    X = sqrt (creal 2) + exp (creal 1),                         -- computes nothing
+    X = sqrt (creal 2) + exp (creal 1),                         -- only says how to compute it
     print (digits X 30), nl,                                    -- 4.132495390832140284161976195562
     print (digits (X * X - 0.1) 5), nl,                         -- 16.97752
     ( compare_within X 4.13 (ratio 1 1000) = greater -> print "above 4.13" ; print "not above, or too close" ), nl.
@@ -2910,6 +2910,8 @@ main :-
 - **A literal needs a type.** In `X * 2` the 2 is a `creal` because X is one. Where nothing says so, write `creal 2`: `sqrt (creal 2)`.
 - **There is no `<`**, `=` between two numbers is an error, and so is sorting them (§13.10): for equal numbers no number of digits suffices. Use `compare_within`.
 - **Constants with constants** are computed when the number is made, as long as numerator and denominator stay below 2^56: `creal 1 / 3 + 1 / 2` is the fraction 5/6, and is printed as that.
+- **A number made only by `+ - * /`, `~` and `abs` knows its first 64 bits at once**, computed when it is made, in a few nanoseconds. So a test such as `rtest`, or a request for a few places, mostly starts no run. Making a number never stops and never reports an error:
+  for `1 / creal 0` the error comes when somebody asks for the number.
 - **`print` shows the formula** and computes nothing more: `print X` above writes `sqrt 2 + exp 1`, and 0.1 is shown as `1/10`. So do `term_to_string`, traces and error messages. A formula
   has at most 200 characters; what is too deep is shown as `...`, as in `4 * ... * (1 - ...)`. A number that is used twice is written twice. For the value use `digits` or `approximation`.
 - **1/0 can be made**; the requests for it give `unknown`, `undecided` or an error. So does a divisor that is 0 without being known to be, as X - X.

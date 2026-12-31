@@ -12,8 +12,12 @@
 // to decide a test settles it for all processes. As a run depends on nothing but these answers, all of them compute one number.
 // proofs/EdoxaProofs/Graph.lean proves it for a model of known, keep and empty, compared with this code: change both together.
 //
+// A node made of nothing but + - * / and the like has a first ball, computed when it is made: what a run with 64 bits gives, in machine
+// numbers (ball64.h). It is never dropped, so many a test and a short answer need no run. If there is none, a run finds out why.
+//
 // The arithmetic nodes, H * X + M among them, are computed here (node_advance), all others in Edoxa. So a formula with one of the names in Operations
 // has to mean what it says, whichever module it is from.
+#include "ball64.h"
 #include "rt.h"
 
 #include <algorithm>
@@ -66,12 +70,18 @@ struct Node {
       int64_t n, d;    // CONSTANT: n / d in lowest terms, d > 0: whole n if d is 1, else fraction n / d, and then both are short
     };
   };
+  // The first ball, if FIRST is set. The cell of a constant ends here: its first ball is computed when it is needed
+  uint64_t firstM;
+  uint32_t firstR;
+  int32_t firstE;
   static constexpr int32_t TERM = -1, CONSTANT = -2;
 
   enum : uint8_t {
     ASKED = 1,  // somebody wanted this number: its ball is kept
     INSIDE = 2, // of an rtail: nothing is cut off, see tailWaits
-    SETTLED = 4 // the goal of each rcons in it has run, and gave a number without one: all bits will come
+    SETTLED = 4, // the goal of each rcons in it has run, and gave a number without one: all bits will come
+    FIRST = 8,
+    NEGATIVE = 16 // the first ball is around -firstM
   };
   bool is(uint8_t flag) const { return flags.load(std::memory_order_relaxed) & flag; }
   void set(uint8_t flag) { flags.fetch_or(flag, std::memory_order_relaxed); }
@@ -102,13 +112,32 @@ struct Node {
   }
 
   std::atomic<Known *> &slot(int64_t bits) { return bits > 0 ? proven : trial; }
-  Known *known(int64_t bits) {
+  Known *slotFor(int64_t bits) {
     Known *K = proven.load(std::memory_order_acquire);
     if (K && (bits > 0 ? K->bits() >= bits : K->bits() == Exact)) {
       return K;
     }
     K = trial.load(std::memory_order_acquire);
     return K && K->bits() == bits ? K : nullptr; // only in a trial, for the bits of a proven ball are positive
+  }
+  static constexpr int64_t FirstBits = 64;
+  bool first(Ball64 &b) const {
+    if (arity == CONSTANT) {
+      return ball64::fraction(n, d, b);
+    }
+    if (!is(FIRST)) {
+      return false;
+    }
+    b = {firstM, firstR, firstE, is(NEGATIVE)};
+    return true;
+  }
+  bool isKnown(int64_t bits) { return slotFor(bits) || (bits > 0 && bits <= FirstBits && (arity == CONSTANT || is(FIRST))); }
+  edoxaTerm *known(int64_t bits) { // the ball, or none
+    if (Known *K = slotFor(bits)) {
+      return K->ball();
+    }
+    Ball64 b;
+    return bits > 0 && bits <= FirstBits && first(b) ? ballOfWords(b.neg, b.m, b.r, b.e) : nullptr;
   }
   void empty(bool all) {
     trial.store(nullptr, std::memory_order_release);
@@ -119,7 +148,7 @@ struct Node {
   }
 };
 static_assert(sizeof(std::atomic<Known *>) == sizeof(void *) && std::atomic<Known *>::is_always_lock_free);
-static_assert(sizeof(Node) == NodeCell && offsetof(Node, handle) == offsetof(edoxaTerm, cid) && offsetof(Node, number) == offsetof(edoxaTerm, i) &&
+static_assert(offsetof(Node, firstM) == NodeCell && offsetof(Node, handle) == offsetof(edoxaTerm, cid) && offsetof(Node, number) == offsetof(edoxaTerm, i) &&
               offsetof(Node, trial) == NodeSlots && offsetof(Node, arg) == NodeArgs, "the collector reads nodes with this layout");
 
 // What the tests of a number have offered, 0 for one that is not decided yet: side by side, and then a pointer to the next ones
@@ -275,10 +304,10 @@ static edoxaTerm *lasting(edoxaTerm *t, edoxaTerm *formula) {
   }
   return copyTerm(t);
 }
-static Node *newNode() {
+static Node *newNode(size_t bytes = sizeof(Node)) {
   static std::atomic<int64_t> Counter{0};
-  Node *N = (Node *)heapAlloc(H_CELL, sizeof(Node));
-  memset((void *)N, 0, sizeof(Node));
+  Node *N = (Node *)heapAlloc(H_CELL, bytes);
+  memset((void *)N, 0, bytes);
   N->tag = T_HANDLE;
   N->handle = HD_NODE;
   N->number = Counter.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -301,7 +330,7 @@ static Node *constantNode(int64_t n, int64_t d) {
   if (there) {
     return there;
   }
-  Node *N = newNode();
+  Node *N = newNode(offsetof(Node, firstM));
   N->cid = d == 1 ? EDOXA_CTOR("whole", 0) : EDOXA_CTOR("fraction", 1); // as in lib/creals.edoxa
   N->arity = Node::CONSTANT;
   N->simple = d == 1 ? 'i' : 'q';
@@ -339,6 +368,30 @@ static Node *folded(char op, const Node *X, const Node *Y) {
   return n < ShortEnd && n > -ShortEnd && m < ShortEnd ? constantNode((int64_t)n, (int64_t)m) : nullptr;
 }
 
+// The first ball of a node with this operation. Nothing is reported: who asks for the number finds the error, if there is one
+static void makeFirst(Node *N) {
+  Ball64 x, y, z;
+  if (!N->simple || N->careful || N->simple == 'i' || N->simple == 'q' || !nodeArg(N->arg[0])->first(x) ||
+      (N->arity == 2 && !nodeArg(N->arg[1])->first(y))) {
+    return;
+  }
+  bool there = false;
+  switch (N->simple) {
+  case '+': there = ball64::add(x, y, false, z); break;
+  case '-': there = ball64::add(x, y, true, z); break;
+  case '*': there = ball64::multiply(x, y, z); break;
+  case '/': there = ball64::divide(x, y, z); break;
+  case '~': there = true, z = x, z.neg = !x.neg && x.m; break;
+  case '|': there = true, z = x, z.neg = false; break;
+  }
+  if (there) {
+    N->firstM = z.m;
+    N->firstR = z.r;
+    N->firstE = z.e;
+    N->flags.store(Node::FIRST | (z.neg ? Node::NEGATIVE : 0), std::memory_order_relaxed);
+  }
+}
+
 EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   edoxaTerm *t = deref(a[0]), *arg[2] = {nullptr, nullptr};
   const bool plain = t->tag == T_STRUCT && t->cid >= 0;
@@ -372,6 +425,7 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   uint8_t careful = N->lrt == 'c' ? 2 : N->lrt ? 1 : 0;
   operands(N, [&](edoxaTerm *x) { careful = std::max(careful, nodeArg(x)->careful); });
   N->careful = careful;
+  makeFirst(N);
   return edoxa_unify(a[1], N->term());
 }
 EDOXA_FN edoxa_node_formula(edoxaTerm **a) { return edoxa_unify(a[1], nodeArg(a[0])->formula()); }
@@ -429,15 +483,47 @@ EDOXA_FN edoxa_node_settle(edoxaTerm **a) {
 // node_known N P B: B was computed with P bits or more; in a trial, with exactly as many
 EDOXA_FN edoxa_node_known(edoxaTerm **a) {
   Node *N = nodeArg(a[0]);
-  Known *K = N->known(bitsArg(a[1]));
-  return K && edoxa_unify(a[2], K->ball());
+  edoxaTerm *ball = N->known(bitsArg(a[1]));
+  return ball && edoxa_unify(a[2], ball);
+}
+// node_constant N Q: N is the rational Q, and that is seen without computing
+EDOXA_FN edoxa_node_constant(edoxaTerm **a) {
+  Node *N = nodeArg(a[0]);
+  return N->arity == Node::CONSTANT && edoxa_unify(a[1], fractionTerm(N->n, N->d));
+}
+
+// The sign of a * 2^e - b, for |a| and |b| below 2^126
+static int compareShifted(__int128 a, int64_t e, __int128 b) {
+  auto sign = [](__int128 x) { return x < 0 ? -1 : x > 0; };
+  auto fits = [](__int128 x, int64_t k) { return ball64::length((ball64::Wide)(x < 0 ? -x : x)) + k <= 126; };
+  if (e >= 0) {
+    return !a || fits(a, e) ? sign((a ? a * ((__int128)1 << e) : 0) - b) : sign(a);
+  }
+  return !b || fits(b, -e) ? sign(a - (b ? b * ((__int128)1 << -e) : 0)) : -sign(b);
+}
+// node_tells L R N A: what the first ball, or a constant, says to rtest L R: 1 that N < R, 2 that N > L, 3 both. Fails if it
+// says neither, or if L or R is a long fraction
+EDOXA_FN edoxa_node_tells(edoxaTerm **a) {
+  Node *N = nodeArg(a[2]);
+  int64_t n, d, m, c;
+  if (!shortFraction(deref(a[0]), n, d) || !shortFraction(deref(a[1]), m, c)) {
+    return false;
+  }
+  int A = 0;
+  if (N->arity == Node::CONSTANT) {
+    A = ((__int128)N->n * c < (__int128)m * N->d ? 1 : 0) + ((__int128)N->n * d > (__int128)n * N->d ? 2 : 0);
+  } else if (Ball64 b; N->first(b)) {
+    const __int128 M = b.neg ? -(__int128)b.m : (__int128)b.m;
+    A = (compareShifted((M + b.r) * c, b.e, m) < 0 ? 1 : 0) + (compareShifted((M - b.r) * d, b.e, n) > 0 ? 2 : 0);
+  }
+  return A && edoxa_unify(a[3], edoxa_int(A));
 }
 
 // ball was computed for N with so many bits, and contains no variable, bound or not. One with more bits stays
 static void keep(Node *N, int64_t bits, edoxaTerm *ball) {
   std::atomic<Known *> &slot = N->slot(bits);
   Known *old = slot.load(std::memory_order_acquire);
-  if (N->known(bits)) { // so also a point in a trial
+  if (N->isKnown(bits)) { // so also a point in a trial
     return;
   }
   Known *K = newKnown(bits, ball);
@@ -490,8 +576,8 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
       }
       const bool m = N->simple == 'm'; // mapped K H M X, tailed K Ab X H M
       int64_t Q = P + edoxa_int_value(x);
-      Known *K = nodeArg(N->at(m ? 3 : 2))->known(Q);
-      ball = K ? ballImage(N->at(m ? 1 : 3), N->at(m ? 2 : 4), K->ball(), std::max(bits, Q + 16), !m) : nullptr;
+      edoxaTerm *known = nodeArg(N->at(m ? 3 : 2))->known(Q);
+      ball = known ? ballImage(N->at(m ? 1 : 3), N->at(m ? 2 : 4), known, std::max(bits, Q + 16), !m) : nullptr;
       if (!ball) {
         break;
       }
@@ -501,12 +587,11 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
       keep(N, Exact, ball);
     } else {
       if (N->simple != 'q') {
-        Known *K = nodeArg(x)->known(P), *L = N->arity == 2 ? nodeArg(N->at(1))->known(P) : K;
-        if (!K || !L) {
+        x = nodeArg(x)->known(P);
+        y = N->arity == 2 ? nodeArg(N->at(1))->known(P) : x;
+        if (!x || !y) {
           break;
         }
-        x = K->ball();
-        y = L->ball();
       }
       ball = ballOperation(N->simple, x, y, bits, last);
       keep(N, worth(ball, P, bits), ball);
@@ -519,8 +604,9 @@ EDOXA_FN edoxa_node_advance(edoxaTerm **a) {
 }
 
 EDOXA_FN edoxa_node_bits(edoxaTerm **a) {
-  Known *K = nodeArg(a[0])->proven.load(std::memory_order_acquire);
-  return edoxa_unify(a[1], edoxa_int(K ? K->bits() : 0));
+  Node *N = nodeArg(a[0]);
+  Known *K = N->proven.load(std::memory_order_acquire);
+  return edoxa_unify(a[1], edoxa_int(K ? K->bits() : N->isKnown(Node::FirstBits) ? Node::FirstBits : 0));
 }
 
 // node_pending N P Ns: the nodes that a run with P bits has to compute for N, each after its operands, N last; N itself
@@ -543,7 +629,7 @@ EDOXA_FN edoxa_node_pending(edoxaTerm **a) {
       stack.back().second = true;
       operands(nodeArg(t), [&](edoxaTerm *x) {
         Node *X = nodeArg(x);
-        if (!X->known(bits) && !entered.contains(X)) {
+        if (!X->isKnown(bits) && !entered.contains(X)) {
           stack.push_back({x, false});
         }
       });
@@ -603,7 +689,7 @@ EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
       Node *X = nodeArg(x);
       auto [at, fresh] = number.try_emplace(X, all.size());
       if (fresh) {
-        all.push_back({x, bits, !X->known(bits)});
+        all.push_back({x, bits, !X->isKnown(bits)});
         stack.push_back(at->second);
       } else if (all[at->second].state == Asked::WAITING) { // waiting in the stack: it has to come before this one too
         stack.push_back(at->second);
@@ -614,7 +700,7 @@ EDOXA_FN edoxa_node_asked(edoxaTerm **a) {
   for (size_t k = order.size(); k-- > 0;) {
     Asked &A = all[order[k]];
     Node *N = nodeArg(A.term);
-    if (k + 1 < order.size() && N->known(A.bits)) {
+    if (k + 1 < order.size() && N->isKnown(A.bits)) {
       A.term = nullptr;
       continue;
     }
