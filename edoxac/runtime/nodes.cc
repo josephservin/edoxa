@@ -929,73 +929,48 @@ EDOXA_FN edoxa_node_plan(edoxaTerm **a) {
     known.clear();
     places.clear();
     spare.clear();
-    used = 0;
+    // One walk over the graph, which is slow in memory: it writes down the operands of each node by their numbers, and the rest needs only these.
+    // The mark of a node: WAY, or its number in the order or among the known ones, times two, and KNOWN
+    constexpr uint32_t WAY = 1, KNOWN = 1, FirstMark = 2;
     {
       std::lock_guard<std::mutex> L(Planning);
       constexpr uintptr_t READY = 1; // its operands are in the order already
-      constexpr uint32_t SEEN = 1u << 31;
       std::vector<uintptr_t> stack{(uintptr_t)Root};
       while (!stack.empty()) {
         Node *N = (Node *)(stack.back() & ~READY);
-        if (stack.back() & READY) {
-          order.push_back(N);
+        if (!(stack.back() & READY) && N->mark) { // it was put on the stack twice
           stack.pop_back();
-        } else if (N->mark) { // it was put on the stack twice
-          stack.pop_back();
-        } else {
-          stack.back() |= READY;
-          N->mark = 1;
-          numbers(N, [&](int32_t, Node *X) {
-            if (X->isWhole() || X->mark) {
+          continue;
+        }
+        const bool ready = stack.back() & READY;
+        const size_t before = stack.size();
+        uint32_t from[2] = {Plan::INLINE, Plan::INLINE};
+        stack.back() |= READY;
+        N->mark = N->mark ? N->mark : WAY;
+        numbers(N, [&](int32_t k, Node *X) {
+          if (X->isWhole()) {
+            return;
+          }
+          if (!X->mark) { // also if N is ready, but another process has just proven an rcons
+            if (!X->isKnown(bits)) {
+              stack.push_back((uintptr_t)X);
               return;
             }
-            if (X->isKnown(bits)) {
-              X->mark = 1;
-              known.push_back(X);
-            } else {
-              stack.push_back((uintptr_t)X);
-            }
-          });
-        }
-      }
-      std::vector<uintptr_t>().swap(stack); // in a long run each of these lists takes megabytes
-      if (order.size() + known.size() >= Plan::INLINE) {
-        edoxa_fatal("a number has too many operations");
-      }
-      // From the end on, the first one that uses a node is the last one in the run
-      places.assign(order.size() * 2, Plan::INLINE);
-      for (size_t i = order.size(); i-- > 0;) {
-        numbers(order[i], [&](int32_t k, Node *X) {
-          if (!X->isWhole()) {
-            places[2 * i + (size_t)k] = X->mark & SEEN ? 0 : Plan::LAST;
-            X->mark |= SEEN;
+            X->mark = FirstMark + 2 * (uint32_t)known.size() + KNOWN;
+            known.push_back(X);
           }
+          from[k] = X->mark;
         });
-      }
-      // Now the places, in the same way as node_go takes and frees them
-      for (Node *X : known) {
-        X->mark = ++used;
-      }
-      for (size_t i = 0; i < order.size(); ++i) {
-        numbers(order[i], [&](int32_t k, Node *X) {
-          if (!X->isWhole()) {
-            uint32_t place = X->mark - 1;
-            places[2 * i + (size_t)k] |= place;
-          }
-        });
-        for (size_t k = 0; k < 2; ++k) {
-          if (uint32_t p = places[2 * i + k]; p != Plan::INLINE && (p & Plan::LAST)) {
-            spare.push_back(p & ~Plan::LAST);
-          }
+        if (ready && stack.size() == before) {
+          N->mark = FirstMark + 2 * (uint32_t)order.size();
+          order.push_back(N);
+          places.push_back(from[0]);
+          places.push_back(from[1]);
+          stack.pop_back();
         }
-        uint32_t place = used;
-        if (spare.empty()) {
-          ++used;
-        } else {
-          place = spare.back();
-          spare.pop_back();
+        if (order.size() + known.size() >= Plan::INLINE / 4) {
+          edoxa_fatal("a number has too many operations");
         }
-        order[i]->mark = place + 1;
       }
       for (Node *N : order) {
         N->mark = 0;
@@ -1003,6 +978,42 @@ EDOXA_FN edoxa_node_plan(edoxaTerm **a) {
       for (Node *N : known) {
         N->mark = 0;
       }
+    } // the stack goes too: in a long run each of these lists takes megabytes
+    // From the end on, the first one that uses a node is the last one in the run
+    const uint32_t knowns = (uint32_t)known.size();
+    std::vector<uint32_t> placeOf(knowns + order.size(), Plan::LAST); // first the known ones; LAST: nobody has used it yet
+    for (size_t i = order.size(); i-- > 0;) {
+      for (size_t k = 0; k < 2; ++k) {
+        if (uint32_t &p = places[2 * i + k]; p != Plan::INLINE) {
+          const uint32_t x = (p - FirstMark) / 2 + (p & KNOWN ? 0 : knowns);
+          p = x | placeOf[x];
+          placeOf[x] = 0;
+        }
+      }
+    }
+    // Now the places, in the same way as node_go takes and frees them
+    for (used = 0; used < knowns; ++used) {
+      placeOf[used] = used;
+    }
+    for (size_t i = 0; i < order.size(); ++i) {
+      for (size_t k = 0; k < 2; ++k) {
+        if (uint32_t &p = places[2 * i + k]; p != Plan::INLINE) {
+          const uint32_t last = p & Plan::LAST;
+          p = placeOf[p & ~Plan::LAST];
+          if (last) {
+            spare.push_back(p);
+          }
+          p |= last;
+        }
+      }
+      uint32_t place = used;
+      if (spare.empty()) {
+        ++used;
+      } else {
+        place = spare.back();
+        spare.pop_back();
+      }
+      placeOf[knowns + i] = place;
     }
     balls = (uint64_t **)edoxa_alloc(sizeof(uint64_t *) * std::max<uint32_t>(used, 1)); // all zero
     for (size_t i = 0; i < known.size(); ++i) {
@@ -1163,13 +1174,22 @@ EDOXA_FN edoxa_node_go(edoxaTerm **a) {
     const uint32_t *places = R->places + 2 * R->at;
     BallArg x[2] = {{nullptr, 0}, {nullptr, 0}};
     Node *X[2] = {nullptr, nullptr};
-    numbers(N, [&](int32_t k, Node *Y) {
-      X[k] = Y;
-      x[k] = places[k] == Plan::INLINE ? BallArg{nullptr, Y->n} : BallArg{R->balls[places[k] & ~Plan::LAST], 0};
-    });
-    for (int32_t k = 0; k < N->arity(); ++k) {
-      if (N->isPacked(k)) {
-        x[k] = {nullptr, N->packedN(k), N->packedD(k)};
+    const char simple = N->simple();
+    if (N->arity() > 0 && simple && simple != 'q' && simple != 'i' && !N->lrt()) { // only a whole number is looked up, for the walk through memory is slow
+      for (int32_t k = 0; k < N->arity(); ++k) {
+        x[k] = N->isPacked(k)                ? BallArg{nullptr, N->packedN(k), N->packedD(k)}
+               : places[k] == Plan::INLINE ? BallArg{nullptr, nodeArg(N->arg[k])->n}
+                                           : BallArg{R->balls[places[k] & ~Plan::LAST], 0};
+      }
+    } else {
+      numbers(N, [&](int32_t k, Node *Y) {
+        X[k] = Y;
+        x[k] = places[k] == Plan::INLINE ? BallArg{nullptr, Y->n} : BallArg{R->balls[places[k] & ~Plan::LAST], 0};
+      });
+      for (int32_t k = 0; k < N->arity(); ++k) {
+        if (N->isPacked(k)) {
+          x[k] = {nullptr, N->packedN(k), N->packedD(k)};
+        }
       }
     }
     const bool constant = N->arity() == Node::CONSTANT;

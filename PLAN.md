@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.6 times faster (logistic map with 1,000 steps), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.5 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1302,6 +1302,24 @@ A run of the race is the first one of its process, so it also pays for memory th
 *What is left:* a mark before each test and the undo after it, about a fifth of the time. The mark has to be there, since a test that is computed may leave delayed equations behind; the undo could go if the compiler knew that `rtest` binds nothing when it fails, for about a tenth.
 
 *Checks:* `tests/creals_small_test.edoxa`: sums and differences of 21 numbers at the borders in all pairs, tests with close, equal and long bounds, and six processes that need the same numbers for the first time; also with 8 workers and `--gc-stress`. Five deliberate mistakes are noticed.
+
+### The logistic map with few steps
+
+*Status: built 2026-12-31, asked for by the user.* With 1,000 steps the logistic map took 1.6 times the time of iRRAM. Building the graph is only 3% of it.
+
+- *The trial run* (`runtime/trial.h`) only looks for the number of bits. Its error was a whole number of thousands of bits; now a number has 64 bits, and its error is a floating-point number with an exponent of its own. As before, a trial proves nothing.
+- *Sums and products* of up to 128 limbs (`runtime/raw.h`) are computed on the words of the balls where they are, with nothing made in between. The results are the same bit by bit, so the proofs hold for them as before. Longer numbers go the old way.
+- *The order of a run* takes one walk over the graph instead of six: it writes down the operands of each node by their numbers, and the rest works on these lists.
+
+| Logistic map, steps | 100 | 1,000 | 10,000 |
+|---|---:|---:|---:|
+| in the race, before, ms | 0.174 | 2.04 | 84.7 |
+| in the race, now, ms | 0.124 | 0.746 | 64.2 |
+| iRRAM, ms | 0.151 | 1.27 | 152 |
+
+The Hilbert matrix with 40 rows gains too (10.7 ms, iRRAM 13.5). All of `creal` now takes 0.23 to 1.5 times the time of iRRAM, 0.79 in the mean, before 0.87.
+
+*Checks:* `tests/raw_test.cc` (by hand, after each change of `raw.h` or `trial.h`) compares both files with the old functions: 2.5 million sums and products, every word and every stop the same, and 3 million trial operations with about the same number and error. Ten deliberate mistakes are noticed. It found one in the first version: 1 ± 2^-40 became 1 ± 1 when a trial was handed to a function of the library, which would have spoilt the guess.
 
 ### Numbers given by a cut
 

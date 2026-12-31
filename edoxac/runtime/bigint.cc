@@ -874,9 +874,14 @@ edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like) {
 
 // The balls of a run (nodes.cc), as words in the heap (RawHead in rt.h). An operation overwrites the ball that its place had, so a long run leaves no garbage. The terms stay out of it
 namespace {
+#include "trial.h"
+#include "raw.h"
 Ball unpack(const BallArg &a) {
   if (!a.words) {
     return {ofInt(a.whole), {}, 0};
+  }
+  if (a.words[4] == trial::Float) {
+    return trial::whole(trial::load(a));
   }
   const uint64_t *w = a.words, *m = w + RawHead, *r = m + w[3];
   Ball b;
@@ -902,6 +907,19 @@ uint64_t *pack(const Ball &b, uint64_t *room) {
 }
 } // namespace
 uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits, uint64_t *room) {
+  if (bits < 0) {
+    Trial a = trial::load(x);
+    switch (op) {
+    case '+': case '-': return trial::store(trial::add(a, trial::load(y), op == '-'), room);
+    case '*': return trial::store(trial::multiply(a, trial::load(y)), room);
+    case '/': return trial::store(trial::divide(a, trial::load(y)), room);
+    case '~': case '|': a.neg = op == '~' && !a.neg && a.m; return trial::store(a, room);
+    }
+  }
+  // The words of an operand are read before the result is written, so it may take their place
+  if (uint64_t *z = op == '*' ? raw::multiply(x, y, bits, room) : op == '+' || op == '-' ? raw::add(x, y, op == '-', bits, room) : nullptr) {
+    return z;
+  }
   switch (op) {
   case '+': return pack(addBalls(unpack(x), unpack(y), bits, false), room);
   case '-': return pack(addBalls(unpack(x), unpack(y), bits, true), room);
