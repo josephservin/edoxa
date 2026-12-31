@@ -319,21 +319,33 @@ static Node *newNode(size_t bytes = sizeof(Node)) {
   N->number = Counter.fetch_add(1, std::memory_order_relaxed) + 1;
   return N;
 }
-// n / d as a node. The whole numbers from SmallMin to SmallMax exist once: all they ever get is the ball that is a point
-static Node *constantNode(int64_t n, int64_t d) {
-  constexpr int64_t SmallMin = -256, SmallMax = 1023;
-  static std::atomic<std::atomic<Node *> *> Table{nullptr}; // no static object made at the first call: others would wait for it, and a collection for them
-  std::atomic<Node *> *Small = Table.load(std::memory_order_acquire);
-  if (!Small) {
-    void *fresh = edoxa_alloc((SmallMax - SmallMin + 1) * sizeof(Node *)); // all zero; every collection looks at it
-    if (Table.compare_exchange_strong(Small, (std::atomic<Node *> *)fresh, std::memory_order_acq_rel)) {
-      gcRoot(fresh);
-      Small = (std::atomic<Node *> *)fresh;
+// The whole numbers from SmallMin to SmallMax exist once, as nodes and as creals: one table for each of the two
+constexpr int64_t SmallMin = -256, SmallMax = 1023;
+template <class T> struct SmallTable {
+  std::atomic<std::atomic<T *> *> table{nullptr}; // no static object made at the first call: others would wait for it, and a collection for them
+  std::atomic<T *> &place(int64_t n) {
+    std::atomic<T *> *there = table.load(std::memory_order_acquire);
+    if (!there) {
+      void *fresh = edoxa_alloc((SmallMax - SmallMin + 1) * sizeof(T *)); // all zero; every collection looks at it
+      if (table.compare_exchange_strong(there, (std::atomic<T *> *)fresh, std::memory_order_acq_rel)) {
+        gcRoot(fresh);
+        there = (std::atomic<T *> *)fresh;
+      }
     }
+    return there[n - SmallMin];
   }
-  const bool small = d == 1 && n >= SmallMin && n <= SmallMax;
-  Node *there = small ? Small[n - SmallMin].load(std::memory_order_acquire) : nullptr;
-  if (there) {
+  // t for n, or what another process has made in the meantime
+  T *settle(int64_t n, T *t) {
+    T *there = nullptr;
+    return place(n).compare_exchange_strong(there, t, std::memory_order_acq_rel) ? t : there;
+  }
+};
+static bool isSmall(int64_t n, int64_t d) { return d == 1 && n >= SmallMin && n <= SmallMax; }
+// n / d as a node. All that a small whole number ever gets is the ball that is a point
+static Node *constantNode(int64_t n, int64_t d) {
+  static SmallTable<Node> Small;
+  const bool small = isSmall(n, d);
+  if (Node *there = small ? Small.place(n).load(std::memory_order_acquire) : nullptr) {
     return there;
   }
   Node *N = newNode(offsetof(Node, firstM));
@@ -342,10 +354,7 @@ static Node *constantNode(int64_t n, int64_t d) {
   N->simple = d == 1 ? 'i' : 'q';
   N->n = n;
   N->d = d;
-  if (small && !Small[n - SmallMin].compare_exchange_strong(there, N, std::memory_order_acq_rel)) {
-    return there;
-  }
-  return N;
+  return small ? Small.settle(n, N) : N;
 }
 // The operation with constants is a constant, if it is short. Not if something is divided by 0: that is an error only when somebody
 // asks for the number. And not if fractions give 0: 1 / (1/3 - 1/3) has to stay unknown, and must not stop who asks for it
@@ -459,6 +468,15 @@ static Node *crealArg(edoxaTerm *t) {
   }
   return nodeArg(t->args()[0]);
 }
+static edoxaTerm *madeOf(Node *N) {
+  static SmallTable<edoxaTerm> Small;
+  const bool small = N->arity == Node::CONSTANT && isSmall(N->n, N->d);
+  if (edoxaTerm *there = small ? Small.place(N->n).load(std::memory_order_acquire) : nullptr) {
+    return there;
+  }
+  edoxaTerm *x[1] = {N->term()}, *t = structOf(EDOXA_CTOR("made", IncomparableIndex), 1, x);
+  return small ? Small.settle(N->n, t) : t;
+}
 // Y is null for an operation with one operand; cid is its constructor in lib/creals.edoxa
 static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
   Node *N = folded(op, X, Y ? Y : X);
@@ -472,8 +490,7 @@ static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
     N->careful = Y ? std::max(X->careful, Y->careful) : X->careful;
     makeFirst(N);
   }
-  edoxaTerm *x[1] = {N->term()};
-  return structOf(EDOXA_CTOR("made", IncomparableIndex), 1, x);
+  return madeOf(N);
 }
 #define CREAL2(name, op, ctor, index)                                              \
   EDOXA_FN name##_n(edoxaTerm *a, edoxaTerm *b, edoxaTerm **out) {                 \
@@ -575,6 +592,16 @@ static int compareShifted(__int128 a, int64_t e, __int128 b) {
   }
   return !b || fits(b, -e) ? sign(a - (b ? b * ((__int128)1 << -e) : 0)) : -sign(b);
 }
+// shortFraction, for bounds that are nearly always short
+static inline bool bound(edoxaTerm *t, int64_t &n, int64_t &d) {
+  t = deref(t);
+  if (t->tag == T_STRUCT && t->arity == 2 && t->args()[0]->tag == T_INT && t->args()[1]->tag == T_INT && isRat(t)) {
+    n = t->args()[0]->i;
+    d = t->args()[1]->i;
+    return n < ShortEnd && n > -ShortEnd && d < ShortEnd;
+  }
+  return shortFraction(t, n, d);
+}
 // What a constant, or the first ball, says to rtest n/d m/c: 1 that N < m/c, 2 that N > n/d, 3 both, 0 neither
 static int tells(Node *N, int64_t n, int64_t d, int64_t m, int64_t c) {
   if (N->arity == Node::CONSTANT) {
@@ -589,7 +616,7 @@ static int tells(Node *N, int64_t n, int64_t d, int64_t m, int64_t c) {
 // creal_tells L R X A: this, for a creal. Fails if it says nothing, if L or R is a long fraction, or if not L < R
 EDOXA_FN edoxa_creal_tells_n(edoxaTerm *l, edoxaTerm *r, edoxaTerm *x, int64_t *A) {
   int64_t n, d, m, c;
-  if (!shortFraction(deref(l), n, d) || !shortFraction(deref(r), m, c) || (__int128)n * c >= (__int128)m * d) {
+  if (!bound(l, n, d) || !bound(r, m, c) || (__int128)n * c >= (__int128)m * d) {
     return 0;
   }
   *A = tells(crealArg(x), n, d, m, c);

@@ -390,7 +390,6 @@ void bindRaw(edoxaTerm *v, edoxaTerm *t) {
   }
 }
 
-extern "C" int64_t edoxa_mark(void) { return currentTrail().top; }
 
 extern "C" void edoxa_undo(int64_t mark) {
   Trail &T = currentTrail();

@@ -1,0 +1,13 @@
+yes: yes
+not so: else
+computed: yes
+computed, not: else
+before: two
+before, not: above
+negated: ok
+around: zero
+around, wrong: no
+taken back: 69
+looping: 1000
+open: Edoxa runtime error: a condition depends on an equation outside the higher-order pattern fragment, which is still open:
+  _44 1 = 2

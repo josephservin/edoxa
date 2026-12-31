@@ -264,6 +264,8 @@ Worker *currentWorker() { return Here; }
 std::string &ioError() { return self()->ioError; }
 uint64_t nextBarrier() { return ++self()->barrier; }
 Trail &currentTrail() { return self()->trail; }
+// Compiled code calls it before every condition. It does not wait inside, so it may read Here itself
+extern "C" int64_t edoxa_mark(void) { return Here->current->trail.top; }
 int64_t currentProcess() { return self()->id; }
 
 // ---------------------------------------------------------------------------

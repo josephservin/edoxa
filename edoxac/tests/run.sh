@@ -73,6 +73,8 @@ again creals_print_test --gc-stress
 again creals_choices_test --gc-stress
 again creals_choices_test --quantum 50
 again creals_choices_test --workers 8 --quantum 100
+again delayed_numbers --gc-stress
+again delayed_numbers --quantum 50
 again creals_first_test --gc-stress
 again creals_first_test --workers 8
 again creals_first_test --workers 8 --quantum 100

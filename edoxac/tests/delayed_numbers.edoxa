@@ -1,0 +1,44 @@
+-- Conditions on numbers that are not known yet, for they are what an unknown function gives: F 1 = N. The compiler leaves out the
+-- mark and the question whether an equation is open where a condition only compares known numbers. Here it must not do so
+module delayed_numbers.
+import lists.
+
+func twice  int -> int.
+twice N = N * 2.
+type sign  int -> string -> o.                                       -- compiled with N as a machine number
+sign N S :- ( N = 0 -> S = "zero" ; N < 0 -> S = "below" ; S = "above" ).
+type test  string -> o -> o.
+test Name G :- printf "%s: " [s Name], ( G -> true ; print "no" ), nl.
+
+-- The condition itself delays an equation, and what follows in it decides it
+type yes, not_so, computed, computed_not  o.
+yes :- ( F 1 = 1, F = (x\ x) -> print "yes" ; print "else" ).
+not_so :- ( F 1 = 2, F = (x\ x) -> print "yes" ; print "else" ).
+computed :- ( N = twice 3, F N = 6, F = (x\ x) -> print "yes" ; print "else" ).
+computed_not :- ( N = twice 3, F 1 = N, F = (x\ x) -> print "yes" ; print "else" ).
+-- The equation is there before; the condition compares its number, which is known by then
+type before, before_not, negated  o.
+before :- F 1 = N, F = (x\ x + 1), M = N, ( M = 2 -> print "two" ; print "else" ).
+before_not :- F 5 = N, F = (x\ x), sign N S, print S.
+negated :- F 1 = N, F = (x\ x), not (N = 2), not (not (N = 1)), print "ok".
+-- Numbers that are known: nothing is delayed in the condition, but something was before, and it stays open after it
+type around, around_wrong  o.
+around :- G 1 = 7, N = twice 4, ( N = 8 -> sign (N - 8) S ; S = "else" ), G = (x\ 7), print S.
+around_wrong :- G 1 = 7, N = twice 4, ( N = 8 -> sign (N - 9) S ; S = "else" ), G = (x\ x), print S.
+-- A condition that fails takes back what it has bound and delayed; the number compared last is known
+type taken_back  o.
+taken_back :- N = twice 2, ( F 1 = 3, X = 5, N = 5 -> print "yes" ; X = 6, F = (x\ x), print X, print (F 9) ).
+-- Many conditions in a loop, with an open equation all the time
+type loop  int -> int -> int -> o.
+loop N S R :- ( N = 0 -> R = S ; N mod 3 = 0 -> loop (N - 1) (S + 1) R ; loop (N - 1) S R ).
+type looping  o.
+looping :- G 1 = 7, loop 3000 0 R, G = (x\ 7), print R.
+-- The number is still open: that is an error, not an answer
+type open  o.
+open :- F 1 = N, ( N = 2 -> print "two" ; print "else" ), F = (x\ x).
+
+type main  o.
+main :-
+    test "yes" yes, test "not so" not_so, test "computed" computed, test "computed, not" computed_not, test "before" before,
+    test "before, not" before_not, test "negated" negated, test "around" around, test "around, wrong" around_wrong,
+    test "taken back" taken_back, test "looping" looping, test "open" open.

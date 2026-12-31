@@ -962,6 +962,54 @@ public:
     Builder.SetInsertPoint(No);
   }
 
+  // mustSettle, with what is known here: comparing two numbers delays nothing, nor does a function of the runtime
+  // that computes with numbers or through its native entry, if its results go to new variables
+  bool settles(const GoalP &G) {
+    if (!mustSettle(G)) {
+      return false;
+    }
+    if (Dbg) {
+      return true;
+    }
+    std::vector<GoalP> Cond;
+    flattenConj(G->Sub[0], Cond);
+    std::set<std::string> New;
+    auto Number = [&](const TermP &T) { return known(T) || (T->K == Term::Var && New.count(T->Name)); };
+    for (auto &C : Cond) {
+      if (!canDelay(C)) {
+        continue;
+      }
+      if (C->K == Goal::Unify && Number(C->A) && Number(C->B)) {
+        continue;
+      }
+      if (C->K != Goal::Call || !C->Pred || C->ModeIx < 0 || C->ModeIx >= (int)C->Pred->Modes.size()) {
+        return true;
+      }
+      const std::string &F = C->Pred->Foreign;
+      if (!C->Pred->ForeignNative && F.rfind("edoxa_int_", 0) != 0 && F.rfind("edoxa_float_", 0) != 0) {
+        return true;
+      }
+      Counts In;
+      for (auto &A : C->Args) {
+        countTerm(A, In);
+      }
+      const std::vector<Mode> &Ms = C->Pred->Modes[C->ModeIx].Args;
+      for (size_t I = 0; I < C->Args.size(); ++I) {
+        const TermP &A = C->Args[I];
+        if (I < Ms.size() && Ms[I].In) {
+          continue;
+        }
+        if (!unused(A) || In[A->Name] > 1 || !New.insert(A->Name).second) {
+          return true;
+        }
+        if (!isNum(A->Name)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   // Before a condition: where the trail is, for edoxa_settled. 0 if nothing has
   // been delayed so far: then all is newer.
   Value *conditionMark() {
@@ -2228,7 +2276,7 @@ public:
       return;
     case Goal::ITE: {
       Value *Mark = Builder.CreateCall(rt("edoxa_mark"));
-      Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
+      Value *Begin = settles(G) ? conditionMark() : nullptr;
       State Before = St;
       BasicBlock *ElseB = failBlock("else");
       std::vector<Arm> Arms;
@@ -2277,7 +2325,7 @@ public:
     for (auto &S : Inner) {
       AllInline &= isInline(S);
     }
-    Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
+    Value *Begin = settles(G) ? conditionMark() : nullptr;
     BasicBlock *Ok = failBlock("not.ok"), *Bad = failBlock("not.bad");
     State Before = St;
     if (AllInline) {
@@ -2511,7 +2559,7 @@ public:
       CondInline &= isInline(S);
     }
     Value *Mark = Builder.CreateCall(rt("edoxa_mark"));
-    Value *Begin = mustSettle(G) ? conditionMark() : nullptr;
+    Value *Begin = settles(G) ? conditionMark() : nullptr;
     if (CondInline) {
       BasicBlock *ElseB = failBlock("else");
       State Before = St;
