@@ -1,5 +1,5 @@
 /-
-`sin` and `cos` of `precise` for up to 244 bits (edoxac/runtime/quick256.h), and `sin` and `cos` for all.
+`sin` and `cos` of `precise` for up to 244 bits (edoxac/runtime/quick256.h).
 
 The steps are those of QuickTrig.lean with 256 bits behind the point: x = k pi/2 +- t, t = i/32 + j/1024 + u with u < 2^-10, sin u is a sum of 10 terms, and
 cos u = 1 - 2 sin^2 (u/2). The error is 56 units at the end. What does not depend on the number of bits is taken from QuickTrig.lean.
@@ -8,10 +8,9 @@ cos u = 1 - 2 sin^2 (u/2). The error is 56 units at the end. What does not depen
 * `tableTurn256`   the number of the table for a quarter turn has a sine near 1 and a cosine near 0. That is all we need of pi
 * `alternate_near` a series with changing signs, of any length
 * `sinSmall256_near`, `trigPart256_near`, `trig256_near`   sin u; sin t and cos t; sin x and cos x for the middle of a ball
-* `sinCos_sound`, `sin_sound`, `cos_sound`   **if x is in the ball a, and `sin` (`cos`) of a gives a ball, then sin x (cos x) is in it**
 * `trig_fits256`   nothing is longer than the 256 bits it has in the runtime, and no difference is negative
 -/
-import EdoxaProofs.Fixed
+import EdoxaProofs.QuickExp256
 import EdoxaProofs.QuickTrig
 namespace Edoxa.Ball
 open Lean.Grind
@@ -198,23 +197,6 @@ def trig256 (x : Ball) (p : Int) : Option (Ball × Ball) :=
       some ({ m := if x.m < 0 then -r.1 else r.1, r := 56, e := -254 }, { m := r.2, r := 56, e := -254 })
     else none
   else none
-
-/-- With 128 bits, or else with 256. -/
-def anyTrig (x : Ball) (p : Int) : Option (Ball × Ball) := match quickTrig x p with
-  | some z => some z
-  | none => trig256 x p
-
-/-- `sin_cos`. -/
-def sinCos (x : Ball) (p : Int) : Result (Ball × Ball) :=
-  match anyTrig x p with
-  | some z => if 0 < len x.r + x.e then .error .tooFew else do
-    let s ← round z.1 (p + 8)
-    let c ← round z.2 (p + 8)
-    trigRest x (s, c) p
-  | none => sinCosLong x p
-
-def sin (x : Ball) (p : Int) : Result Ball := do add (← sinCos x p).1 (lit 0) p
-def cos (x : Ball) (p : Int) : Result Ball := do add (← sinCos x p).2 (lit 0) p
 
 /-! ### The tables -/
 
@@ -798,37 +780,6 @@ theorem trig256_near (t : IsTrig sn cs) {x : Ball} {p : Int} {z : Ball × Ball} 
   · simp only [n, ite_false]
     rw [show (x.m.natAbs : Int) = x.m by omega] at both
     exact ⟨ball _ _ both.1.1 both.1.2, ball _ _ both.2.1 both.2.2⟩
-
-theorem any_trig_near (t : IsTrig sn cs) {x : Ball} {p : Int} {z : Ball × Ball} (r : anyTrig x p = some z) :
-    Holds (sn ((x.m : K) * 2 ^ x.e)) z.1 ∧ Holds (cs ((x.m : K) * 2 ^ x.e)) z.2 := by
-  unfold anyTrig at r
-  split at r
-  · next y hy => cases r; exact trig_near t hy
-  · exact trig256_near t r
-
-theorem sinCos_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) {c : Ball × Ball}
-    (r : sinCos a p = .ok c) : Holds (sn x) c.1 ∧ Holds (cs x) c.2 := by
-  unfold sinCos at r
-  split at r
-  · next z hz =>
-    split at r
-    · cases r
-    next r1 =>
-    obtain ⟨y, hy, r⟩ := bind_ok r
-    obtain ⟨d, hd, r⟩ := bind_ok r
-    have n := any_trig_near t hz
-    exact trigRest_sound t r1 hx ⟨round_sound n.1 hy, round_sound n.2 hd⟩ r
-  · exact sinCosLong_sound t hp hx r
-
-theorem sin_sound (t : IsTrig sn cs) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : sin a p = .ok c) : Holds (sn x) c := by
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have := add_sound (sinCos_sound t hp hx hz).1 (lit_sound 0) r
-  rwa [Ring.intCast_zero, show sn x + 0 = sn x by grind] at this
-
-theorem cos_sound (t : IsTrig sn cs) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : cos a p = .ok c) : Holds (cs x) c := by
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have := add_sound (sinCos_sound t hp hx hz).2 (lit_sound 0) r
-  rwa [Ring.intCast_zero, show cs x + 0 = cs x by grind] at this
 
 end
 

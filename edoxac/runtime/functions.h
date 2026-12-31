@@ -2,7 +2,7 @@
 // same to the last bit and the proofs in proofs/EdoxaProofs (Exp, Trig, Arctan, Log, PrecisePi, Fits) hold here too: change all three
 // together. There the steps take longer than the arithmetic for few bits, so the library comes here for up to FunctionBits, and
 // goes on by itself for more, where it leaves other processes their turn. The ways with whole numbers and tables (quick.h, quick256.h,
-// fixed.h for exp) are not in the library; they have proofs of their own (Quick*.lean, Fixed.lean). proofs/check.sh compares this with the models, and
+// fixed.h for exp, sin and cos) are not in the library; they have proofs of their own (Quick*.lean, Fixed.lean, FixedTrig.lean). proofs/check.sh compares this with the models, and
 // tests/functions_test.edoxa with the library. Part of bigint.cc.
 namespace functions {
 
@@ -216,15 +216,20 @@ bool shortCase(char f, const Ball128 &x, int64_t p, Ball128 &y) {
   return false;
 }
 
-// The middle with fixed.h, not yet rounded. False if x is not for it
+// The middle of x for fixed.h: |x| * 2^(64 n), cut off
+bool isFixed(const Ball &x) { return !x.m.m.empty() && length(x.m) + x.e <= 20 && x.e >= -((int64_t)1 << 40); }
+void fixedOf(const Ball &x, size_t n, Limb *F) {
+  const Mag V = magnitudeShifted(x.m.m, x.e + 64 * (int64_t)n);
+  std::copy(V.begin(), V.end(), F);
+}
+// e^x for it, not yet rounded. False if x is not for this
 bool expFixed(const Ball &x, int64_t p, Ball &z) {
-  if (p < 4 || p > fixed::MostBits || x.m.m.empty() || length(x.m) + x.e > 20 || x.e < -((int64_t)1 << 40)) {
+  if (p < 4 || p > fixed::MostBits || !isFixed(x)) {
     return false;
   }
   const size_t n = fixed::limbsFor(p);
   Limb F[fixed::MostLimbs + 1] = {};
-  const Mag V = magnitudeShifted(x.m.m, x.e + 64 * (int64_t)n);
-  std::copy(V.begin(), V.end(), F);
+  fixedOf(x, n, F);
   Mag m(n);
   int64_t k;
   if (!fixed::exp(F, x.m.neg, n, m.data(), k)) {
@@ -342,15 +347,45 @@ Ball turnedOn(const Ball &y, const Ball &s, const Ball &c, const With &o) {
 }
 Ball middle(Ball b) { return exactly(std::move(b.m), b.e); }
 
+// The same with fixed.h: a small angle takes more limbs, so that its sine has p bits too
+bool sinCosFixed(const Ball &x, int64_t p, Ball &sine, Ball &cosine) {
+  if (p < 4 || p > fixed::MostBits || !isFixed(x)) {
+    return false;
+  }
+  const size_t n = fixed::limbsFor(p + std::max<int64_t>(0, -(length(x.m) + x.e)));
+  if (n > fixed::MostLimbs) {
+    return false;
+  }
+  Limb F[fixed::MostLimbs + 1] = {};
+  fixedOf(x, n, F);
+  Mag s(n), c(n);
+  bool below, left;
+  if (!fixed::sinCos(F, x.m.neg, n, s.data(), below, c.data(), left)) {
+    return false;
+  }
+  trim(s);
+  trim(c);
+  below = below && !s.empty();
+  left = left && !c.empty();
+  sine = {{below, std::move(s)}, {fixed::Error}, 3 - 64 * (int64_t)n};
+  cosine = {{left, std::move(c)}, {fixed::Error}, 3 - 64 * (int64_t)n};
+  return true;
+}
 // What does not fit into 128 bits
 void sinCos256(const Ball &x, int64_t p, Ball &sine, Ball &cosine) {
   quick256::Quad s, c;
   bool below, left;
-  if (p < 4 || p > quick256::MostBits || lengthOf(x.r) + x.e > 0 || !quick256::sinCos(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, p, s, below, c, left)) {
+  if (lengthOf(x.r) + x.e > 0) {
+    return sinCosLong(x, p, sine, cosine); // an error
+  }
+  if (p >= 4 && p <= quick256::MostBits && quick256::sinCos(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, p, s, below, c, left)) {
+    sine = ballOf(s, below, -254);
+    cosine = ballOf(c, left, -254);
+  } else if (!sinCosFixed(x, p, sine, cosine)) {
     return sinCosLong(x, p, sine, cosine);
   }
-  sine = rounded(ballOf(s, below, -254), p + 8);
-  cosine = rounded(ballOf(c, left, -254), p + 8);
+  sine = rounded(std::move(sine), p + 8);
+  cosine = rounded(std::move(cosine), p + 8);
   if (!x.r.empty()) {
     const With all{p};
     sine = all.add(sine, around(x.r, x.e));
@@ -549,6 +584,16 @@ Ball compute(char f, const Ball &x, int64_t p) {
     t.resize(n);
     fixed::Room room;
     fixed::expPart(z.data(), t.data(), n, room);
+    trim(z);
+    return {{false, std::move(z)}, {fixed::Error}, 3 - 64 * (int64_t)n};
+  }
+  case 'G': case 'H': { // sin and cos in the same way
+    const size_t n = fixed::limbsFor(p);
+    Mag t = x.m.m, s(n), c(n);
+    t.resize(n);
+    fixed::Room room;
+    fixed::trigPart(s.data(), c.data(), t.data(), n, room);
+    Mag &z = f == 'G' ? s : c;
     trim(z);
     return {{false, std::move(z)}, {fixed::Error}, 3 - 64 * (int64_t)n};
   }

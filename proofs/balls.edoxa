@@ -8,6 +8,8 @@ extern runtime {
     func exp_part  precise -> int -> precise = "edoxa_ball_exp_part".
     func exp_part_256  precise -> int -> precise = "edoxa_ball_exp_part_256".
     func exp_part_fixed  precise -> int -> precise = "edoxa_ball_exp_part_fixed".
+    func sin_part_fixed  precise -> int -> precise = "edoxa_ball_sin_part_fixed".
+    func cos_part_fixed  precise -> int -> precise = "edoxa_ball_cos_part_fixed".
     func log_part_256  precise -> int -> precise = "edoxa_ball_log_part_256".
     func arctan_part_256  precise -> int -> precise = "edoxa_ball_arctan_part_256".
     func sin_part_256  precise -> int -> precise = "edoxa_ball_sin_part_256".
@@ -95,7 +97,7 @@ parts P S0 Y :-
     TA = ball (long S1 11 mod shift (big 26) 251) zero (~ 256), line "wsin" P TA Y, run (z\ z = sin_part_256 TA P), line "wcos" P TA Y, run (z\ z = cos_part_256 TA P),
     A = ball (long S1 5 mod shift (big 26) 123) zero (~ 128), line "spart" P A Y, run (z\ z = sin_part A P), line "cpart" P A Y, run (z\ z = cos_part A P).
 
--- exp with up to 4500 bits (runtime/fixed.h): e^t before anything is rounded, for P bits, and exp of a number, of one with rows of ones or zeros, or of one next to a
+-- exp, sin and cos with up to 4500 bits (runtime/fixed.h): e^t, sin t and cos t before anything is rounded, for P bits, and the functions of a number, of one with rows of ones or zeros, or of one next to a
 -- multiple of 1/32768
 type longer  int -> precise -> o.
 longer S0 Y :-
@@ -103,8 +105,9 @@ longer S0 Y :-
     L = long S3 (W div 24 + 1), K = pick S4 4, Q = pick (next S4) W,
     N = (if K = 0 then L + shift (shift (big 1) Q - big 1) (W - Q) else if K = 1 then shift (big (S3 div 8)) (W - 20) + big (pick S1 5) else if K = 2 then shift L 24 - big (pick S1 5) else L),
     T = ball (N mod shift (big 23) (W - 5)) zero (~ W), line "fpart" P T Y, run (z\ z = exp_part_fixed T P),
+    TT = ball (N mod shift (big 26) (W - 5)) zero (~ W), line "fsin" P TT Y, run (z\ z = sin_part_fixed TT P), line "fcos" P TT Y, run (z\ z = cos_part_fixed TT P),
     E = pick S4 40 - 20 - bit_length N, M = (if pick S3 2 = 0 then N else ~ N), R = (if pick S1 3 = 0 then big (pick S2 100) else zero),
-    X = ball M R E, line "exp" P X Y, run (z\ precision P => z = exp X).
+    X = ball M R E, line "exp" P X Y, run (z\ precision P => z = exp X), line "sin" P X Y, run (z\ precision P => z = sin X), line "cos" P X Y, run (z\ precision P => z = cos X).
 
 -- exp_pieces by itself: a mistake there is too small to be seen in most results of exp. A number below 2^-A, with W bits
 type pieces  int -> int -> precise -> int -> o.

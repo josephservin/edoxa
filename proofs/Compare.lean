@@ -31,6 +31,8 @@ def again (op : String) (p : Int) (x y : Ball) : Option (Result Ball) :=
   | "epart" => some (.ok { m := expPart x.m.toNat, r := 20, e := -126 })
   | "wpart" => some (.ok { m := expPart256 x.m.toNat, r := 56, e := -254 })
   | "fpart" => some (.ok { m := expPartF (limbsFor p) x.m.toNat, r := 64, e := 3 - (64 * limbsFor p : Nat) })
+  | "fsin" => some (.ok { m := (trigPartF (limbsFor p) x.m.toNat).1, r := 64, e := 3 - (64 * limbsFor p : Nat) })
+  | "fcos" => some (.ok { m := (trigPartF (limbsFor p) x.m.toNat).2, r := 64, e := 3 - (64 * limbsFor p : Nat) })
   | "wlog" => some (.ok (if x.m + x.r ≤ 0 ∨ x.m ≤ x.r then lit 0 else (log256 x.m.toNat x.e p).getD (lit 0)))
   | "watan" => some (.ok ((middleArctan256 x p).getD (lit 0)))
   | "wsin" => some (.ok { m := (trigPart256 x.m.toNat).1, r := 56, e := -254 })

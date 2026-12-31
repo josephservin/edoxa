@@ -101,6 +101,21 @@ open Edoxa
 #print axioms Ball.middleF_near
 #print axioms Ball.loop_fits
 #print axioms Ball.turn_fits
+#print axioms Ball.trigStepRight
+#print axioms Ball.tabFTurn
+#print axioms Ball.tabFTrig32768
+#print axioms Ball.tabFTrig1024
+#print axioms Ball.tabFTrig32
+#print axioms Ball.trigUp_near
+#print axioms Ball.half_near
+#print axioms Ball.rest_moves
+#print axioms Ball.series_sinc
+#print axioms Ball.versineF_near
+#print axioms Ball.tablesF_near
+#print axioms Ball.trigPartF_near
+#print axioms Ball.table_turnF
+#print axioms Ball.quartersF_near
+#print axioms Ball.trigF_near
 #print axioms Ball.exp_ge
 #print axioms Ball.log_step
 #print axioms Ball.log_sound
@@ -274,9 +289,9 @@ runtime=$(digits < ../edoxac/runtime/quick256_tables.h)
 model=$( (sed '/^def high256/,$d' EdoxaProofs/QuickExp256.lean; sed '/^def alternate/,$d' EdoxaProofs/QuickTrig256.lean) | digits)
 [ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/quick256_tables.h and those in QuickExp256.lean and QuickTrig256.lean differ"; exit 1; }
 runtime=$(sed 's/uint64_t//; s/^/uint64_t /' ../edoxac/runtime/fixed_tables.h | digits)
-model=$(sed '/^def expStep/,$d' EdoxaProofs/FixedTables.lean | digits)
-[ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/fixed_tables.h and those in FixedTables.lean differ"; exit 1; }
-# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, QuickExp256.lean, Fixed.lean, Log.lean, QuickLog.lean, QuickLog256.lean, Trig.lean, QuickTrig.lean, QuickTrig256.lean, Arctan.lean, QuickArctan.lean, QuickArctan256.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
+model=$( (sed '/^def expStep/,$d' EdoxaProofs/FixedTables.lean; sed '/^def sinFirst/,$d' EdoxaProofs/FixedTrigTables.lean) | digits)
+[ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/fixed_tables.h and those in FixedTables.lean and FixedTrigTables.lean differ"; exit 1; }
+# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, QuickExp256.lean, Fixed.lean, FixedTrig.lean, Log.lean, QuickLog.lean, QuickLog256.lean, Trig.lean, QuickTrig.lean, QuickTrig256.lean, Arctan.lean, QuickArctan.lean, QuickArctan256.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
   mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa slots.edoxa exacts.edoxa tells.edoxa .lake/balls.d/ || exit 1
   sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \

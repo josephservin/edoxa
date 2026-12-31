@@ -1,5 +1,5 @@
 -- sqrt, exp, log, sin, cos, arctan and pi from the runtime (runtime/functions.h) against the text of the library in Edoxa: the balls are the
--- same to the last bit, and both stop for the same reasons. For up to 244 bits exp, log, sin, cos and arctan, and exp for up to 4500, have a way of their own (runtime/quick.h, quick256.h and fixed.h), which only
+-- same to the last bit, and both stop for the same reasons. For up to 244 bits exp, log, sin, cos and arctan, and exp, sin and cos for up to 4500, have a way of their own (runtime/quick.h, quick256.h and fixed.h), which only
 -- has to give a ball that meets the other one; exp_long, log_long, sin_long, cos_long and arctan_long are the way of the library. precise_open is lib/precise_reals.edoxa with its private names open (opened.sh makes it).
 module functions_test.
 accumulate precise_open, integers, processes, lists.

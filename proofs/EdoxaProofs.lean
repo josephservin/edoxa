@@ -20,6 +20,8 @@ import EdoxaProofs.QuickLog256
 import EdoxaProofs.Trig
 import EdoxaProofs.QuickTrig
 import EdoxaProofs.QuickTrig256
+import EdoxaProofs.FixedTrigTables
+import EdoxaProofs.FixedTrig
 import EdoxaProofs.Arctan
 import EdoxaProofs.QuickArctan
 import EdoxaProofs.QuickArctan256
