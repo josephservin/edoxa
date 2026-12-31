@@ -1070,9 +1070,6 @@ Big floorOf(const Rat &r) {
 
 } // namespace
 
-bool isRat(const edoxaTerm *t) {
-  return t->tag == T_STRUCT && t->arity == 2 && t->cid == EDOXA_CTOR("$rat", 0);
-}
 bool shortFraction(edoxaTerm *t, int64_t &n, int64_t &d) {
   Short r;
   if (!isRat(t) || !shortRat(t, r)) {

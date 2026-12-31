@@ -67,6 +67,8 @@ again precise_reals_test --gc-stress
 again precise_reals_test --workers 8 --quantum 100
 again creals_test --quantum 50
 again creals_test --gc-stress
+again creals_small_test --gc-stress
+again creals_small_test --workers 8 --quantum 100
 again creals_test --workers 8 --quantum 100
 again creals_functions_test --gc-stress
 again creals_functions_test --workers 8 --quantum 100

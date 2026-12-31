@@ -994,7 +994,7 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; see "Short and long `integer`" below.
 
-*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 2.4 times faster (Ackermann), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
+*Since 2026-12-30 the race has twelve classic algorithms for `creal` and eight for `integer`; the table and a plot are in section 8.2 of `dokumentation/lrt-in-edoxa.md`.* iRRAM is up to 1.6 times faster (logistic map with 1,000 steps), `creal` up to 4 times with functions of many places. GMP is up to 3.7 times faster, most with numbers of a few hundred to a few thousand bits.
 
 *On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
 
@@ -1111,9 +1111,29 @@ In the mean `integer` takes 1.2 times the time of GMP, before 1.6, and at most 3
 
 *Tried and left out:* less young data between two collections (8 MB instead of 32), so that it stays in the cache. It made no difference once the numbers were no longer kept.
 
-*What is left:* with numbers of a few hundred to a few thousand bits a new object for each result still costs 2.5 to 3.7 times. A loop that hands its number on and does not look at it again, as `factorial (N - 1) (R * big N)`, could change it in place too, but then the caller has to promise that nobody else uses it: a larger piece of work in the compiler.
+*What is left:* with numbers of a few hundred to a few thousand bits a new object for each result still costs 2.5 to 3.7 times. A loop that hands its number on and does not look at it again, as `factorial (N - 1) (R * big N)`, could change it in place too: see the next section.
 
 *Checks:* `tests/integers_in_place_test.edoxa` computes each sum nested and once more with every number on the way still in use, for 18 numbers in all triples, and tests choices, clauses, long loops with 128 MB, and divisions with quotients of all lengths; eight deliberate mistakes are noticed. `tests/mag_test.cc` compares `mulN` and `divToLimb` with GMP, on ARM64 and x86-64, with `clang++` and `g++`.
+
+### The running number of a loop in place
+
+*Status: designed 2026-12-30, asked for by the user on that day; not built. To come after Ackermann's function with `creal`, since it does nothing for `creal`, whose long arithmetic is in the runtime.*
+
+**Goal.** `integer` with numbers of a few hundred to a few thousand bits, now 2.5 to 3.7 times slower than GMP in the factorial and Fibonacci's numbers, in less than twice its time. (A hope, not measured.) With long numbers there is less to gain: a bare loop in C++ that changes one number takes 3.0 to 3.7 ms for the factorial of 10,000, Edoxa 4.3 to 5.5; for Fibonacci 100,000 it takes 15 to 20 ms, Edoxa about 20.
+
+**The idea.** *The caller promises nothing.* The compiler makes a second version of a loop, for running numbers that belong to the loop alone. The first turn is in the version of today: it reads the number of the caller and makes a new one. That one is seen by nobody else, so the call goes to the second version, which may overwrite it, and which calls itself.
+
+**What the compiler has to know**
+
+1. *The last use on each path.* Today a number has to occur exactly once after it was made (`ownIntegers`). In `fibonacci (N - 1) B (A + B)`, B is used twice, but A ends with the sum, which can take its place; and in an `if` each branch has its own last use.
+2. *Which arguments of the call are new*, one flag for each: made by `+`, `-` or `*` in this turn, or owned already and handed on, and only once. Only the combinations that occur get a version.
+3. *Nothing that comes later may see the old value.* If a goal after the change can fail, and another clause or branch then reads the number, the answer is wrong, silently. So a number may be overwritten only where no other clause can still be tried, and not when a choice lies between its making and its use. Loops that are functions with one equation and an `if` are the first case, and perhaps enough.
+
+**What the runtime needs.** A product in place (`mulN` allows it), with a spare word at the top: a number that is made for a loop gets some room to grow, and moves to a larger object when it is used up. A number that leaves the loop may keep that room, or is copied if it is much.
+
+**Steps.** (1) A prototype by hand: the factorial with a second version written in C++ or in the IR, to see what is to be gained at 100, 1,000 and 10,000. Stop here if it is less than a factor of 1.5. (2) Last uses, and the second version for functions with one equation. (3) More clauses, if a program asks for it.
+
+**Checks.** Each loop once more with all numbers on the way kept in a list, which must be unchanged at the end; choices and failing clauses after a change; the number of the caller after the loop; `--gc-stress` and 8 workers; deliberate mistakes in each of the three rules.
 
 ### `creal` with short numbers
 
@@ -1260,6 +1280,28 @@ With 100,000 terms the process needs 42 MB instead of 47, but that is mostly gar
 | 100,000 nested roots, MB | 48 | 48 | 39 |
 
 In the race `creal` now takes 0.92 times the time of iRRAM in the geometric mean, Ackermann's function up to 2.4 times, the harmonic sum 1.5. *What is left:* of the 207 MB about 80 are nodes, about 40 the lists of the run, and the rest is garbage that waits for the collector. A creal keeps its graph, for somebody may ask for more digits; a long loop in `number G` keeps only the result.
+
+### Counting with `creal`
+
+*Status: built 2026-12-30, asked for by the user on that day.* Ackermann's function with a real argument was the slowest case against iRRAM, 2.4 times. All its numbers are whole and below 1,024. They were made only once already, but to get from N to N - 1 took six calls: take the node out of the creal, look at it, read the number, look the result up.
+
+- *The address is the number.* The whole numbers from -256 to 1023 now stand side by side in a fixed array (`edoxa_small_creals` in `nodes.cc`), 64 bytes apart, each made when it is first needed. Compiled code adds the distances (`inlineCreal` in `codegen.cc`) and reads only the tag of the result, which says that it has been made. Where one of the numbers is not in the array, the runtime does the operation as before.
+- *`rtest` with such a number* and bounds with less than 2^30 above and below takes 64-bit arithmetic (`tinyBound`).
+- *A copy of a term shares what cannot change:* a structure without variables is returned itself (`copyTermWith`). Before, the constant 1 in N - 1 was a copy, and not the one in the array. This also saves memory in lists of solutions, messages and tables.
+- *`edoxa_undo`* returns at once if there is nothing to undo.
+
+| Ackermann 2 80 | before | now | iRRAM |
+|---|---:|---:|---:|
+| run again and again in one process, ms | 0.197 | 0.10 to 0.11 | |
+| in the race, ms | 0.225 | 0.146 | 0.100 |
+
+In the race Ackermann's function now takes 1.4 to 1.5 times the time of iRRAM, before 1.6 to 2.4. All of `creal` takes 0.23 to 1.6 times, 0.87 in the mean, before 0.92.
+
+A run of the race is the first one of its process, so it also pays for memory that is touched for the first time.
+
+*What is left:* a mark before each test and the undo after it, about a fifth of the time. The mark has to be there, since a test that is computed may leave delayed equations behind; the undo could go if the compiler knew that `rtest` binds nothing when it fails, for about a tenth.
+
+*Checks:* `tests/creals_small_test.edoxa`: sums and differences of 21 numbers at the borders in all pairs, tests with close, equal and long bounds, and six processes that need the same numbers for the first time; also with 8 workers and `--gc-stress`. Five deliberate mistakes are noticed.
 
 ### Numbers given by a cut
 

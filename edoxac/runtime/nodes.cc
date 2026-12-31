@@ -392,49 +392,60 @@ static Node *newNode(size_t bytes = sizeof(Node)) {
   N->handle = HD_NODE;
   return N;
 }
-// The whole numbers from SmallMin to SmallMax exist once
+// The whole numbers from SmallMin to SmallMax exist once, side by side outside of the heap: the address of the creal says which number
+// it is, and compiled code counts with addresses (inlineCreal in codegen.cc). Each is made when it is first needed. All that one ever
+// gets is the ball that is a point, so none points into the heap
 constexpr int64_t SmallMin = -256, SmallMax = 1023;
-template <class T> struct SmallTable {
-  std::atomic<std::atomic<T *> *> table{nullptr}; // no static object made at the first call: others would wait for it, and a collection for them
-  std::atomic<T *> &place(int64_t n) {
-    std::atomic<T *> *there = table.load(std::memory_order_acquire);
-    if (!there) {
-      void *fresh = edoxa_alloc((SmallMax - SmallMin + 1) * sizeof(T *)); // all zero; every collection looks at it
-      if (table.compare_exchange_strong(there, (std::atomic<T *> *)fresh, std::memory_order_acq_rel)) {
-        gcRoot(fresh);
-        there = (std::atomic<T *> *)fresh;
-      }
-    }
-    return there[n - SmallMin];
-  }
-  // t for n, or what another process has made in the meantime
-  T *settle(int64_t n, T *t) {
-    T *there = nullptr;
-    return place(n).compare_exchange_strong(there, t, std::memory_order_acq_rel) ? t : there;
-  }
-};
+constexpr size_t SmallBytes = 64;
+extern "C" {
+alignas(64) char edoxa_small_creals[(SmallMax - SmallMin + 1) * SmallBytes];
+}
+static_assert(offsetof(Node, firstM) == 40 && offsetof(Node, firstM) + Node::WrapBytes <= SmallBytes, "codegen.cc knows where the creal is");
 static bool isSmall(int64_t n, int64_t d) { return d == 1 && n >= SmallMin && n <= SmallMax; }
-// n / d as a node. All that a small whole number ever gets is the ball that is a point
-static SmallTable<Node> Small;
+// All but the tag, see constantNode
 static void wrap(Node *N) {
   edoxaTerm *t = N->wrapped();
-  t->tag = T_STRUCT;
   t->cid = EDOXA_CTOR("made", IncomparableIndex);
   t->arity = 1;
-  t->args()[0] = N->term();
+  *(edoxaTerm **)((char *)t + 16) = N->term(); // its first argument; args() would read the tag
   N->setFresh(Node::WRAPPED);
 }
-static Node *constantNode(int64_t n, int64_t d) {
-  const bool small = isSmall(n, d);
-  if (Node *there = small ? Small.place(n).load(std::memory_order_acquire) : nullptr) {
-    return there;
-  }
-  Node *N = newNode(offsetof(Node, firstM) + Node::WrapBytes);
+static Node *smallPlace(int64_t n) { return (Node *)(edoxa_small_creals + (size_t)(n - SmallMin) * SmallBytes); }
+// The tag of the creal is written last
+static bool isMade(Node *N) { return __atomic_load_n(&((edoxaTerm *)((char *)N + offsetof(Node, firstM)))->tag, __ATOMIC_ACQUIRE) == T_STRUCT; }
+// The node, if x is one of these creals
+static inline Node *smallNode(edoxaTerm *x) {
+  const uintptr_t at = (uintptr_t)x - (uintptr_t)edoxa_small_creals;
+  return at < sizeof edoxa_small_creals ? (Node *)(edoxa_small_creals + at / SmallBytes * SmallBytes) : nullptr;
+}
+static void fillConstant(Node *N, int64_t n, int64_t d) {
   N->start(d == 1 ? EDOXA_CTOR("whole", 0) : EDOXA_CTOR("fraction", 1), Node::CONSTANT, 0); // as in lib/creals.edoxa
   N->n = n;
   N->d = d;
+}
+static std::atomic<bool> SmallTaken[SmallMax - SmallMin + 1];
+// n / d as a node
+static Node *constantNode(int64_t n, int64_t d) {
+  if (isSmall(n, d)) {
+    Node *N = smallPlace(n);
+    if (isMade(N)) {
+      return N;
+    }
+    // Who comes while another one makes it does not wait, but takes a node of its own
+    if (!SmallTaken[n - SmallMin].exchange(true, std::memory_order_relaxed)) {
+      N->tag = T_HANDLE;
+      N->handle = HD_NODE;
+      fillConstant(N, n, d);
+      wrap(N);
+      __atomic_store_n(&N->wrapped()->tag, (int32_t)T_STRUCT, __ATOMIC_RELEASE);
+      return N;
+    }
+  }
+  Node *N = newNode(offsetof(Node, firstM) + Node::WrapBytes);
+  fillConstant(N, n, d);
   wrap(N);
-  return small ? Small.settle(n, N) : N;
+  N->wrapped()->tag = T_STRUCT;
+  return N;
 }
 static edoxaTerm *constantTerm(int64_t n, int64_t d) { return constantNode(n, d)->term(); }
 // Small constants among the operands of + - * / move into the node. Not those of an operation that the library may compute, as min: it asks for nodes
@@ -574,7 +585,7 @@ static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
   if ((op == '+' || op == '-') && Y && X->isWhole() && Y->isWhole()) {
     int64_t n;
     if (!(op == '+' ? __builtin_add_overflow(X->n, Y->n, &n) : __builtin_sub_overflow(X->n, Y->n, &n)) && isSmall(n, 1)) {
-      if (Node *there = Small.place(n).load(std::memory_order_acquire)) {
+      if (Node *there = smallPlace(n); isMade(there)) {
         return (edoxaTerm *)((char *)there + offsetof(Node, firstM)); // wrapped
       }
     }
@@ -585,6 +596,7 @@ static edoxaTerm *operation(char op, int32_t cid, Node *X, Node *Y) {
     N = newNode(sizeof(Node) + Node::WrapBytes);
     N->start(cid, Y ? 2 : 1, Y ? std::max(X->careful(), Y->careful()) : X->careful());
     wrap(N);
+    N->wrapped()->tag = T_STRUCT;
     N->arg[0] = X->term();
     N->arg[1] = Y ? Y->term() : nullptr;
     packOperands(N);
@@ -713,6 +725,17 @@ static inline bool bound(edoxaTerm *t, int64_t &n, int64_t &d) {
   }
   return shortFraction(t, n, d);
 }
+// The same with less than 2^30 above and below
+static inline bool tinyBound(edoxaTerm *t, int64_t &n, int64_t &d) {
+  t = deref(t);
+  if (!isRat(t)) {
+    return false;
+  }
+  const edoxaTerm *a = t->args()[0], *b = t->args()[1];
+  n = a->i;
+  d = b->i;
+  return a->tag == T_INT && b->tag == T_INT && (uint64_t)(n + Node::Middle) < 2 * (uint64_t)Node::Middle && d < Node::Middle; // d > 0
+}
 // What a constant, or the first ball, says to rtest n/d m/c: 1 that N < m/c, 2 that N > n/d, 3 both, 0 neither
 static int tells(Node *N, int64_t n, int64_t d, int64_t m, int64_t c) {
   if (N->arity() == Node::CONSTANT) {
@@ -727,6 +750,10 @@ static int tells(Node *N, int64_t n, int64_t d, int64_t m, int64_t c) {
 // creal_tells L R X A: this, for a creal. Fails if it says nothing, if L or R is a long fraction, or if not L < R
 EDOXA_FN edoxa_creal_tells_n(edoxaTerm *l, edoxaTerm *r, edoxaTerm *x, int64_t *A) {
   int64_t n, d, m, c;
+  if (const Node *N = smallNode(deref(x)); N && tinyBound(l, n, d) && tinyBound(r, m, c)) { // counting: no product has more than 63 bits
+    *A = n * c < m * d ? (N->n * c < m ? 1 : 0) + (N->n * d > n ? 2 : 0) : 0;
+    return *A != 0;
+  }
   if (!bound(l, n, d) || !bound(r, m, c) || (__int128)n * c >= (__int128)m * d) {
     return 0;
   }

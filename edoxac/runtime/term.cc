@@ -391,8 +391,7 @@ void bindRaw(edoxaTerm *v, edoxaTerm *t) {
 }
 
 
-extern "C" void edoxa_undo(int64_t mark) {
-  Trail &T = currentTrail();
+void undoTo(Trail &T, int64_t mark) {
   std::vector<TrailEntry> &tr = T.entries;
   while (!tr.empty() && tr.back().pos >= mark) {
     edoxaTerm *v = tr.back().var;
@@ -1453,11 +1452,16 @@ edoxaTerm *copyTermWith(edoxaTerm *t, VarMap &vars) {
     return t;
   }
   edoxaVec a(n);
+  bool same = true;
   for (int32_t i = 0; i < n; ++i) {
     a[i] = copyTermWith(t->args()[i], vars);
+    same &= a[i] == t->args()[i];
   }
   switch (t->tag) {
   case T_STRUCT:
+    if (same) { // there is no variable in it, bound or not, so nothing in it will ever change
+      return t;
+    }
     return structOf(t->cid, n, a.data());
   case T_APP:
     return newApp(a[0], n - 1, a.data() + 1);

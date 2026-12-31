@@ -3233,6 +3233,46 @@ public:
     return F;
   }
 
+  // Sums and differences of creals, inline: the whole numbers from -256 to 1023
+  // are 64 bytes apart (edoxa_small_creals in nodes.cc), the creal at offset 40.
+  // So the distances from the first one are added, and nothing is read but the
+  // tag of the result, which says that it has been made. All else goes to C.
+  Function *inlineCreal(const std::string &Name, FunctionCallee C) {
+    const bool Add = Name == "edoxa_creal_add";
+    if (!Add && Name != "edoxa_creal_sub") {
+      return nullptr;
+    }
+    const uint64_t Each = 64, At = 40, Zero = 256 * Each, Size = 1280 * Each;
+    Function *F = Function::Create(C.getFunctionType(), Function::InternalLinkage, "edoxa.inline." + Name,
+                                   TheModule.get());
+    F->addFnAttr(Attribute::AlwaysInline);
+    BasicBlock *Entry = BasicBlock::Create(TheContext, "entry", F), *Short = BasicBlock::Create(TheContext, "short", F);
+    BasicBlock *Fits = BasicBlock::Create(TheContext, "fits", F), *Made = BasicBlock::Create(TheContext, "made", F);
+    BasicBlock *Slow = BasicBlock::Create(TheContext, "slow", F);
+    IRBuilder<> B(Entry);
+    Value *Table = TheModule->getOrInsertGlobal("edoxa_small_creals", B.getInt8Ty());
+    Value *First = B.CreatePtrToInt(B.CreateConstInBoundsGEP1_64(B.getInt8Ty(), Table, At), B.getInt64Ty());
+    auto Place = [&](unsigned I) { return B.CreateSub(B.CreatePtrToInt(F->getArg(I), B.getInt64Ty()), First); };
+    auto Inside = [&](Value *V) { return B.CreateICmpULT(V, B.getInt64(Size)); };
+    Value *X = Place(0), *Y = Place(1);
+    B.CreateCondBr(B.CreateAnd(Inside(X), Inside(Y)), Short, Slow);
+    B.SetInsertPoint(Short);
+    Value *D = B.CreateSub(Y, B.getInt64(Zero)), *R = Add ? B.CreateAdd(X, D) : B.CreateSub(X, D);
+    B.CreateCondBr(Inside(R), Fits, Slow);
+    B.SetInsertPoint(Fits);
+    Value *Cell = B.CreateGEP(B.getInt8Ty(), Table, B.CreateAdd(R, B.getInt64(At)));
+    LoadInst *Tag = B.CreateLoad(B.getInt32Ty(), Cell);
+    Tag->setAlignment(Align(4));
+    Tag->setAtomic(AtomicOrdering::Acquire);
+    B.CreateCondBr(B.CreateICmpEQ(Tag, B.getInt32(4)), Made, Slow);
+    B.SetInsertPoint(Made);
+    B.CreateStore(Cell, F->getArg(2));
+    B.CreateRet(B.getInt32(1));
+    B.SetInsertPoint(Slow);
+    B.CreateRet(B.CreateCall(C, {F->getArg(0), F->getArg(1), F->getArg(2)}));
+    return F;
+  }
+
   // integer(a, b) -> the sum or difference, with Own of the arguments to be used up
   std::map<std::pair<std::string, int>, Function *> IntegerOwns;
   Function *integerOwn(const std::string &Name, int Own) {
@@ -3258,6 +3298,9 @@ public:
   // inlines, with the signature of C; nullptr for the other primitives.
   Function *inlineForeign(const std::string &Name, FunctionCallee C) {
     if (Function *F = inlineInteger(Name, C)) {
+      return F;
+    }
+    if (Function *F = inlineCreal(Name, C)) {
       return F;
     }
     bool Byte = Name == "edoxa_str_byte", Length = Name == "edoxa_str_length";

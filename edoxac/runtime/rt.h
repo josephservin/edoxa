@@ -250,6 +250,7 @@ struct Trail {
   void push(edoxaTerm *v) { entries.push_back({top++, v}); }
 };
 Trail &currentTrail();
+void undoTo(Trail &T, int64_t mark); // what edoxa_undo does when there is something to undo
 int64_t currentProcess(); // its number, which no other one ever has
 
 void bindRaw(edoxaTerm *v, edoxaTerm *t); // bind and trail, without a scope check
@@ -274,7 +275,7 @@ int compareBig(edoxaTerm *a, edoxaTerm *b); // two integers, short or long
 bool isNegativeBig(edoxaTerm *t);
 std::string showBig(edoxaTerm *t);
 // Fractions of them
-bool isRat(const edoxaTerm *t);
+inline bool isRat(const edoxaTerm *t) { return t->tag == T_STRUCT && t->arity == 2 && t->cid == EDOXA_CTOR("$rat", 0); }
 std::string showRat(edoxaTerm *t);
 std::string showInterval(edoxaTerm *t); // "" if it is none
 std::string showCreal(edoxaTerm *t);    // "" if it is none

@@ -266,6 +266,13 @@ uint64_t nextBarrier() { return ++self()->barrier; }
 Trail &currentTrail() { return self()->trail; }
 // Compiled code calls it before every condition. It does not wait inside, so it may read Here itself
 extern "C" int64_t edoxa_mark(void) { return Here->current->trail.top; }
+// Compiled code calls it after every condition that failed, and nearly always there is nothing to undo
+extern "C" void edoxa_undo(int64_t mark) {
+  Trail &T = Here->current->trail;
+  if ((!T.entries.empty() && T.entries.back().pos >= mark) || T.delayed || T.store) {
+    undoTo(T, mark);
+  }
+}
 int64_t currentProcess() { return self()->id; }
 
 // ---------------------------------------------------------------------------
