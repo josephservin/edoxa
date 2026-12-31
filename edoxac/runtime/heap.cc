@@ -39,7 +39,7 @@
 namespace {
 
 const size_t BlockBits = 16, BlockSize = (size_t)1 << BlockBits;
-const size_t MaxSmall = 8192;
+const size_t MaxSmall = 32768;
 const size_t MarkWords = BlockSize / 16 / 64;
 
 enum BlockState : uint8_t { B_FREE, B_SMALL, B_LARGE, B_CONT };
@@ -652,7 +652,13 @@ void heapInit(int workers) {
   }
   for (size_t s = 16; s <= MaxSmall;) {
     ClassSize[NumClasses++] = (uint32_t)s;
-    s += s < 256 ? 16 : s < 512 ? 64 : s < 1024 ? 128 : s < 2048 ? 256 : s < 4096 ? 512 : 1024;
+    if (s < 8192) {
+      s += s < 256 ? 16 : s < 512 ? 64 : s < 1024 ? 128 : s < 2048 ? 256 : s < 4096 ? 512 : 1024;
+    } else if (size_t inBlock = BlockSize / s; inBlock > 2) { // then 7, 6, ... 2 of them fill a block
+      s = BlockSize / (inBlock - 1) & ~(size_t)15;
+    } else {
+      break;
+    }
   }
   for (size_t i = 0, c = 0; i <= MaxSmall / 16; ++i) {
     while (ClassSize[c] < i * 16) {
