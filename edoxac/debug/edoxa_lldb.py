@@ -210,11 +210,11 @@ def show(mem, address, depth=0):
 
 
 def show_big(mem, t):
-    """A bigint, from its string: the sign, 4 bytes of length, the magnitude (runtime/bigint.cc)."""
+    """An integer, from its string: the sign, 4 bytes of length, the magnitude (runtime/bigint.cc)."""
     if t.tag != STR or t.arity < 5:
         raise Bad()
     if t.arity > 1000:  # Python refuses to print very long numbers
-        return "<<bigint of %d bytes>>" % (t.arity - 5)
+        return "<<integer of %d bytes>>" % (t.arity - 5)
     data = mem.read(struct.unpack("<Q", mem.read(t.address + 8, 8))[0], t.arity)
     if data[0] == 1:
         return str(-int.from_bytes(bytes(b ^ 0xFF for b in data[5:]), "big"))

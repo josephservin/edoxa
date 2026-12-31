@@ -1,4 +1,4 @@
--- Constant expressions of rational, bigint and creal are computed once, when they are first reached (src/check/constants.cc).
+-- Constant expressions of rational, integer and creal are computed once, when they are first reached (src/check/constants.cc).
 module constants_test.
 accumulate creals, precise_reals, lists, processes.
 
@@ -10,7 +10,7 @@ func scale  rational -> rational.
 scale X = X * (3 / 4) + 2 ^ 10 - 1 / 7.
 type total  int -> rational -> rational -> o.
 total N S T :- ( N = 0 -> T = S ; total (N - 1) (S + 1 / 2 ^ 5) T ).
-func huge  bigint.
+func huge  integer.
 huge = 3 ^ 200 mod (10 ^ 30 + 57) + 123456789012345678901234567890.
 -- an error only where it is reached, and each time
 func inverse_of_zero  int -> rational.

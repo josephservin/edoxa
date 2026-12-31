@@ -8,7 +8,7 @@ accumulate exact_reals, processes.
 -- ball M R E: the number is in [M - R, M + R] * 2^E, with R >= 0
 kind precise  type.
 incomparable precise.
-private type ball  bigint -> bigint -> int -> precise.
+private type ball  integer -> integer -> int -> precise.
 
 -- How many binary digits M may have. approximate sets it. In a trial (see there) the number is negative
 private type precision  int -> o.
@@ -20,9 +20,9 @@ bits_or_trial = N :- ( once (precision P) -> N = P ; error "precise: only inside
 private func too_few  string.
 too_few = "precise: more bits are needed".
 
-private func zero  bigint.
+private func zero  integer.
 zero = big 0.
-private func shift_up  bigint -> int -> bigint.     -- B * 2^K, rounded up
+private func shift_up  integer -> int -> integer.     -- B * 2^K, rounded up
 shift_up B K = ~ (shift (~ B) K).
 
 -- The operations with P bits, in runtime/bigint.cc; tests/ball_test.edoxa says in Edoxa what they do. ball_round also stops the run
@@ -34,7 +34,7 @@ extern runtime {
     private func ball_mul    precise -> precise -> int -> precise = "edoxa_ball_mul".
     private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
 }
-private func rounded  bigint -> bigint -> int -> precise.
+private func rounded  integer -> integer -> int -> precise.
 rounded M R E = ball_round (ball M R E) bits_or_trial.
 
 func precise  int -> precise.
@@ -75,7 +75,7 @@ func min  precise -> precise -> precise.
 min X Y = between_ends (min (M - R) (N - S)) (min (M + R) (N + S)) E :- aligned X Y M R N S E.
 func max  precise -> precise -> precise.
 max X Y = ~ (min (~ X) (~ Y)).
-private func between_ends  bigint -> bigint -> int -> precise.
+private func between_ends  integer -> integer -> int -> precise.
 between_ends A B E = rounded (A + B) (B - A) (E - 1).
 
 -- The square root. A number that may be a little below 0 counts as 0 there, or that of X - X could not
@@ -108,27 +108,27 @@ squared S X = (if S = 0 then X else squared (S - 1) (X * X)).
 -- "Bit-burst" (R. P. Brent and P. Zimmermann, Modern Computer Arithmetic, 2010, section 4.9): y = Y / 2^W < 2^-A is
 -- cut into pieces r = H / 2^B of growing length. A short one has short powers, a long one is small and needs few terms.
 -- Here Z = Z0 e^(G y), G = +-1
-private type exp_pieces  bigint -> bigint -> int -> int -> precise -> precise -> o.
+private type exp_pieces  integer -> integer -> int -> int -> precise -> precise -> o.
 exp_pieces Y G A W Z0 Z :-
     ( Y = zero -> Z = Z0
     ; first_piece Y A W H B,
       ( H = zero -> Z1 = Z0
       ; F = (k\ big k), N = terms F (B - bit_length H) W 1 0, Z1 = Z0 * series F (G * H) B N W ),
       exp_pieces (Y - shift H (W - B)) G B W Z1 Z ).
-private type first_piece  bigint -> int -> int -> bigint -> int -> o.
+private type first_piece  integer -> int -> int -> integer -> int -> o.
 first_piece Y A W H B :- B = min W (max (A + 8) (3 * A)), H = shift Y (B - W).
 
 -- 1 + t1 + ... + tN +- 2^-W with tk = h^k / (2^(B k) F 1 ... F k). terms finds the least N for which abs tN < 2^-W is
 -- certain, if abs h / 2^B < 2^-Q, Q >= 0. The rest is then below 2^-W too, for F k = k as for alternating signs
-private func terms  (int -> bigint) -> int -> int -> int -> int -> int.
+private func terms  (int -> integer) -> int -> int -> int -> int -> int.
 terms F Q W I L = X :- L1 = L + bit_length (F I) - 1, ( Q * I + L1 >= W -> X = I ; X = terms F Q W (I + 1) L1 ).
-private func series  (int -> bigint) -> bigint -> int -> int -> int -> precise.
+private func series  (int -> integer) -> integer -> int -> int -> int -> precise.
 series F H B N W = precise 1 + ball T zero (~ (B * N)) / ball Q zero 0 + ball zero (big 1) (~ W) :- split F H B last 0 N _ Q T.
 
 -- Binary splitting: P = h^(C-A), Q = F (A+1) ... F C, and T / (2^(B (C-A)) Q) is the sum of the terms A+1 to C, divided by
 -- the term A. All is exact, and most products are of numbers of equal length. The last P of all is not needed
 private kind part ::= inner | last.
-private type split  (int -> bigint) -> bigint -> int -> part -> int -> int -> bigint -> bigint -> bigint -> o.
+private type split  (int -> integer) -> integer -> int -> part -> int -> int -> integer -> integer -> integer -> o.
 split F H B L A C P Q T :-
     ( C = A + 1 -> P = H, Q = F C, T = H
     ; D = (A + C) div 2, split F H B inner A D P1 Q1 T1, split F H B L D C P2 Q2 T2,
@@ -157,7 +157,7 @@ doubled K S C S0 C0 :- ( K = 0 -> S0 = S, C0 = C ; T = S + S, doubled (K - 1) (T
 
 -- Sine and cosine of y0 + y from those of y0, for y = Y / 2^V < 2^-A, in pieces as for exp. The sine of a piece r is
 -- r (1 - r^2 / (2 3) + r^4 / (2 3 4 5) - ...), and its cosine is positive
-private type sin_pieces  bigint -> int -> int -> precise -> precise -> precise -> precise -> o.
+private type sin_pieces  integer -> int -> int -> precise -> precise -> precise -> precise -> o.
 sin_pieces Y A V S0 C0 S C :-
     ( Y = zero -> S = S0, C = C0
     ; first_piece Y A V H B,
@@ -213,7 +213,7 @@ pi_near W = turned_on Y S (~ C) :-
     ( W < 280 -> Y = ball pi_100 zero (~ 100)
     ; precision (W div 3 + 12) => pi_near (W div 3 + 2) = ball A _ G, Y = ball A zero G ),
     sin_cos Y S C, ( below (precise 0) Y, below Y (precise 7), below C (precise 0) -> true ; error too_few ).
-private func pi_100  bigint.                        -- pi * 2^100, about
+private func pi_100  integer.                        -- pi * 2^100, about
 pi_100 = big 3982441812995697 * (big 10 ^ 15) + big 363688351113952.
 
 -- The natural logarithm. For x = m +- r, log x is at most r / (m - r) away from log m. Proved in proofs/EdoxaProofs/Log.lean,
@@ -234,7 +234,7 @@ log_near X K W = Y + U + U + Q :-
     ( W < 8 -> Y = ball (big K * log_2) zero (~ 100)
     ; precision (W div 3 + bit_length (big K) + 10) => log_near X K (W div 3 + 2) = ball A _ G, Y = ball A zero G ),
     Z = X * exp (~ Y), U = (Z - precise 1) / (Z + precise 1), Q = cube_of U.
-private func log_2  bigint.                         -- log 2 * 2^100, about
+private func log_2  integer.                         -- log 2 * 2^100, about
 log_2 = big 878668439483319 * (big 10 ^ 15) + big 573618263538048.
 
 -- limit F: the number x with abs (F n - x) =< 2^-n for all n >= 0. The caller answers for this.
@@ -251,16 +251,16 @@ limit_from F N = X :-
 private func limit_next  (int -> precise) -> int -> precise.
 limit_next F N = X :- ( N =< 0 -> error too_few ; X = limit_from F (N * 3 div 4) ).
 -- the ball and 2^-N more on each side
-private func widened  bigint -> bigint -> int -> int -> precise.
+private func widened  integer -> integer -> int -> int -> precise.
 widened M R E N = ball M R E + ball zero (big 1) (~ N).
 
 -- Both with the same exponent. Digits far below the last one of the result are cut off
-private type aligned  precise -> precise -> bigint -> bigint -> bigint -> bigint -> int -> o.
+private type aligned  precise -> precise -> integer -> integer -> integer -> integer -> int -> o.
 aligned (ball M R E) (ball N S F) M1 R1 N1 S1 G :-
     ( M = zero, R = zero -> G = F ; N = zero, S = zero -> G = E
     ; G = max (min E F) (max (E + bit_length M) (F + bit_length N) - abs bits_or_trial - 2) ),
     moved M R (E - G) M1 R1, moved N S (F - G) N1 S1.
-private type moved  bigint -> bigint -> int -> bigint -> bigint -> o.
+private type moved  integer -> integer -> int -> integer -> integer -> o.
 moved M R K M1 R1 :-
     ( M = zero, R = zero -> M1 = M, R1 = R
     ; M1 = shift M K, ( K >= 0 -> R1 = shift R K ; R1 = shift_up R K + big 1 ) ).
@@ -507,7 +507,7 @@ more_bits P K W L = N :-
     ; N1 = P + K + bit_length (big K) + 8 ),
     ( P < most -> N = min N1 most ; N = N1 ).
 private kind result ::= found precise | none.
-private type narrow  bigint -> bigint -> int -> int -> rational -> rational -> o.
+private type narrow  integer -> integer -> int -> int -> rational -> rational -> o.
 narrow M D E T Lo Hi :-
     F = max E T, U = ( if F >= 0 then ratio (big 2 ^ F) (big 1) else ratio (big 1) (big 2 ^ ~ F) ),
     Lo = ratio (shift (M - D) (E - F)) (big 1) * U, Hi = ratio (shift_up (M + D) (E - F)) (big 1) * U.

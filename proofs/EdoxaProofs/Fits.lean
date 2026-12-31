@@ -10,7 +10,7 @@ functions `logNear`, `arctanNear` and `piNear`, and say of each sum on the way t
 
 * `exp_fits`, `sin_fits`, `log_fits`, `arctan_fits`, `pi_fits`, `cube_fits`
 
-Assumed: up to 2^20 bits, as `approximate` allows; an exponent up to `maxExponent`; and bigints of less than 2^33 bits (the runtime allows 2^31).
+Assumed: up to 2^20 bits, as `approximate` allows; an exponent up to `maxExponent`; and integers of less than 2^33 bits (the runtime allows 2^31).
 -/
 import EdoxaProofs.PrecisePi
 namespace Edoxa.Ball

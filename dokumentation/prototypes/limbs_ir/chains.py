@@ -1,4 +1,4 @@
-# The innermost loops of bigint in LLVM IR again, with the carries as chains of llvm.uadd.with.overflow.i64, in blocks of 4, 8 and 16 limbs:
+# The innermost loops of integer in LLVM IR again, with the carries as chains of llvm.uadd.with.overflow.i64, in blocks of 4, 8 and 16 limbs:
 #   add4, add8, add16   r = x + y          mul4, mul8, mul16   r += x * y: a row of lower halves, then one of upper halves with the limb carried in
 # To compare on this machine:
 #   python3 chains.py > chains.ll && llc -O3 -filetype=obj chains.ll -o chains.o && llc -O3 -filetype=obj limbs.ll -o limbs.o

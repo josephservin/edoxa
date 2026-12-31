@@ -18,8 +18,8 @@ kind side ::= left | right.
 
 -- The next step of a number x. In all of them the rest y is in [0, infinity]
 private kind step ::=
-      term bigint exact                             -- x = A + 1/y
-    | bound bigint bigint bigint bigint exact       -- x = (P y + Q) / (R y + S)
+      term integer exact                             -- x = A + 1/y
+    | bound integer integer integer integer exact       -- x = (P y + Q) / (R y + S)
     | wait exact                                    -- nothing new yet; the rest is x itself
     | last.                                         -- x is infinity: the terms have ended
 private type number  (step -> o) -> exact.
@@ -39,7 +39,7 @@ private func exact_decimal  string -> int -> exact.  -- exact_decimal "25" (~ 2)
 exact_decimal S K = X :-
     string_to_big S M, ( K >= 0 -> X = exact_ratio (ratio (M * (10 ^ K)) 1) ; X = exact_ratio (ratio M (10 ^ (~ K))) ).
 
-private func terms_then_end  list bigint -> exact.
+private func terms_then_end  list integer -> exact.
 terms_then_end [] = number (s\ s = last).
 terms_then_end (A :: L) = number (s\ s = term A (terms_then_end L)).
 
@@ -52,20 +52,20 @@ exact_sqrt R = X :-
     ; X = number (s\ s = bound (big 1) (big 0) (big 0) Q (sqrt_terms N A (big 0) (big 1) A)) ).
 
 -- The terms of sqrt N from (sqrt N + M) / D on, whose whole part is A
-private func sqrt_terms  bigint -> bigint -> bigint -> bigint -> bigint -> exact.
+private func sqrt_terms  integer -> integer -> integer -> integer -> integer -> exact.
 sqrt_terms N A0 M D A = number (s\ sigma M1\ sigma D1\
     (M1 = D * A - M, D1 = (N - M1 * M1) div D, s = term A (sqrt_terms N A0 M1 D1 ((A0 + M1) div D1)))).
 
 -- e = [2, 1, 2, 1, 1, 4, 1, 1, 6, ...]
 func exact_e  exact.
 exact_e = number (s\ s = term (big 2) (e_terms (big 2))).
-private func e_terms  bigint -> exact.
+private func e_terms  integer -> exact.
 e_terms K = number (s\ s = term (big 1) (number (t\ t = term K (number (u\ u = term (big 1) (e_terms (K + big 2))))))).
 
 -- pi = 4 / (1 + 1^2 / (3 + 2^2 / (5 + 3^2 / (7 + ...))))
 func exact_pi  exact.
 exact_pi = number (s\ s = bound (big 0) (big 4) (big 1) (big 0) (pi_from (big 1))).
-private func pi_from  bigint -> exact.
+private func pi_from  integer -> exact.
 pi_from K = number (s\ s = bound (big 2 * K - big 1) (K * K) (big 1) (big 0) (pi_from (K + big 1))).
 
 -- ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ half_pi = number (s\ s = bound (big 0) (big 2) (big 1) (big 0) (pi_from (big 1))
 private func arctan_small  rational -> exact.
 arctan_small R = number (s\ sigma U\ sigma V\
     (U = numerator R, V = denominator R, s = bound (big 0) U (big 1) (big 0) (arctan_from (big 1) (U * U) V))).
-private func arctan_from  bigint -> bigint -> bigint -> exact.
+private func arctan_from  integer -> integer -> integer -> exact.
 arctan_from K UU V = number (s\
     s = bound ((big 2 * K - big 1) * V) (K * K * UU) (big 1) (big 0) (arctan_from (K + big 1) UU V)).
 
@@ -100,16 +100,16 @@ exact_log R = X :-
       ( K = 0 -> X = log_times (big 1) M
       ; M = ratio 1 1 -> X = log_times (big K) (ratio 2 1)
       ; X = log_times (big K) (ratio 2 1) + log_times (big 1) M ) ).
-private func halvings  bigint -> int.   -- how often N can be halved before it is 1
+private func halvings  integer -> int.   -- how often N can be halved before it is 1
 halvings N = (if N < big 2 then 0 else 1 + halvings (N div big 2)).
 
 -- T * log (1 + U/V) = T U / (V + U / (2 + U / (3 V + 4 U / (4 + 4 U / (5 V + 9 U / (6 + ...))))))
-private func log_times  bigint -> rational -> exact.
+private func log_times  integer -> rational -> exact.
 log_times T R =
     (if R = ratio 1 1 then exact 0
      else number (s\ sigma U\ sigma V\ (V = denominator R, U = numerator R - V,
          s = bound (big 0) (T * U) (big 1) (big 0) (log_odd (big 1) U V)))).
-private func log_odd  bigint -> bigint -> bigint -> exact.
+private func log_odd  integer -> integer -> integer -> exact.
 log_odd K U V = number (s\   -- the parts (2 K - 1) V and 2 K
     s = bound ((big 2 * K - big 1) * V) (K * K * U) (big 1) (big 0)
           (number (t\ t = bound (big 2 * K) (K * K * U) (big 1) (big 0) (log_odd (K + big 1) U V)))).
@@ -124,13 +124,13 @@ exact_exp R =
      else number (s\ sigma U\ sigma V\ (U = numerator R, V = big 2 * denominator R,
          exp_start (big 1) U V (big 1) U (big 1) (~ U) s))).
 -- the number is (P w + Q) / (R w + S), where w is the rest from the part (2 K - 1) V on
-private type exp_start  bigint -> bigint -> bigint -> bigint -> bigint -> bigint -> bigint -> step -> o.
+private type exp_start  integer -> integer -> integer -> integer -> integer -> integer -> integer -> step -> o.
 exp_start K U V P Q R S T :-
     A = (big 2 * K - big 1) * V, UU = U * U,
     P1 = P * A + Q, Q1 = P * UU, R1 = R * A + S, S1 = R * UU,
     ( R1 >= big 0, S1 >= big 0 -> T = bound P1 Q1 R1 S1 (exp_from (K + big 1) UU V)
     ; exp_start (K + big 1) U V P1 Q1 R1 S1 T ).
-private func exp_from  bigint -> bigint -> bigint -> exact.
+private func exp_from  integer -> integer -> integer -> exact.
 exp_from K UU V = number (s\
     s = bound ((big 2 * K - big 1) * V) UU (big 1) (big 0) (exp_from (K + big 1) UU V)).
 
@@ -142,7 +142,7 @@ exp_from K UU V = number (s\
 -- proofs/EdoxaProofs/Gosper.lean, for a model that proofs/check.sh compares with this
 -- text: change both together
 
-private kind frac ::= frac bigint bigint.
+private kind frac ::= frac integer integer.
 private kind cube ::= cube frac frac frac frac.   -- at xy, x, y, 1
 
 private func small  int -> int -> frac.
@@ -214,7 +214,7 @@ take (bound A B C D X) (cube P Q R S) T (rest X) :-
     T = lowest (cube (plus A P C R) (plus A Q C S) (plus B P D R) (plus B Q D S)).
 take last (cube P Q _ _) (cube P Q P Q) ended.
 
-private func plus  bigint -> frac -> bigint -> frac -> frac.   -- A*F + B*G, part by part
+private func plus  integer -> frac -> integer -> frac -> frac.   -- A*F + B*G, part by part
 plus A (frac N D) B (frac N1 D1) = frac (A * N + B * N1) (A * D + B * D1).
 
 private func each  (frac -> frac) -> cube -> cube.
@@ -225,7 +225,7 @@ lowest (cube (frac A E) (frac B F) (frac C G) (frac D H)) = T :-
     K = gcd (gcd (gcd A E) (gcd B F)) (gcd (gcd C G) (gcd D H)),
     ( K > big 1 -> T = each (divide_by K) (cube (frac A E) (frac B F) (frac C G) (frac D H))
     ; T = cube (frac A E) (frac B F) (frac C G) (frac D H) ).
-private func divide_by  bigint -> frac -> frac.
+private func divide_by  integer -> frac -> frac.
 divide_by K (frac N D) = frac (N div K) (D div K).
 
 -- The signs changed if that makes the denominators positive
@@ -277,14 +277,14 @@ looser Lo Hi Lo1 Hi1 :-
         K = power_over (big 8 * Ld * Hd) W (big 1),
         Lo1 = frac (floor_of (Ln * K) Ld) K, Hi1 = frac (~ (floor_of (~ (Hn * K)) Hd)) K
     ; Lo1 = Lo, Hi1 = Hi ).
-private func power_over  bigint -> bigint -> bigint -> bigint.   -- the first K, 2K, 4K ... with W*K >= A
+private func power_over  integer -> integer -> integer -> integer.   -- the first K, 2K, 4K ... with W*K >= A
 power_over A W K = (if W * K >= A then K else power_over A W (big 2 * K)).
 
-private func floor_of  bigint -> bigint -> bigint.    -- D is positive
+private func floor_of  integer -> integer -> integer.    -- D is positive
 floor_of N D = (N - N mod D) div D.
-private func after_term  bigint -> frac -> frac.      -- 1 / (z - Q)
+private func after_term  integer -> frac -> frac.      -- 1 / (z - Q)
 after_term Q (frac N D) = frac D (N - Q * D).
-private func after_bound  bigint -> bigint -> bigint -> bigint -> frac -> frac.
+private func after_bound  integer -> integer -> integer -> integer -> frac -> frac.
 after_bound Ln Ld Hn Hd (frac N D) = frac (Ld * N - Ln * D) (Hn * D - Hd * N).
 
 -- Read the input that the corners differ in most; if one is infinite, take turns
@@ -362,9 +362,9 @@ sign_of T X Eps N R :-
 
 -- exact_terms X N Limit: the first N terms of the continued fraction, fewer if they end
 -- or cannot be told
-func exact_terms  exact -> int -> int -> list bigint.
+func exact_terms  exact -> int -> int -> list integer.
 exact_terms X N Limit = L :- terms_from (cube (small 1 0) (small 1 0) (small 0 1) (small 0 1)) (whole X) N Limit L.
-private type terms_from  cube -> input -> int -> int -> list bigint -> o.
+private type terms_from  cube -> input -> int -> int -> list integer -> o.
 terms_from T X N Limit L :-
     ( N =< 0 -> L = []
     ; not (X = whole _), output 1 (upright T) X ended first_next S ->

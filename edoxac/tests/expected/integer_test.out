@@ -24,9 +24,9 @@ x
 15511210043330985984000000
 3213876088517980551083924184682325205044405987565585670602753
  div failed "integer division by zero"
- pow failed "the exponent of a bigint is negative"
- large failed "the bigint is too large"
- real failed "the bigint does not fit a real"
- unbound failed "instantiation error: a bigint is needed, but the argument is an unbound variable"
+ pow failed "the exponent of an integer is negative"
+ large failed "the integer is too large"
+ real failed "the integer does not fit a real"
+ unbound failed "instantiation error: an integer is needed, but the argument is an unbound variable"
  isqrt failed "isqrt: the number is negative"
- shift failed "the bigint is too large"
+ shift failed "the integer is too large"

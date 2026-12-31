@@ -1,13 +1,13 @@
 -- The nodes below the type creal (runtime/nodes.cc): a formula, and a slot for what is known of its number.
 module nodes_test.
-accumulate lists, processes, bigints.
+accumulate lists, processes, integers.
 
 kind node  type.
 kind run  type.
 kind plan  type.
 kind precise  type.
 incomparable precise.
-type ball  bigint -> bigint -> int -> precise.
+type ball  integer -> integer -> int -> precise.
 kind formula ::= start int | twice node node.
 extern runtime {
     func node  formula -> node = "edoxa_node_new".
@@ -56,7 +56,7 @@ steps Names R P K :-
         ( F = start I -> X = ball (big I) (big 0) 0 ; F = twice A B -> value A P M, value B P L, X = ball ((M + L) mod big 1000003) (big 0) 0 ),
         node_give R P X, steps Names R P (K + 1)
     ; steps Names R P K ).
-type value  node -> int -> bigint -> o.
+type value  node -> int -> integer -> o.
 value N P M :- ( known_ball N P (ball M _ _) -> true ; error "an operand is not known" ).
 
 type bits_of  list node -> o.

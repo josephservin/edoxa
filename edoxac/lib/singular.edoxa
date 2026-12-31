@@ -75,16 +75,16 @@ in_ring R P = Q :-
 private func all_in_ring  ring -> list polynomial -> list polynomial.
 all_in_ring _ [] = [].
 all_in_ring R [P | Ps] = [in_ring R P | all_in_ring R Ps].
-private func residues  list (pair rational (list int)) -> bigint -> list (pair rational (list int)).
+private func residues  list (pair rational (list int)) -> integer -> list (pair rational (list int)).
 residues [] _ = [].
 residues [pr C Es | Ts] N = [pr (ratio (residue C N) (big 1)) Es | residues Ts N].
-private func residue  rational -> bigint -> bigint.
+private func residue  rational -> integer -> integer.
 residue Q P = R :-
     D = denominator Q mod P, ( D = big 0 -> error ("modulo " ^ big_to_string P ^ ": it divides the denominator of " ^ rational_to_string Q) ; true ),
     R = positive (numerator Q * inverse_of D P (big 1) (big 0) P) P.
-private func positive  bigint -> bigint -> bigint.
+private func positive  integer -> integer -> integer.
 positive A P = (if R < big 0 then R + P else R) :- R = A mod P.
-private func inverse_of  bigint -> bigint -> bigint -> bigint -> bigint -> bigint.         -- S * A = 1 modulo P, by Euclid's algorithm
+private func inverse_of  integer -> integer -> integer -> integer -> integer -> integer.         -- S * A = 1 modulo P, by Euclid's algorithm
 inverse_of A B S T P = (if A = big 1 then S else inverse_of (B mod A) A (positive (T - (B div A) * S) P) S P).
 
 -- ------------------------------------------------------------------ the question and the answer

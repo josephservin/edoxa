@@ -43,7 +43,7 @@ in_cell A B G Cell F Y :-
     Half = Cell / ratio 2 1,
     ( G - Cell =< A -> true ; once (apart (F (creal_ratio (G - Cell))) (F (creal_ratio (G - Half))) Y S1), S1 = right ),
     ( G + Cell >= B -> true ; once (apart (F (creal_ratio (G + Half))) (F (creal_ratio (G + Cell))) Y S2), S2 = left ).
-func nearest  rational -> bigint.
+func nearest  rational -> integer.
 nearest Q = floor (Q + ratio 1 2).
 
 type main  o.

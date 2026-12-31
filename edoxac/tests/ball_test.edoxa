@@ -1,10 +1,10 @@
 -- The operations of precise_reals on balls, in Edoxa: what those in C++ (runtime/bigint.cc) have to give, to the last bit.
 -- They are compared on many balls, short and long, wide and exact, with few and many bits.
 module ball_test.
-accumulate bigints, processes, lists.
+accumulate integers, processes, lists.
 
 kind ball  type.
-private type ball  bigint -> bigint -> int -> ball.             -- [M - R, M + R] * 2^E
+private type ball  integer -> integer -> int -> ball.             -- [M - R, M + R] * 2^E
 
 extern runtime {
     func ball_round  ball -> int -> ball         = "edoxa_ball_round".
@@ -18,10 +18,10 @@ extern runtime {
 
 func too_few  string.
 too_few = "precise: more bits are needed".
-func shift_up  bigint -> int -> bigint.
+func shift_up  integer -> int -> integer.
 shift_up B K = ~ (shift (~ B) K).
 
-func rounded  bigint -> bigint -> int -> int -> ball.
+func rounded  integer -> integer -> int -> int -> ball.
 rounded M R E P = X :-
     K = max (bit_length M - P) (bit_length R - 32),
     ( K > 0 -> M1 = shift M (~ K), E1 = E + K, ( R = big 0, shift M1 K = M -> R1 = big 0 ; R1 = shift_up R (~ K) + big 1 )
@@ -33,7 +33,7 @@ plus (ball M R E) (ball N S F) P = rounded (M1 + N1) (R1 + S1) G P :-
     ( M = big 0, R = big 0 -> G = F ; N = big 0, S = big 0 -> G = E
     ; G = max (min E F) (max (E + bit_length M) (F + bit_length N) - P - 2) ),
     moved M R (E - G) M1 R1, moved N S (F - G) N1 S1.
-type moved  bigint -> bigint -> int -> bigint -> bigint -> o.
+type moved  integer -> integer -> int -> integer -> integer -> o.
 moved M R K M1 R1 :-
     ( M = big 0, R = big 0 -> M1 = M, R1 = R
     ; M1 = shift M K, ( K >= 0 -> R1 = shift R K ; R1 = shift_up R K + big 1 ) ).
@@ -61,7 +61,7 @@ same Name G H :- run G A, run H B, ( A = B -> true ; print Name, print " ", prin
 
 func next  int -> int.                                          -- a simple random sequence
 next S = (S * 1103515245 + 12345) mod 2147483648.
-func long  int -> int -> bigint.                                -- about 24 bits for each step
+func long  int -> int -> integer.                                -- about 24 bits for each step
 long S N = (if N = 0 then big (S div 128 mod 3) else long (next S) (N - 1) * big 16777216 + big (S div 128)).
 type any  int -> ball -> int -> o.
 any S0 (ball M R E) S :-

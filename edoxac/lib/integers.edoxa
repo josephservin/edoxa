@@ -1,0 +1,47 @@
+-- integers: integers of any size, computed exactly.
+-- The operators are those of int. Where an integer is expected, 5 is one, and so are numbers of any
+-- length; elsewhere write big 5. print shows the digits.
+module integers.
+
+kind integer  type.
+typeabbrev bigint integer.                          -- its former name
+
+extern runtime {
+    func big            int -> integer    = "edoxa_big_of_int".
+    func big_to_string  integer -> string = "edoxa_big_to_string".
+    -- the nearest real; an error if the number is too large for one
+    func big_to_real    integer -> real   = "edoxa_big_to_float".
+    -- fails if the number does not fit an int
+    type big_to_int (in, out)     integer -> int -> o    = "edoxa_big_to_int".
+    -- fails if the text is not a number: digits, perhaps after - or +
+    type string_to_big (in, out)  string -> integer -> o = "edoxa_big_of_string".
+
+    func +    integer -> integer -> integer = "edoxa_big_add".
+    func -    integer -> integer -> integer = "edoxa_big_sub".
+    func *    integer -> integer -> integer = "edoxa_big_mul".
+    func div  integer -> integer -> integer = "edoxa_big_div".
+    func mod  integer -> integer -> integer = "edoxa_big_mod".
+    func ~    integer -> integer           = "edoxa_big_neg".
+    func -    integer -> integer           = "edoxa_big_neg".
+    func abs  integer -> integer           = "edoxa_big_abs".
+    func min  integer -> integer -> integer = "edoxa_big_min".
+    func max  integer -> integer -> integer = "edoxa_big_max".
+    func ^    integer -> int -> integer    = "edoxa_big_pow".
+    -- the greatest common divisor, not negative
+    func gcd  integer -> integer -> integer = "edoxa_big_gcd".
+    -- B * 2^K; for K < 0 rounded down
+    func shift  integer -> int -> integer  = "edoxa_big_shift".
+    -- the number of binary digits of abs B; 0 for 0
+    func bit_length  integer -> int       = "edoxa_big_bits".
+    -- the whole part of the square root; an error for a negative number
+    func isqrt  integer -> integer         = "edoxa_big_isqrt".
+
+    type <   integer -> integer -> o = "edoxa_big_lt".
+    type >   integer -> integer -> o = "edoxa_big_gt".
+    type =<  integer -> integer -> o = "edoxa_big_le".
+    type >=  integer -> integer -> o = "edoxa_big_ge".
+}
+
+literals big, big_digits.
+private func big_digits  string -> integer.          -- of a number that does not fit an int
+big_digits S = B :- string_to_big S B.

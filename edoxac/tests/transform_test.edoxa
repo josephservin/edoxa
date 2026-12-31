@@ -78,15 +78,15 @@ power_of_2 K N = (if K < N then power_of_2 (2 * K) N else K).
 
 -- The digits have K bits, the greatest K up to 24 for which a sum of products of digits is
 -- less than p: there are at most as many as the shorter number has digits. N places
-type size bigint -> bigint -> int -> int -> o.
+type size integer -> integer -> int -> int -> o.
 size X Y K N :- digit_size 24 (min (bit_length X) (bit_length Y)) K, N = power_of_2 1 (places X K + places Y K).
 type digit_size int -> int -> int -> o.
 digit_size I Bits K :- ( Bits div I < shift_left 1 (64 - 2 * I) - 1 -> K = I ; digit_size (I - 1) Bits K ).
-func places bigint -> int -> int.
+func places integer -> int -> int.
 places X K = (bit_length X + K - 1) div K.
 
 -- X, Y >= 0. W has the roots for N places
-type product_with bigint -> bigint -> int -> int -> buffer -> bigint -> o.
+type product_with integer -> integer -> int -> int -> buffer -> integer -> o.
 product_with X Y K N W Z :-
     with_buffer N (a\ with_buffer N (b\ (
         big_to_buffer X K a, big_to_buffer Y K b,
@@ -94,20 +94,20 @@ product_with X Y K N W Z :-
         times_all 0 N (power_p N (~ 4294967297)) a b,
         back 1 N a W,
         Z = buffer_to_big K a ))).
-func product bigint -> bigint -> bigint.
+func product integer -> integer -> integer.
 product X Y = Z :- size X Y K N, with_buffer N (w\ (roots 1 N w, product_with X Y K N w Z)).
 
 -- a number of N bits or a few less
-func number int -> int -> bigint.
+func number int -> int -> integer.
 number N Seed = Z :- with_buffer (N div 32) (b\ (noise 0 (N div 32) Seed b, Z = buffer_to_big 32 b)).
 type noise int -> int -> int -> buffer -> o.
 noise I N X B :- ( I < N -> Y = wrap_add (wrap_mul X 6364136223846793005) 1442695040888963407, put I (shift_right Y 32) B, noise (I + 1) N Y B ; true ).
 
 -- ---- tests ----
 
-func word int -> bigint.  -- without a sign
+func word int -> integer.  -- without a sign
 word X = Z :- with_buffer 1 (b\ (put 0 X b, Z = buffer_to_big 63 b)).
-func prime bigint.
+func prime integer.
 prime = (big 2 ^ 64) - (big 2 ^ 32) + big 1.   -- ^ binds like + and -
 
 type each list A -> (A -> o) -> o.
@@ -126,9 +126,9 @@ field X Y :-
     -- any two words are fine for reduce
     word (reduce X Y) = (word X * (big 2 ^ 64) + word Y) mod prime.
 
-type same bigint -> bigint -> o.
+type same integer -> integer -> o.
 same X Y :- ( product X Y = X * Y -> true ; printf "wrong: %d and %d bits\n" [i (bit_length X), i (bit_length Y)] ).
-func ones int -> bigint.
+func ones int -> integer.
 ones N = big 2 ^ N - big 1.
 
 -- the digits to the base 2^K, and back
@@ -143,9 +143,9 @@ func from_to int -> int -> list int.
 from_to I N = (if I > N then [] else (I :: from_to (I + 1) N)).
 
 -- the runtime has a transform too, for * and so for div and isqrt; here its products are checked by ours
-type divided bigint -> bigint -> o.
+type divided integer -> integer -> o.
 divided X Y :- Q = X div Y, R = X mod Y, big 0 =< R, R < Y, product Q Y + R = X.
-type rooted bigint -> o.
+type rooted integer -> o.
 rooted X :- R = isqrt X, S = product R R, S =< X, X =< S + big 2 * R.
 
 type main o.

@@ -1,11 +1,11 @@
 -- The first ball of a node (runtime/nodes.cc, runtime/ball64.h) against the operations of runtime/bigint.cc with 64 bits: the same
 -- to the last bit. Numbers of all sizes, from random graphs of + - * / ~ abs; and what must have no first ball.
 module first_balls_test.
-accumulate bigints, rationals, lists.
+accumulate integers, rationals, lists.
 
 kind precise  type.
 incomparable precise.
-type ball  bigint -> bigint -> int -> precise.
+type ball  integer -> integer -> int -> precise.
 kind node  type.
 kind formula ::= whole int | fraction rational | plus node node | minus node node | times node node | over node node | negated node | absolute node | root node.
 extern runtime {

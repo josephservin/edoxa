@@ -1,6 +1,6 @@
 -- ^ binds tighter than * and the signs, and to the left, as in Singular; application binds tighter still.
 module power_binds_test.
-accumulate bigints, rationals.
+accumulate integers, rationals.
 
 func double  int -> int.
 double X = 2 * X.

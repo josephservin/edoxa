@@ -1,0 +1,9 @@
+-- The former names of the type integer and its module still work, together with the new ones.
+module bigint_name_test.
+accumulate bigints, rationals.
+func double  bigint -> bigint.
+double N = 2 * N.
+func next  integer -> integer.
+next N = N + 1.
+type main  o.
+main :- X = double (next (2 ^ 70)), print X, print " ", print (ratio (next X) (double 3)), print " ", print (double (big 7)), nl.

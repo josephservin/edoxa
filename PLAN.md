@@ -994,6 +994,8 @@ So the memory grows with the number of operations. For loops that need only the 
 - *Long numbers are won, short ones lost.* With real numbers, Ackermann is a test (`rtest`) for each call, and each test starts a run in a process: 1.7 microseconds for one call, against 7 nanoseconds. Step 3 is for this: the first ball decides nearly all of these tests without a run.
 - *Short `bigint`* take 5 times as long as in GMP, which changes a number in place, while each result here is a new object. 2 R + 3 with 65,536 bits, 18 times: a product and a sum for each step, each with a new number of up to 8 KB. Not in the steps above; it belongs to the plan for `bigint`.
 
+*On 2026-12-30 the user renamed `bigint` to `integer` (module `integers`); this plan and the file `runtime/bigint.cc` keep the old word, and `bigint` still works as an abbreviation.*
+
 **Goal:** the sum above in less than 0.25 s and 200 MB, that is faster than `precise`; no program slower than today by more than 5%.
 
 **Not planned:** throwing away the graph below a number that is known well enough. Somebody may always ask for more digits, and then it would be gone. (A variant that forgets on purpose, `settled X`, could come later if a program needs it.)

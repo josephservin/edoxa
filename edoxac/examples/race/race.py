@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A race: creal against iRRAM, and bigint against GMP, on Ackermann's function and the logistic map.
+"""A race: creal against iRRAM, and integer against GMP, on Ackermann's function and the logistic map.
 
   examples/race/race.py [ROUNDS]        best time of ROUNDS runs (5)
 
@@ -78,7 +78,7 @@ def main():
     ready = build()
     wrong = 0
     for case, sizes, title in CASES:
-        ours, other, theirs = ("creal", "irram", "iRRAM") if case.endswith("real") else ("bigint", "gmp", "GMP")
+        ours, other, theirs = ("creal", "irram", "iRRAM") if case.endswith("real") else ("integer", "gmp", "GMP")
         print(f"\n{title}\n{'N':>8} {ours + ' ms':>12} {theirs + ' ms':>12}  winner")
         for n in sizes:
             t, a = run("edoxa", case, n, rounds) if "edoxa" in ready else (None, "not built")

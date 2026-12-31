@@ -12,7 +12,7 @@
 
 namespace {
 
-const std::set<std::string> Kept = {"bigint", "rational", "creal"};
+const std::set<std::string> Kept = {"integer", "rational", "creal"};
 
 // The function of the runtime gives the same for the same arguments, and an equal term is as good as a new one
 bool sameAlways(const std::string &F) {

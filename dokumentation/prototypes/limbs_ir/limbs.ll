@@ -1,4 +1,4 @@
-; The two innermost loops of bigint once, in LLVM IR, for every processor (PLAN.md, "Idea for other processors"). To compare on this machine:
+; The two innermost loops of integer once, in LLVM IR, for every processor (PLAN.md, "Idea for other processors"). To compare on this machine:
 ;   llc -O3 -filetype=obj limbs.ll -o limbs.o && clang++ -std=c++20 -O2 -I../../../edoxac/runtime bench.cc limbs.o -o bench && ./bench
 ; r[0..4k) += x[0..4k) * y, returns the carry: the innermost loop of a product, four limbs of 64 bits at a time
 define i64 @addmul(ptr %r, ptr %x, i64 %k, i64 %y) nounwind {

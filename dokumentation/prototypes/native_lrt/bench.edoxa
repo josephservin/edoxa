@@ -1,5 +1,5 @@
 module bench.
-accumulate native_lrt, lists, bigints.
+accumulate native_lrt, lists, integers.
 private accumulate creals.
 func u  int -> int -> unit.
 u N D = unit_ratio (ratio N D).

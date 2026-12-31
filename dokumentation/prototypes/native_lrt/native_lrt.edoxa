@@ -76,7 +76,7 @@ private func rounded_down  rational -> rational -> rational.
 rounded_down S X = ratio (floor_of (X * S)) (big 1) / S.
 private func rounded_up  rational -> rational -> rational.
 rounded_up S X = ~ (rounded_down S (~ X)).
-private func floor_of  rational -> bigint.
+private func floor_of  rational -> integer.
 floor_of X = Q :- N = numerator X, D = denominator X, Q0 = N div D, ( Q0 * D > N -> Q = Q0 - big 1 ; Q = Q0 ).
 private type rule  form -> int -> rational -> rational -> o.
 rule (point Q) _ Q Q.

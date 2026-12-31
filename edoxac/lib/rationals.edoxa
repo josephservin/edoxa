@@ -1,17 +1,17 @@
 -- rationals: fractions of integers of any size, computed exactly and kept in lowest
 -- terms, so that equal numbers are equal terms. print shows 3/4, and 5 for ratio 5 1.
 module rationals.
-accumulate bigints.
+accumulate integers.
 
 kind rational  type.
 
 extern runtime {
     -- ratio N D: N / D; an error if D is 0
     func ratio  int -> int -> rational       = "edoxa_rat_of_ints".
-    func ratio  bigint -> bigint -> rational = "edoxa_rat_of_bigs".
+    func ratio  integer -> integer -> rational = "edoxa_rat_of_bigs".
     -- of the lowest terms; the denominator is positive
-    func numerator    rational -> bigint = "edoxa_rat_numerator".
-    func denominator  rational -> bigint = "edoxa_rat_denominator".
+    func numerator    rational -> integer = "edoxa_rat_numerator".
+    func denominator  rational -> integer = "edoxa_rat_denominator".
 
     func +    rational -> rational -> rational = "edoxa_rat_add".
     func -    rational -> rational -> rational = "edoxa_rat_sub".
@@ -30,10 +30,10 @@ extern runtime {
     type >=  rational -> rational -> o = "edoxa_rat_ge".
 
     -- whole numbers; round takes halves away from zero, as for real
-    func truncate  rational -> bigint = "edoxa_rat_truncate".
-    func round     rational -> bigint = "edoxa_rat_round".
-    func floor     rational -> bigint = "edoxa_rat_floor".
-    func ceiling   rational -> bigint = "edoxa_rat_ceiling".
+    func truncate  rational -> integer = "edoxa_rat_truncate".
+    func round     rational -> integer = "edoxa_rat_round".
+    func floor     rational -> integer = "edoxa_rat_floor".
+    func ceiling   rational -> integer = "edoxa_rat_ceiling".
 
     -- exactly the value of the real, so not 1/10 for 0.1
     func real_to_rational  real -> rational = "edoxa_rat_of_float".
@@ -47,9 +47,9 @@ extern runtime {
     func rational_to_decimal  rational -> int -> string = "edoxa_rat_to_decimal".
 
     -- the terms of the continued fraction: 254/100 is [2, 1, 1, 5, 1, 3]
-    func continued_fraction  rational -> list bigint = "edoxa_rat_terms".
+    func continued_fraction  rational -> list integer = "edoxa_rat_terms".
     -- fails if there are no terms, or one after the first is not positive
-    type from_continued_fraction (in, out)  list bigint -> rational -> o = "edoxa_rat_of_terms".
+    type from_continued_fraction (in, out)  list integer -> rational -> o = "edoxa_rat_of_terms".
 }
 
 -- 3 and 0.25, where a rational is expected

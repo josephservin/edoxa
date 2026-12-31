@@ -161,7 +161,7 @@ def rtest (a b x : Ball) (p : Int) : Result (Side → Prop) := do
 /-! ### Exponents
 
 The runtime adds exponents as numbers of 64 bits. No ball has one beyond `maxExponent`, and no length or number of bits reaches
-2^33 (a bigint has less than 2^31 bits). Then nothing that the operations compute with exponents overflows. -/
+2^33 (an integer has less than 2^31 bits). Then nothing that the operations compute with exponents overflows. -/
 
 def maxExponent : Int := 2 ^ 62 - 2 ^ 40
 def Fits (i : Int) : Prop := -2 ^ 63 ≤ i ∧ i < 2 ^ 63

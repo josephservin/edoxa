@@ -2,7 +2,7 @@
 module number_literals.
 accumulate rationals.
 
-type p, q, r, s, t, u, v  bigint -> o.
+type p, q, r, s, t, u, v  integer -> o.
 p X :- X < 0.5.                               -- no whole number
 q X :- Y = 100000000000000000000, X < Y.      -- nothing says so when it is read
 r X :- shift X 100000000000000000000 = X.     -- an int is expected

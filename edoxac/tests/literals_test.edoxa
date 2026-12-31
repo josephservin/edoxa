@@ -1,9 +1,9 @@
 -- literals f, g.   Numbers of a type of one's own, written as numbers
 module literals_test.
-accumulate precise_reals, lists, bigints.
+accumulate precise_reals, lists, integers.
 
 -- n / 10^k
-kind money ::= cents bigint int.
+kind money ::= cents integer int.
 func whole  int -> money.
 whole N = cents (big N) 0.
 func decimal_money  string -> int -> money.

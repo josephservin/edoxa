@@ -1578,7 +1578,7 @@ A tabled predicate cannot have an argument of such a type (§13.9). The types `e
 `4` is an `int` and `0.1` a `real`. A module can say that its own type is written with the same numbers:
 
 ```edoxa
-kind money ::= cents bigint int.                     -- n / 10^k
+kind money ::= cents integer int.                     -- n / 10^k
 
 func whole  int -> money.                            -- for 4: whole 4
 whole N = cents (big N) 0.
@@ -1607,10 +1607,10 @@ the digits, with a `-` in front of a negative number, and a power of ten, so tha
   (§13.10), that is an error.
 - The function is called each time that the literal is used, as if it were written there (but see the constants below).
 
-In the library, `bigint` (§14.13), `rational` (§14.14), `exact` (§14.15), `precise` (§14.17) and `creal` (§14.19) have literals. A `bigint` is a
+In the library, `integer` (§14.13), `rational` (§14.14), `exact` (§14.15), `precise` (§14.17) and `creal` (§14.19) have literals. An `integer` is a
 whole number: `0.5` and `1e30` are none. A literal of the others is exactly the number that is written. A module with a predicate of the name `literals` can state facts about it as before.
 
-**Constants are computed once.** An expression of `rational`, `bigint` or `creal` made only of literals and of the functions of the runtime, such as `1 / 4` or `2 ^ 100 - 1`, is computed when the program first reaches it, and its value is then kept until the program ends. So it costs next to nothing in a loop, and
+**Constants are computed once.** An expression of `rational`, `integer` or `creal` made only of literals and of the functions of the runtime, such as `1 / 4` or `2 ^ 100 - 1`, is computed when the program first reaches it, and its value is then kept until the program ends. So it costs next to nothing in a loop, and
 an error in it, such as a division by zero, still comes only where and when the program gets there. A program compiled with `-g` computes it each time. Numbers of `precise` are computed in each run, for they depend on its number of bits.
 
 ## 14. Standard library
@@ -1626,7 +1626,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `processes` | handles, outcomes, time limits, buffered channels: `start`, `await`, `watch`, `cancel`, `within`, `supervise`, `buffered`, `close`, `each` (§8.1, §8.2) |
 | `maps`, `arrays` | persistent maps and arrays (§14.2) |
 | `buffers` | numbers that are changed in place, for loops that must be fast: `with_buffer`, `at`, `put` (§14.18) |
-| `big_buffers` | the digits of a `bigint` in a buffer (§14.18) |
+| `big_buffers` | the digits of an `integer` in a buffer (§14.18) |
 | `json`, `dates` | JSON texts, values of any kind as JSON, the clock and the calendar (§14.3) |
 | `net` | TCP connections, and terms sent between programs (§14.4) |
 | `http` | an HTTP/1.1 client for `http://` and `https://` (§14.5) |
@@ -1635,7 +1635,7 @@ runtime (`extern runtime`, §4); `sqlite` and `zlib` call their C libraries.
 | `why` | an agent that answers *why?* with a proof, cut at what the receiver knows (§14.7) |
 | `samples` | values of any kind, for tests (§14.10) |
 | `constraints` | arithmetic over variables without a value: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` (§14.12) |
-| `bigints` | integers of any size: `big`, `string_to_big`, `gcd`, `shift`, `bit_length`, `isqrt`, and the operators of `int` (§14.13) |
+| `integers` | integers of any size: `big`, `string_to_big`, `gcd`, `shift`, `bit_length`, `isqrt`, and the operators of `int` (§14.13) |
 | `rationals` | exact fractions: `ratio`, `real_to_rational`, `rational_to_decimal`, `continued_fraction`, and the operators (§14.14) |
 | `exact_reals` | real numbers without rounding, by continued fractions: `exact_sqrt`, `exact_pi`, `exact_to_decimal`, `enclose` (§14.15) |
 | `lrt` | the constructs of LRT for exact real numbers in [-1, 1]: `cons`, `tail`, `rtest`, `evaluate`, `average`, `product`, `quotient`, `limit`; and of the whole line, with `+ - * /` (§14.16) |
@@ -2555,22 +2555,24 @@ main :- minimize clinic End Plan, print End, print Plan, nl.      -- 6[0, 0, 3, 
 
 ### 14.13 Integers of any size
 
-`accumulate bigints` gives the type `bigint`, whose numbers have as many digits as they
+`accumulate integers` gives the type `integer`, whose numbers have as many digits as they
 need. `int` stays the type for counting and is much faster.
 
 ```edoxa
-accumulate bigints.
+accumulate integers.
 
-func fact  int -> bigint.
+func fact  int -> integer.
 fact N = (if N =< 1 then 1 else big N * fact (N - 1)).
 
 main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 ```
 
+Until the end of 2026 the type was called `bigint` and the module `bigints`. Both names still work: `bigint` is an abbreviation of `integer`, and `bigints` accumulates `integers`. Messages always say `integer`.
+
 | Name | Meaning |
 |---|---|
-| `5`, `-123456789012345678901234567890` | where a `bigint` is expected, a number of any length (§13.11) |
-| `big N` | the `int` N as a `bigint`; needed where nothing says that a `bigint` is meant, as in `X = big 5` |
+| `5`, `-123456789012345678901234567890` | where an `integer` is expected, a number of any length (§13.11) |
+| `big N` | the `int` N as an `integer`; needed where nothing says that an `integer` is meant, as in `X = big 5` |
 | `string_to_big S B` | fails if S is not a number |
 | `big_to_int B N` | fails if B does not fit an `int` |
 | `big_to_string B`, `big_to_real B` | the digits; the nearest `real`, an error if B is too large for one |
@@ -2584,13 +2586,13 @@ main :- print (fact 30), nl.      -- 265252859812191058636308480000000
 - Equal numbers are equal terms, so `=`, maps, `solutions` and channels work, and the
   standard order is that of the numbers.
 - `print` shows the digits. For `printf`, use `%s` with `s (big_to_string B)`.
-- `to_json` and the other predicates that need the constructors of a type refuse `bigint`:
+- `to_json` and the other predicates that need the constructors of a type refuse `integer`:
   send the string.
 - A number has at most 2^31 bits.
 
 ### 14.14 Fractions
 
-`accumulate rationals` gives the type `rational`: fractions of two `bigint` (§14.13, which
+`accumulate rationals` gives the type `rational`: fractions of two `integer` (§14.13, which
 it accumulates too), computed exactly and always in lowest terms.
 
 ```edoxa
@@ -2602,17 +2604,17 @@ main :- X = ratio 1 3 + 1 / 6, print X, nl.          -- 1/2
 | Name | Meaning |
 |---|---|
 | `3`, `0.25`, `-2.5e-3` | where a `rational` is expected, exactly the number that is written: `0.1` is 1/10 (§13.11) |
-| `ratio N D` | N / D, of two `int` or two `bigint`; an error if D is 0 |
-| `numerator R`, `denominator R` | of the lowest terms, as `bigint`; the denominator is positive |
+| `ratio N D` | N / D, of two `int` or two `integer`; an error if D is 0 |
+| `numerator R`, `denominator R` | of the lowest terms, as `integer`; the denominator is positive |
 | `+` `-` `*` `/` `~` `abs` `min` `max`, `<` `>` `=<` `>=` | exact |
 | `R ^ N` | a power; the `int` N may be negative |
-| `floor` `ceiling` `truncate` `round` | whole numbers, as `bigint`; `round` takes halves away from zero |
+| `floor` `ceiling` `truncate` `round` | whole numbers, as `integer`; `round` takes halves away from zero |
 | `string_to_rational S R` | reads `3/4`, `-1.25` and `5`; fails for another text |
 | `rational_to_string R` | `3/4`, or `5` for a whole number, as `print` shows it |
 | `rational_to_decimal R N` | a text with N decimal places, halves rounded away from zero |
 | `real_to_rational X` | exactly the value of the `real`: for `0.1` not 1/10 but 3602879701896397/36028797018963968 |
 | `rational_to_real R` | the nearest `real`; an error if R is too large for one |
-| `continued_fraction R` | its terms, a list of `bigint`; the last one is not 1, but for the number 1 |
+| `continued_fraction R` | its terms, a list of `integer`; the last one is not 1, but for the number 1 |
 | `from_continued_fraction L R` | the inverse; fails for `[]`, and if a term after the first is not positive |
 
 - Equal numbers are equal terms, so `=`, maps and channels work; the standard order, and so

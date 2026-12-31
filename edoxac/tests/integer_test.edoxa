@@ -1,17 +1,17 @@
--- Integers of any size (module bigints): values, the order, and their place in terms,
+-- Integers of any size (module integers): values, the order, and their place in terms,
 -- maps, messages and closures.
-module bigint_test.
-accumulate bigints, lists, maps, processes.
+module integer_test.
+accumulate integers, lists, maps, processes.
 
-func fact  int -> bigint.
+func fact  int -> integer.
 fact N = (if N =< 1 then big 1 else big N * fact (N - 1)).
 
-func fib  int -> bigint -> bigint -> bigint.
+func fib  int -> integer -> integer -> integer.
 fib N A B = (if N = 0 then A else fib (N - 1) B (A + B)).
 
-kind money ::= money bigint string.
+kind money ::= money integer string.
 
-type try  string -> (bigint -> o) -> o.
+type try  string -> (integer -> o) -> o.
 try Name G :- start (G X, print X) H, await H R, print " ", print Name, print " ", print R, nl.
 
 type check_div  int -> int -> o.

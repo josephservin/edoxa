@@ -50,7 +50,7 @@ again() { # name options...
   esac
   UPDATE= check "$tag" "$OUT/$tag.out" "tests/expected/$n.out"
 }
-for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test bigint_test rational_test buffers_test nodes_test; do
+for n in patterns procs court logic parallel files miller_patterns faults watch_late data network numbers delayed assume substitution scope conversation_test text http_client bytes dest tabling constraints_test integer_test rational_test buffers_test nodes_test; do
   again "$n" --gc-stress
   again "$n" --quantum 50
   again "$n" --workers 8

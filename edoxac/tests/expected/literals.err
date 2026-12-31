@@ -1,4 +1,4 @@
 literals.edoxa:6: error: type error: variable Y has type int but is expected to have type precise
-literals.edoxa:8: error: type error: no version of + fits (1.5 + 2) (its versions: int -> int -> int, real -> real -> real, precise -> precise -> precise, rational -> rational -> rational, exact -> exact -> exact, bigint -> bigint -> bigint)
+literals.edoxa:8: error: type error: no version of + fits (1.5 + 2) (its versions: int -> int -> int, real -> real -> real, precise -> precise -> precise, rational -> rational -> rational, exact -> exact -> exact, integer -> integer -> integer)
 literals.edoxa:9: error: type error: "1" has type string but is expected to have type precise
-literals.edoxa:10: error: type error: no version of ratio fits (ratio 1 2) (its versions: int -> int -> rational, bigint -> bigint -> rational)
+literals.edoxa:10: error: type error: no version of ratio fits (ratio 1 2) (its versions: int -> int -> rational, integer -> integer -> rational)

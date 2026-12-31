@@ -3,11 +3,11 @@
 module rational_short_test.
 accumulate rationals, lists.
 -- numbers around the limits of the short way: 2^56 and 2^64
-func around  bigint -> list bigint.
+func around  integer -> list integer.
 around B = [B - big 1, B, B + big 1].
-func tops  list bigint.
+func tops  list integer.
 tops = [big 0, big 1, big (~ 1), big 6, big (~ 40), big 2 ^ 20, big (~ 3) * (big 2 ^ 30) | concat [around (big 2 ^ 56), around (~ (big 2 ^ 56)), around (big 2 ^ 63), around (big 2 ^ 64), [big 3 ^ 90, big 2 ^ 130, (big 2 ^ 70) * big (~ 5)]]].
-func bottoms  list bigint.
+func bottoms  list integer.
 bottoms = [big 1, big 2, big 3, big 48, big 2 ^ 40, big 3 * (big 2 ^ 50) | concat [around (big 2 ^ 56), around (big 2 ^ 64), [big 3 ^ 41, big 2 ^ 129]]].
 func concat  list (list A) -> list A.
 concat [] = [].

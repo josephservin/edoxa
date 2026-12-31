@@ -1,7 +1,7 @@
-// Integers of any size (lib/bigints.edoxa) and, below, fractions of them
+// Integers of any size (lib/integers.edoxa) and, below, fractions of them
 // (lib/rationals.edoxa).
 //
-// A bigint is the structure $big with one string, which no program can write. Its
+// An integer is the structure $big with one string, which no program can write. Its
 // bytes are chosen so that the order of the strings is the order of the numbers and
 // equal numbers have equal strings:
 //   the sign (1: negative, 2: not), the number of bytes of the magnitude (4 bytes, the
@@ -56,7 +56,7 @@ Big add(const Big &a, const Big &b, bool minus) {
 
 Big mul(const Big &a, const Big &b) {
   if (a.m.size() + b.m.size() > MaxLimbs) {
-    edoxa_fatal("the bigint is too large");
+    edoxa_fatal("the integer is too large");
   }
   Big r;
   r.m = mulMag(a.m, b.m);
@@ -67,7 +67,7 @@ Big mul(const Big &a, const Big &b) {
 Big power(Big b, uint64_t e) {
   size_t bits = bitsOf(b.m); // 2^(bits - 1) =< b
   if (bits > 1 && (Wide)(bits - 1) * e >= 64 * MaxLimbs) {
-    edoxa_fatal("the bigint is too large");
+    edoxa_fatal("the integer is too large");
   }
   Big r = ofInt(1);
   while (e) {
@@ -85,8 +85,8 @@ Big power(Big b, uint64_t e) {
 edoxaTerm *bytesOf(edoxaTerm *t) {
   t = deref(t);
   if (!isBig(t)) {
-    edoxa_fatal(t->tag == T_REF ? "instantiation error: a bigint is needed, but the argument is an unbound variable"
-                                : "expected a bigint, found " + showTerm(t));
+    edoxa_fatal(t->tag == T_REF ? "instantiation error: an integer is needed, but the argument is an unbound variable"
+                                : "expected an integer, found " + showTerm(t));
   }
   return deref(t->args()[0]);
 }
@@ -247,7 +247,7 @@ EDOXA_FN edoxa_big_to_float(edoxaTerm **a) {
     uint64_t u = shiftRight(b.m, cut)[0] | anyBelow(b.m, cut);
     d = cut > 2000 ? INFINITY : ldexp((double)u, (int)cut);
     if (std::isinf(d)) {
-      edoxa_fatal("the bigint does not fit a real");
+      edoxa_fatal("the integer does not fit a real");
     }
   }
   return edoxa_unify(a[1], edoxa_float(b.neg ? -d : d));
@@ -299,7 +299,7 @@ EDOXA_FN edoxa_buf_to_big(edoxaTerm **a) {
     --n;
   }
   if ((size_t)n > 64 * MaxLimbs / k) {
-    edoxa_fatal("the bigint is too large");
+    edoxa_fatal("the integer is too large");
   }
   Big z;
   z.m = Mag((size_t)n * k / 64 + 3);
@@ -356,7 +356,7 @@ EDOXA_FN edoxa_big_max(edoxaTerm **a) { return edoxa_unify(a[2], compareBig(a[0]
 EDOXA_FN edoxa_big_pow(edoxaTerm **a) {
   int64_t e = edoxa_int_value(deref(a[1]));
   if (e < 0) {
-    edoxa_fatal("the exponent of a bigint is negative");
+    edoxa_fatal("the exponent of an integer is negative");
   }
   return ret(a[2], power(get(a[0]), (uint64_t)e));
 }
@@ -369,7 +369,7 @@ static Big shifted(const Big &b, int64_t k) {
   Big r;
   if (k > 0) {
     if (by / 64 >= MaxLimbs || b.m.size() + by / 64 + 1 > MaxLimbs) {
-      edoxa_fatal("the bigint is too large");
+      edoxa_fatal("the integer is too large");
     }
     r.m = shiftLeft(b.m, by);
   } else {
@@ -685,7 +685,7 @@ int64_t ballErrorBits(edoxaTerm *t) { // the error is below 2^this; INT64_MIN fo
 }
 
 // ---------------------------------------------------------------------------
-// Fractions: the structure $rat with two bigints in lowest terms, the second one
+// Fractions: the structure $rat with two integers in lowest terms, the second one
 // positive. So equal numbers are equal terms; only the order needs compareRat.
 
 namespace {

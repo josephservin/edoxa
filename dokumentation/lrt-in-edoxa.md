@@ -93,7 +93,7 @@ the manner of the π-calculus [@Milner1999]. For this paper the following is eno
 - A *function*, declared with `func`, is written with equations. `x\ P` is $\lambda x.P$, and goals can be passed as arguments.
 - *Failure* means "false" and leads to backtracking. An *error* ends the whole process in which it happens, and another process
   can observe that. This difference turns out to be essential.
-- `bigint` and `rational` are exact numbers of any size.
+- `integer` and `rational` are exact numbers of any size.
 
 # LRT in Edoxa
 
@@ -456,7 +456,7 @@ behind. It also explains most of the logistic map. Arb needs 32,768 bits for 10,
 
 ## After the integers were rewritten
 
-The measurements led to a new arithmetic for `bigint`, in the runtime and without a new dependency: limbs of 64 bits instead of 32, division by halves after Burnikel and Ziegler [-@BurnikelZiegler1998], Zimmermann's square
+The measurements led to a new arithmetic for `integer`, in the runtime and without a new dependency: limbs of 64 bits instead of 32, division by halves after Burnikel and Ziegler [-@BurnikelZiegler1998], Zimmermann's square
 root [-@Zimmermann1999], and for the greatest common divisor Lehmer's method [@Lehmer1938], with Stein's binary method [@Stein1967] once a number fits one limb. The last of these mattered more than expected: the answer of `approximate` is a fraction, and to
 reduce it took longer than the square root itself. The new code was compared with GMP on more than 60,000 rounds of random and of deliberately awkward numbers, with memory checks, and no difference was found. The same measurements, in milliseconds:
 
@@ -485,7 +485,7 @@ On the logistic map the factor then fell with the length of the computation. Whe
 
 ## After the operations of a ball moved into the runtime
 
-Before this step each operation of `precise` was an Edoxa function with several `bigint` intermediate results, all of them allocated. Now addition, subtraction, multiplication, division and rounding are one function of the runtime each. It unpacks its arguments once, computes with integers of
+Before this step each operation of `precise` was an Edoxa function with several `integer` intermediate results, all of them allocated. Now addition, subtraction, multiplication, division and rounding are one function of the runtime each. It unpacks its arguments once, computes with integers of
 up to 640 bits without allocating memory, and rounds. The definitions in Edoxa were not thrown away: they are the reference in a test that compares both, to the last bit, on random balls. The set-up is that of section 8.1; the columns "balls" and "iRRAM" were measured in one new session.
 
 | Task | Size | first | integers | balls | iRRAM | balls / iRRAM |

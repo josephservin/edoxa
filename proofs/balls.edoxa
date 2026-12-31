@@ -2,10 +2,10 @@
 -- of bits, M R E of both balls, and M R E of the result, or "bits" "zero" "negative" or "large" if it stopped. precise_open is lib/precise_reals.edoxa with its
 -- private names open (check.sh makes it): min, max, sqrt, exp, log, sin, cos, arctan and precise_pi are written there, in Edoxa.   Arguments: how many, and a seed
 module balls.
-accumulate precise_open, bigints, processes, lists.
+accumulate precise_open, integers, processes, lists.
 func next  int -> int.                                          -- a simple random sequence
 next S = (S * 1103515245 + 12345) mod 2147483648.
-func long  int -> int -> bigint.                                -- about 24 bits for each step
+func long  int -> int -> integer.                                -- about 24 bits for each step
 long S N = (if N = 0 then big (S div 128 mod 9) else long (next S) (N - 1) * big 16777216 + big (S div 128)).
 func pick  int -> int -> int.
 pick S N = S div 1024 mod N.

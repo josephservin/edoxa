@@ -1,8 +1,8 @@
--- 3, 0.25 and numbers of any length, where a bigint, a rational or an exact is expected
+-- 3, 0.25 and numbers of any length, where an integer, a rational or an exact is expected
 module number_literals_test.
 accumulate exact_reals, lists.
 
-func fact  bigint -> bigint.
+func fact  integer -> integer.
 fact 0 = 1.
 fact N = N * fact (N - 1).
 func half  rational -> rational.
@@ -10,7 +10,7 @@ half X = X / 2.
 func price  string -> rational.
 price "tea" = 1.20.
 price _ = 100000000000000000000.                -- does not fit an int
-type sign  bigint -> string -> o.
+type sign  integer -> string -> o.
 sign 0 "zero".
 sign X "minus" :- X < 0.
 sign X "plus" :- X > 0.
