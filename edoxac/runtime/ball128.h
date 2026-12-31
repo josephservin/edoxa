@@ -221,7 +221,22 @@ inline bool divide(const Ball128 &x, const Ball128 &y, int64_t bits, Ball128 &z)
 
 // n / d in lowest terms, d > 1, as ballOfFraction
 inline Ball128 whole(int64_t n) { return {n < 0 ? 0 - (uint64_t)n : (uint64_t)n, 0, 0, n < 0}; }
-inline bool fraction(int64_t n, int64_t d, int64_t bits, Ball128 &z) { return divide(whole(n), whole(d), bits, z); }
+inline bool fraction(int64_t n, int64_t d, int64_t bits, Ball128 &z) {
+  const Ball128 x = whole(n);
+  if (d >> 32 || length(x.m) > 64) {
+    return divide(x, whole(d), bits, z);
+  }
+  const int64_t k = std::max<int64_t>(0, bits + length((uint64_t)d) - length(x.m) + 2);
+  Wide q = (uint64_t)x.m / (uint64_t)d;
+  uint64_t left = (uint64_t)x.m % (uint64_t)d;
+  for (int64_t i = k; i > 0;) { // the quotient has no more than bits + 3 bits in the end
+    const int s = (int)std::min<int64_t>(i, 32);
+    q = (q << s) + (left << s) / (uint64_t)d;
+    left = (left << s) % (uint64_t)d;
+    i -= s;
+  }
+  return rounded(q, x.neg && q, left != 0, -k, bits, z);
+}
 
 // sqrt. Nothing if 0 may be inside, except for 0 itself
 inline bool root(const Ball128 &x, int64_t bits, Ball128 &z) {

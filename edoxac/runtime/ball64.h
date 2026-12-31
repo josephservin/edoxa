@@ -28,6 +28,19 @@ inline Wide shiftDown(Wide a, bool neg, int64_t k) { return neg ? shiftUp(a, k) 
 
 // a * 2^k / d. False if that takes more than 128 bits. rest: something was cut off
 inline bool divide(Wide a, int64_t k, uint64_t d, Wide &q, bool &rest) {
+  if (!(a >> 64) && !(d >> 32) && length(a) + k - length(d) < 128) { // the processor divides 64 bits, and more take a call of a function
+    q = (uint64_t)a / d;
+    uint64_t left = (uint64_t)a % d;
+    while (k > 0) {
+      const int s = (int)std::min<int64_t>(k, 32);
+      const uint64_t up = left << s;
+      q = (q << s) + up / d;
+      left = up % d;
+      k -= s;
+    }
+    rest = left != 0;
+    return true;
+  }
   q = a / d;
   uint64_t left = (uint64_t)(a % d);
   while (k > 0) {
@@ -158,7 +171,8 @@ inline bool divide(const Ball64 &x, const Ball64 &y, Ball64 &z) {
     return false;
   }
   // (x.m y.r + y.m x.r) 2^k / (y.m (y.m - y.r)), rounded up. One division after the other gives the same
-  if (!y.r) {
+  if (!y.r && !x.r) {
+  } else if (!y.r) {
     if (!divide(x.r, k, y.m, r, over) || r >> 126) {
       return false;
     }

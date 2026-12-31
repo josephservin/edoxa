@@ -1,0 +1,46 @@
+-- An operation of a number with a constant: a constant with small numbers stands in the node of the operation (packed in runtime/nodes.cc), others
+-- have their own. Both, on either side of + - * /, with few bits and many, compared with exact fractions.
+module creals_packed_test.
+accumulate creals, lists.
+
+func next  int -> int.
+next S = (S * 1103515245 + 12345) mod 2147483648.
+func hidden  rational -> creal.                         -- no constant
+hidden Q = min (creal_ratio Q) (creal_ratio Q).
+type right  creal -> rational -> rational -> o.         -- the answer holds the number, and is narrow enough
+right X Q Eps :- approximation X Eps = between Lo Hi, Lo =< Q, Q =< Hi, Hi - Lo =< Eps.
+type holds  creal -> rational -> o.                     -- few digits, many, very many, and few again; the later ones of X + 0 in new runs
+holds X Q :- forall (member E [ratio 1 10, ratio 1 (big 10 ^ 25), ratio 1 (big 10 ^ 300), ratio 1 1000]) (right X Q E).
+
+-- With an rtail below, the numbers are computed in another way (node_advance). It cuts nothing off here
+func behind  rational -> creal.
+behind Q = rtail [~ 1, 1] (hidden Q).
+
+type with  creal -> rational -> rational -> o.
+with X P C :-
+    A = creal_ratio C,
+    ( holds (X + A) (P + C), holds (A + X) (P + C), holds (X - A) (P - C), holds (A - X) (C - P), holds (X * A) (P * C), holds (A * X) (P * C),
+      ( C = ratio 0 1 -> true ; holds (X / A) (P / C) ), holds (A / X) (C / P), holds ((A - X) * A + (X + A) / 3) ((C - P) * C + (P + C) / ratio 3 1) -> true
+    ; print "WRONG ", print [P, C], nl ).
+type many  int -> int -> o.
+many N S :- ( N = 0 -> true
+  ; S1 = next S, S2 = next S1, K = nth_of (N mod 4) [10, 100000, 1073741824, 2147483647],
+    P = ratio (S mod 1000 - 500) 501, C = ratio (big (S1 mod (2 * K + 1) - K)) (big (1 + S2 mod K)), ( P = ratio 0 1 -> true ; with (hidden P) P C ), many (N - 1) (next S2) ).
+func nth_of  int -> list int -> int.
+nth_of I [X | Xs] = (if I = 0 then X else nth_of (I - 1) Xs).
+nth_of _ [] = 1.
+
+type main  o.
+main :-
+    -- at the ends: a numerator below 2^30 and a denominator below 2^31 are small
+    H = big 2 ^ 30, D = big 2 ^ 31, P = ratio (~ 5) 7,
+    forall (member N [0, 1, ~ 1, H - 1, H, H + 1, 1 - H, ~ H, ~ H - 1]) (forall (member M [1, 2, D - 1, D, D + 1])
+        ( C = ratio N M, with (hidden P) P C, with (behind P) P C )),
+    many 300 7,
+    -- below an rtail
+    Z = hidden P, W = rtail [~ 1, 1] (Z / 3 + 1 / 7), V = rtail [~ 1, 1] (1 / 7 - 1 / 3 * Z), U = rtail [~ 1, 1] (1 / (Z - 2)),
+    ( holds W (P / ratio 3 1 + ratio 1 7), holds V (ratio 1 7 - P / ratio 3 1), holds U (ratio 1 1 / (P - ratio 2 1)) -> print "right" ; print "WRONG" ), nl,
+    -- as text the constants are what they were
+    X = sqrt (creal 2), print (X + 1 / 3), nl, print (1 / 3 - X), nl, print (2 * X / 7 - 1), nl, print (creal_ratio (ratio (~ 1) 3) * X), nl, print (X + 1073741823), nl, print (X + 1073741824), nl,
+    -- a division by 0 is an error only when somebody asks
+    Y = X / 0, print Y, nl, _ = Y + 1, print "asked", nl, print (digits Y 3), nl.

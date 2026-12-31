@@ -293,8 +293,8 @@ edoxaTerm *fractionTerm(int64_t n, int64_t d);
 // it is large enough, or null. What they return is to be used from then on
 constexpr size_t RawHead = 5; // how many limbs there is room for, E, whether M is negative, the numbers of limbs of M and of R; then these
 struct BallArg {
-  const uint64_t *words; // or null: the point whole
-  int64_t whole;
+  const uint64_t *words; // or null: the point whole; or, for shortBall in nodes.cc alone, the fraction whole / d
+  int64_t whole, d = 1;
 };
 uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits, uint64_t *room); // + - * / ~ |
 // v e l s c a p for sqrt, exp, log, sin, cos, arctan and pi (functions.h). For more bits the library does it, FunctionBits is quick there

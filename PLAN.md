@@ -1204,6 +1204,25 @@ In the race, Simpson's rule with 1,000 double pieces takes 9.45 ms instead of 39
 
 *Checked:* `edoxac/tests/functions_test.edoxa` compares C++ and library on 10,000 balls with 1 to 2,048 bits, and the series by themselves; `proofs/check.sh` compares the C++ with the Lean models; 16 million random operations of `ball128.h` against GMP, half of them with few bits. Deliberate mistakes in the exponents, the number of terms and the pieces were noticed. *What is left:* Ackermann (2.9 times slower), the harmonic sum (2.1), the memory of the graph.
 
+### Smaller and faster nodes
+
+*Status: step 1 built 2026-12-30, asked for by the user on that day.* In the race iRRAM led in Ackermann's function (2.9 times) and in the harmonic sum (2.1 times), and `creal` held much memory. Each term of the sum made three nodes, and each node a second cell, the creal `made N`.
+
+1. *Constants inside of the operations.* A constant with a numerator below 2^30 and a denominator below 2^31 stands in the node of `+ - * /` as one word, where the pointer to the operand was (`packed` in `edoxac/runtime/nodes.cc`). So `S + 1 / creal N` keeps one node, not two, and a run has no entry for the constant. The cell of `made N` is a part of the node's own cell, for a pointer into a cell keeps the cell. Counting (`N - 1` for small whole numbers) finds its result in a table at once. A fraction with a short denominator is divided by the processor, not by a function for 128 bits.
+
+| | before | now |
+|---|---:|---:|
+| harmonic sum, 100,000 terms, ms | 25.3 | 16.9 |
+| Ackermann 2 80, ms | 0.243 | 0.191 |
+| harmonic sum, 1,000,000 terms, ms | 313 | 228 |
+| the same, MB | 409 | 246 |
+
+With 100,000 terms the process needs 42 MB instead of 47, but that is mostly garbage: the collector starts after 32 MB.
+
+*Checked:* `edoxac/tests/creals_packed_test.edoxa`, against exact fractions, with constants at the ends of what fits, on both sides of each operation, and below an `rtail`; five deliberate mistakes noticed; 30 million random divisions as before; all suites.
+
+2. *A node of 80 bytes instead of 112*, with its `made N`: in work.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
