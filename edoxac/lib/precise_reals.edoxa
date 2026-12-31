@@ -34,8 +34,8 @@ extern runtime {
     private func ball_mul    precise -> precise -> int -> precise = "edoxa_ball_mul".
     private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
 }
--- The functions below step by step in C++ (runtime/functions.h), the same to the last bit, but for exp, log, sin, cos and arctan with up to 244 bits: these are
--- computed with whole numbers and tables (runtime/quick.h and quick256.h, proved in proofs/EdoxaProofs/Quick*.lean). With few bits the steps take longer than the
+-- The functions below step by step in C++ (runtime/functions.h), the same to the last bit, but for exp, log, sin, cos and arctan with up to 244 bits, and exp with up to 4500: these are
+-- computed with whole numbers and tables (runtime/quick.h, quick256.h and fixed.h, proved in proofs/EdoxaProofs/Quick*.lean and Fixed.lean). With few bits the steps take longer than the
 -- arithmetic. With many, the library itself goes on, and leaves other processes their turn
 extern runtime {
     private func ball_sqrt    precise -> int -> precise = "edoxa_ball_sqrt".
@@ -49,7 +49,7 @@ extern runtime {
     private func ball_pi      int -> precise            = "edoxa_ball_pi".
 }
 private type quick  o.
-quick :- P = bits_or_trial, P > 0, P =< 2048.
+quick :- P = bits_or_trial, P > 0, P =< 4500.
 private func rounded  integer -> integer -> int -> precise.
 rounded M R E = ball_round (ball M R E) bits_or_trial.
 

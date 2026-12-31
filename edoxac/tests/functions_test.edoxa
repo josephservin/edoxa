@@ -1,5 +1,5 @@
 -- sqrt, exp, log, sin, cos, arctan and pi from the runtime (runtime/functions.h) against the text of the library in Edoxa: the balls are the
--- same to the last bit, and both stop for the same reasons. For up to 244 bits exp, log, sin, cos and arctan have a way of their own (runtime/quick.h and quick256.h), which only
+-- same to the last bit, and both stop for the same reasons. For up to 244 bits exp, log, sin, cos and arctan, and exp for up to 4500, have a way of their own (runtime/quick.h, quick256.h and fixed.h), which only
 -- has to give a ball that meets the other one; exp_long, log_long, sin_long, cos_long and arctan_long are the way of the library. precise_open is lib/precise_reals.edoxa with its private names open (opened.sh makes it).
 module functions_test.
 accumulate precise_open, integers, processes, lists.
@@ -33,7 +33,7 @@ any S0 (ball M R E) S :-
 
 -- Few bits, those for machine numbers, those around the limit of them, and many
 func some_bits  int -> int.
-some_bits S = ( if K = 0 then 1 + pick T 20 else if K < 4 then 4 + pick T 120 else if K < 6 then 60 + pick T 200 else 200 + pick T 1849 ) :- K = pick S 7, T = next S.
+some_bits S = ( if K = 0 then 1 + pick T 20 else if K < 4 then 4 + pick T 120 else if K < 6 then 60 + pick T 200 else 200 + pick T (if pick (next T) 3 = 0 then 4301 else 1849) ) :- K = pick S 7, T = next S.
 
 kind answer ::= is integer integer int | stopped string.
 func answer_of  int -> (precise -> o) -> answer.
@@ -77,7 +77,7 @@ parts N S K L :-
       same "cos part" P U (z\ z = cos_part U P) (z\ sin_pieces Z A (P + A) (precise 0) (precise 1) _ z) D,
       parts (N - 1) (next S2) (K + B + C + D) L ).
 type pis  int -> int -> int -> o.
-pis P K L :- ( P > 2048 -> L = K ; same "pi" P (precise 0) (z\ z = ball_pi P) (z\ z = pi_here) N, pis (P + 1 + P div 40) (K + N) L ).
+pis P K L :- ( P > 4500 -> L = K ; same "pi" P (precise 0) (z\ z = ball_pi P) (z\ z = pi_here) N, pis (P + 1 + P div 40) (K + N) L ).
 
 type main  o.
 main :-

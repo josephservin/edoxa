@@ -1,7 +1,8 @@
 // sqrt, exp, log, sin, cos, arctan and pi for balls: what lib/precise_reals.edoxa has under the same names, step by step, so the balls are the
 // same to the last bit and the proofs in proofs/EdoxaProofs (Exp, Trig, Arctan, Log, PrecisePi, Fits) hold here too: change all three
 // together. There the steps take longer than the arithmetic for few bits, so the library comes here for up to FunctionBits, and
-// goes on by itself for more, where it leaves other processes their turn. proofs/check.sh compares this with the models, and
+// goes on by itself for more, where it leaves other processes their turn. The ways with whole numbers and tables (quick.h, quick256.h,
+// fixed.h for exp) are not in the library; they have proofs of their own (Quick*.lean, Fixed.lean). proofs/check.sh compares this with the models, and
 // tests/functions_test.edoxa with the library. Part of bigint.cc.
 namespace functions {
 
@@ -215,14 +216,38 @@ bool shortCase(char f, const Ball128 &x, int64_t p, Ball128 &y) {
   return false;
 }
 
+// The middle with fixed.h, not yet rounded. False if x is not for it
+bool expFixed(const Ball &x, int64_t p, Ball &z) {
+  if (p < 4 || p > fixed::MostBits || x.m.m.empty() || length(x.m) + x.e > 20 || x.e < -((int64_t)1 << 40)) {
+    return false;
+  }
+  const size_t n = fixed::limbsFor(p);
+  Limb F[fixed::MostLimbs + 1] = {};
+  const Mag V = magnitudeShifted(x.m.m, x.e + 64 * (int64_t)n);
+  std::copy(V.begin(), V.end(), F);
+  Mag m(n);
+  int64_t k;
+  if (!fixed::exp(F, x.m.neg, n, m.data(), k)) {
+    return false;
+  }
+  trim(m);
+  z = {{false, std::move(m)}, {fixed::Error}, k + 3 - 64 * (int64_t)n};
+  return true;
+}
 // What does not fit into 128 bits
 Ball exp256(const Ball &x, int64_t p) {
-  quick256::Quad z;
+  quick256::Quad a;
   int64_t k;
-  if (p < 4 || p > quick256::MostBits || lengthOf(x.r) + x.e > 0 || !quick256::exp(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, z, k)) {
+  Ball z;
+  if (lengthOf(x.r) + x.e > 0) {
+    return expLong(x, p); // an error
+  }
+  if (p >= 4 && p <= quick256::MostBits && quick256::exp(x.m.m.data(), x.m.m.size(), x.e, x.m.neg, a, k)) {
+    z = ballOf(a, false, k - 254);
+  } else if (!expFixed(x, p, z)) {
     return expLong(x, p);
   }
-  const Ball y = rounded(ballOf(z, false, k - 254), p + 8);
+  const Ball y = rounded(std::move(z), p + 8);
   const With all{p};
   return all.mul(y, x.r.empty() ? whole(1) : all.add(whole(1), around(x.r, x.e + 1)));
 }
@@ -517,6 +542,15 @@ Ball compute(char f, const Ball &x, int64_t p) {
       return ballOf(f == 'M' ? s : c, false, -254);
     }
     return ballOf(quick256::expPart(t), false, -254);
+  }
+  case 'F': { // and with as many limbs as p bits need, t = X / 2^(64 n)
+    const size_t n = fixed::limbsFor(p);
+    Mag t = x.m.m, z(n);
+    t.resize(n);
+    fixed::Room room;
+    fixed::expPart(z.data(), t.data(), n, room);
+    trim(z);
+    return {{false, std::move(z)}, {fixed::Error}, 3 - 64 * (int64_t)n};
   }
   case 'O': { // log with 256 bits by itself, or 0
     Ball z;

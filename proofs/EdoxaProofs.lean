@@ -12,6 +12,8 @@ import EdoxaProofs.Tests
 import EdoxaProofs.Exp
 import EdoxaProofs.Quick
 import EdoxaProofs.QuickExp256
+import EdoxaProofs.FixedTables
+import EdoxaProofs.Fixed
 import EdoxaProofs.Log
 import EdoxaProofs.QuickLog
 import EdoxaProofs.QuickLog256

@@ -11,6 +11,7 @@
 // are (View) and write into the new string (roomOf, finish). The other operations work on
 // copies outside the heap (get, termOf).
 #include "ball128.h"
+#include "fixed.h"
 #include "mag.h"
 #include "quick.h"
 #include "quick256.h"
@@ -846,6 +847,7 @@ FUNCTION(edoxa_ball_arctan_long, 'A')
 FUNCTION(edoxa_ball_exp_pieces, 'P')
 FUNCTION(edoxa_ball_exp_part, 'T')
 FUNCTION(edoxa_ball_exp_part_256, 'W')
+FUNCTION(edoxa_ball_exp_part_fixed, 'F')
 FUNCTION(edoxa_ball_log_part_256, 'O')
 FUNCTION(edoxa_ball_arctan_part_256, 'Q')
 FUNCTION(edoxa_ball_sin_part_256, 'M')

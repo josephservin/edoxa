@@ -299,7 +299,7 @@ struct BallArg {
 };
 uint64_t *rawOperation(char op, const BallArg &x, const BallArg &y, int64_t bits, uint64_t *room); // + - * / ~ |
 // v e l s c a p for sqrt, exp, log, sin, cos, arctan and pi (functions.h). For more bits the library does it, FunctionBits is quick there
-constexpr int64_t FunctionBits = 2048;
+constexpr int64_t FunctionBits = 4500;
 uint64_t *rawFunction(char f, const BallArg &x, int64_t bits, uint64_t *room);
 bool shortFunction(char f, const struct Ball128 &x, int64_t bits, struct Ball128 &z); // the same in machine numbers, or false
 bool firstFunction(char f, const struct Ball64 &x, struct Ball64 &z); // for the first ball of a node, or false

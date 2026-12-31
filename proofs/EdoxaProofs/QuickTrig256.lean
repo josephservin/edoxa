@@ -11,7 +11,7 @@ cos u = 1 - 2 sin^2 (u/2). The error is 56 units at the end. What does not depen
 * `sinCos_sound`, `sin_sound`, `cos_sound`   **if x is in the ball a, and `sin` (`cos`) of a gives a ball, then sin x (cos x) is in it**
 * `trig_fits256`   nothing is longer than the 256 bits it has in the runtime, and no difference is negative
 -/
-import EdoxaProofs.QuickExp256
+import EdoxaProofs.Fixed
 import EdoxaProofs.QuickTrig
 namespace Edoxa.Ball
 open Lean.Grind

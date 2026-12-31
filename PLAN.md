@@ -74,6 +74,10 @@ The previous version of Edoxa is archived in
 
 ## Later
 
+- **`extern rust`** (asked by the user, 2026-12-31). Rust can be called today through C: a `staticlib` with
+  `#[no_mangle] pub extern "C"` functions, a small header, `extern c` and `--link`. A block `extern rust "vec.rs" {…}`
+  could write the header and call `rustc` itself. Harder: Rust's own types (`String`, `Vec`, `Result`, generics), and a
+  panic as an error of Edoxa. It does nothing for `creal`, so it waits.
 - **Planning and norms**, what the language and its libraries still lack:
   - durations in the syntax of actions (`lasting 60`);
   - quantities (people, litres of water), which real norms need: `constraints` can
@@ -1477,7 +1481,7 @@ With 50 places nothing is gained, since the run then needs more than 120 bits. A
 
 ### The functions with 80 to 1,300 places
 
-*Status: designed 2026-12-31 with a prototype ([fixed.h](dokumentation/prototypes/quick_functions/fixed.h), [test_fixed.cc](dokumentation/prototypes/quick_functions/test_fixed.cc)); nothing is built. Asked for by the user: with 1,000 places the functions were the last case where Arb led by far, 3.8 times in the race.*
+*Status: designed 2026-12-31 with a prototype ([fixed.h](dokumentation/prototypes/quick_functions/fixed.h), [test_fixed.cc](dokumentation/prototypes/quick_functions/test_fixed.cc)); step 1, `exp`, built on the same day; steps 2 and 3 are open. Asked for by the user: with 1,000 places the functions were the last case where Arb led by far, 3.8 times in the race.*
 
 **Where it stands.** Above 244 bits the work is done by binary splitting. µs for one call with √2, in the C++ runtime and in Arb:
 
@@ -1531,6 +1535,9 @@ A whole request to `creal` with a new argument, from the graph to the digits, no
 **Steps**
 
 1. `exp` in `runtime/fixed.h`, with tables, model, proof, comparison and Arb; `FunctionBits` = 4,500 here and in the library; the start of `log`.
+   *Done 2026-12-31, but for the start of `log`*, which moves to step 2, since the library and its model must change with it. `fixed::exp` is asked after `quick256`. µs in the runtime (Arb): 80 places 0.45 (0.29), 300 2.4 (2.3), 1,000 20 (13; before 73); `log` with 1,000 places 37 (16; before 103). Through `creal`, before → now: `exp` 100 places 14 → 7, 1,000 148 → 46; `log` 1,000 200 → 65; the expression of the race 59 → 47, 165 → 130, 895 → 427. A program is 67 KB larger. The numbers of the race in the paper are still those of before; they are measured again after step 2.
+   *Proof:* `proofs/EdoxaProofs/Fixed.lean` (`exp_sound`), for any number of limbs, any length and both signs of the series, so that step 2 can use it; the error is at most 64 units of the last limb. `FixedTables.lean`: e^(1/32768) and log 2 by `expLong`, the other numbers as powers, checked by the kernel in 9 s.
+   *Checked:* 1,250 results of the part and the whole function against the model, 0 differ; 8 million random numbers against Arb (`edoxac/tests/fixed_test.cc`, by hand, also with sanitizers and with plain limbs): all inside, the largest error 4.2 units. Where -x lies next to a multiple of log 2 the function refuses, and the long way is taken. Of 14 deliberate mistakes the comparison notices 9; two change only the time, one a limit that is never reached, one a sign that only `sin` and `cos` will use, and the last, a lost borrow, is found by `fixed_test`.
 2. `sin` and `cos`; the start of `arctan`; π from the table.
 3. The last step of `log` and `arctan` in fixed point too, for 80 to 200 places, where they are still 5 to 12 times behind Arb. Only if step 2 shows that it matters.
 

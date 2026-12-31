@@ -11,7 +11,7 @@ which comes from the same function with a third of the bits, or from the length 
 Assumed: a function e as for `exp` (`IsExp`), that each number is below some power of 2, and a function ln with e (ln x) = x for x > 0. The real numbers
 have them.
 -/
-import EdoxaProofs.QuickExp256
+import EdoxaProofs.Fixed
 namespace Edoxa.Ball
 open Lean.Grind
 

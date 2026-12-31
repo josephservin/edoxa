@@ -1,5 +1,5 @@
 /-
-`exp` of `precise` for up to 244 bits (edoxac/runtime/quick256.h), and `exp` for all.
+`exp` of `precise` for up to 244 bits (edoxac/runtime/quick256.h). Fixed.lean goes on to 4,500 bits, and has `exp` for all.
 
 The steps are those of Quick.lean with 256 bits behind the point: x = k log 2 + t, t = i/32 + j/1024 + l/32768 + u with u < 2^-15, and e^u is a sum of
 14 terms. The error at the end is 56 units. What does not depend on the number of bits is taken from Quick.lean.
@@ -8,7 +8,6 @@ The steps are those of Quick.lean with 256 bits behind the point: x = k log 2 + 
 * `high256_near`   the product of two numbers, too small by less than 7 units
 * `part256_near`   e^t
 * `middle256_near` e^x for the middle of a ball
-* `exp_sound`      **if x is in the ball a, and `exp` of a gives a ball, then e^x is in it**
 * `fits256`        nothing is longer than the 256 bits it has in the runtime
 
 `check.sh` compares the tables with those of the runtime, and `Compare.lean` the balls.
@@ -167,20 +166,6 @@ def middle256 (x : Ball) (p : Int) : Option Ball :=
     | some (t, k) => if t < 23 * 2 ^ 251 then some { m := expPart256 t, r := 56, e := k - 254 } else none
     | none => none
   else none
-
-/-- With 128 bits, or else with 256. -/
-def anyMiddle (x : Ball) (p : Int) : Option Ball := match quickMiddle x p with
-  | some z => some z
-  | none => middle256 x p
-
-/-- `exp`. -/
-def exp (x : Ball) (p : Int) : Result Ball :=
-  match anyMiddle x p with
-  | some z => if 0 < len x.r + x.e then .error .tooFew else do
-    let z ← round z (p + 8)
-    let c ← expRest x p
-    mul z c p
-  | none => expLong x p
 
 /-! ### The tables -/
 
@@ -667,26 +652,6 @@ theorem middle256_near {e : K → K} (he : IsExp e) {x z : Ball} {p : Int} (r : 
     grind
   · refine Std.le_trans b (OrderedRing.mul_le_mul_of_nonneg_left ?_ (Std.le_of_lt q))
     grind
-
-theorem any_near {e : K → K} (he : IsExp e) {x z : Ball} {p : Int} (r : anyMiddle x p = some z) : Holds (e ((x.m : K) * 2 ^ x.e)) z := by
-  unfold anyMiddle at r
-  split at r
-  · next y hy => cases r; exact middle_near he hy
-  · exact middle256_near he r
-
-/-- If x is in the ball a, and `exp` of a gives a ball, then e^x is in it. -/
-theorem exp_sound {e : K → K} (he : IsExp e) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : exp a p = .ok c) :
-    Holds (e x) c := by
-  unfold exp at r
-  split at r
-  · next z hz =>
-    split at r
-    · cases r
-    next r1 =>
-    obtain ⟨y, hy, r⟩ := bind_ok r
-    obtain ⟨d, hd, r⟩ := bind_ok r
-    exact rest_sound he r1 hx (round_sound (any_near he hz) hy) hd r
-  · exact expLong_sound he hp hx r
 
 end
 
