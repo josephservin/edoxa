@@ -34,8 +34,8 @@ extern runtime {
     private func ball_mul    precise -> precise -> int -> precise = "edoxa_ball_mul".
     private func ball_div    precise -> precise -> int -> precise = "edoxa_ball_div".
 }
--- The functions below step by step in C++ (runtime/functions.h), the same to the last bit, but for exp with up to 112 bits: that is computed with
--- whole numbers and tables (runtime/quick.h, proved in proofs/EdoxaProofs/Quick.lean). With few bits the steps take longer than the
+-- The functions below step by step in C++ (runtime/functions.h), the same to the last bit, but for exp, sin and cos with up to 112 bits: these are
+-- computed with whole numbers and tables (runtime/quick.h, proved in proofs/EdoxaProofs/Quick.lean and QuickTrig.lean). With few bits the steps take longer than the
 -- arithmetic. With many, the library itself goes on, and leaves other processes their turn
 extern runtime {
     private func ball_sqrt    precise -> int -> precise = "edoxa_ball_sqrt".
@@ -43,6 +43,8 @@ extern runtime {
     private func ball_log     precise -> int -> precise = "edoxa_ball_log".
     private func ball_sin     precise -> int -> precise = "edoxa_ball_sin".
     private func ball_cos     precise -> int -> precise = "edoxa_ball_cos".
+    private func ball_sin_near  precise -> int -> precise = "edoxa_ball_sin_near".     -- not yet rounded, for arctan and pi
+    private func ball_cos_near  precise -> int -> precise = "edoxa_ball_cos_near".
     private func ball_arctan  precise -> int -> precise = "edoxa_ball_arctan".
     private func ball_pi      int -> precise            = "edoxa_ball_pi".
 }
@@ -164,6 +166,8 @@ func cos  precise -> precise.
 cos X = ( if quick then ball_cos X bits_or_trial else cos_here X ).
 private func cos_here  precise -> precise.
 cos_here X = C + precise 0 :- sin_cos X _ C.
+private type sin_and_cos  precise -> precise -> precise -> o.
+sin_and_cos X S C :- ( quick -> P = bits_or_trial, S = ball_sin_near X P, C = ball_cos_near X P ; sin_cos X S C ).
 private type sin_cos  precise -> precise -> precise -> o.
 sin_cos (ball M R E) S C :-
     B = bit_length M + E, P = bits,                 -- abs m < 2^B
@@ -207,7 +211,7 @@ private func arctan_near  precise -> int -> precise.
 arctan_near X W = turned_on Y (X * C - S) D :-
     ( W < 20 -> arctan_guess X = ball A _ G
     ; precision (W div 3 + 12) => arctan_near X (W div 3 + 2) = ball A _ G ),
-    Y = ball A zero G, sin_cos Y S C, D = C + X * S,
+    Y = ball A zero G, sin_and_cos Y S C, D = C + X * S,
     ( below (abs Y) (precise 3), below (precise 0) D -> true ; error too_few ).
 -- Y + u +- abs u^3 for u = S / C: the angle Y + v, if S / C is the tangent of v and v is not beyond a quarter turn
 private func turned_on  precise -> precise -> precise -> precise.
@@ -238,7 +242,7 @@ private func pi_near  int -> precise.
 pi_near W = turned_on Y S (~ C) :-
     ( W < 280 -> Y = ball pi_100 zero (~ 100)
     ; precision (W div 3 + 12) => pi_near (W div 3 + 2) = ball A _ G, Y = ball A zero G ),
-    sin_cos Y S C, ( below (precise 0) Y, below Y (precise 7), below C (precise 0) -> true ; error too_few ).
+    sin_and_cos Y S C, ( below (precise 0) Y, below Y (precise 7), below C (precise 0) -> true ; error too_few ).
 private func pi_100  integer.                        -- pi * 2^100, about
 pi_100 = big 3982441812995697 * (big 10 ^ 15) + big 363688351113952.
 

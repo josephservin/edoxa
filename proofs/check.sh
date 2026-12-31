@@ -81,6 +81,17 @@ open Edoxa
 #print axioms Ball.log_sound
 #print axioms Ball.sinc_near
 #print axioms Ball.sin_sound
+#print axioms Ball.trig32
+#print axioms Ball.trig1024
+#print axioms Ball.tableTurn
+#print axioms Ball.sinSmall_near
+#print axioms Ball.trigPart_near
+#print axioms Ball.turns
+#print axioms Ball.quarters_near
+#print axioms Ball.trig_near
+#print axioms Ball.sinCosLong_sound
+#print axioms Ball.sinCos_sound
+#print axioms Ball.trig_fits
 #print axioms Ball.cos_sound
 #print axioms Ball.arctan_step
 #print axioms Ball.arctan_near
@@ -197,12 +208,12 @@ if echo "$out" | tr ',[]' '\n\n\n' | grep -q -E "sorryAx|ofReduceBool|trustCompi
   echo "0 proved, 1 failed"; exit 1
 fi
 echo "$n proved, 0 failed"
-# The tables of exp: the same digits in the runtime and in Quick.lean (log 2 stands there with its lowest limb first)
-runtime=$(grep -v 'Log2\[' ../edoxac/runtime/quick_tables.h | grep -o '0x[0-9a-f]*' | cut -c3- | tr -d '\n')
-runtime=$runtime$(grep 'Log2\[' ../edoxac/runtime/quick_tables.h | grep -o '0x[0-9a-f]*' | cut -c3- | awk '{ s = $0 s } END { print s }')
-model=$(sed '/^def high/,$d' EdoxaProofs/Quick.lean | grep -o '0x[0-9a-f]*' | cut -c3- | tr -d '\n')
-[ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/quick_tables.h and EdoxaProofs/Quick.lean differ"; exit 1; }
-# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, Log.lean, Trig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
+# The tables of exp, sin and cos: the same digits in the runtime and in Quick.lean and QuickTrig.lean. log 2 and pi/4 have their lowest limb first there
+digits() { awk '{ l = ""; while (match($0, /0x[0-9a-f]+/)) { h = substr($0, RSTART + 2, RLENGTH - 2); l = /uint64_t/ ? h l : l h; $0 = substr($0, RSTART + RLENGTH) (/uint64_t/ ? " uint64_t" : "") } printf "%s", l }'; }
+runtime=$(digits < ../edoxac/runtime/quick_tables.h)
+model=$( (sed '/^def high/,$d' EdoxaProofs/Quick.lean; sed '/^def sinSmall/,$d' EdoxaProofs/QuickTrig.lean) | digits)
+[ -n "$model" ] && [ "$runtime" = "$model" ] || { echo "the tables of edoxac/runtime/quick_tables.h and those in EdoxaProofs differ"; exit 1; }
+# The models of Ball.lean, Loop.lean, Graph.lean, Exp.lean, Quick.lean, Log.lean, Trig.lean, QuickTrig.lean, Arctan.lean, PrecisePi.lean, Gosper.lean and Tests.lean against the runtime and the library, on random balls, if the compiler is built (../edoxac: make)
 if [ -x ../edoxac/build/edoxac ]; then
   mkdir -p .lake/balls.d && cp balls.edoxa loops.edoxa slots.edoxa exacts.edoxa tells.edoxa .lake/balls.d/ || exit 1
   sed -e 's/^module precise_reals/module precise_open/' -e '/^repeats /d' -e 's/^\( *\)private /\1/' ../edoxac/lib/precise_reals.edoxa \

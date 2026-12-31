@@ -1,5 +1,5 @@
 #pragma once
-// The numbers of quick.h, cut off after the last digit. proofs/EdoxaProofs/Quick.lean has the same and proves that they are right; proofs/check.sh
+// The numbers of quick.h, cut off after the last digit. proofs/EdoxaProofs/Quick.lean and QuickTrig.lean have the same and prove that they are right; proofs/check.sh
 // compares the two texts.
 #include "ball64.h"
 
@@ -42,5 +42,59 @@ inline constexpr Wide Inverses[10] = {
 };
 // log 2 * 2^192, the lowest limb first
 inline constexpr uint64_t Log2[3] = {0x40f343267298b62d, 0xc9e3b39803f2f6af, 0xb17217f7d1cf79ab};
+// sin (i/32) * 2^127
+inline constexpr Wide Sin32[26] = {
+    W(0x0000000000000000, 0x0000000000000000), W(0x03ffd555dddd0dd1, 0x95fc826eda8f232a), W(0x07feaabbbb53b6ad, 0x2e92cd97b496a565),
+    W(0x0bfb808192a8720d, 0x7e168c00280d0803), W(0x0ff5577743771ae5, 0x034d43390fc4fc2d), W(0x13eb312c5d66cb51, 0xf599ad9b2e43eaca),
+    W(0x17dc102fbaf2b515, 0xab50e23c97c2b12c), W(0x1bc6f84edc619967, 0x0695a9ec32ac1722), W(0x1faaeed4f31576ba, 0x89debdc7351e8b1a),
+    W(0x2386fac98d70eca3, 0x03b7f06e7fa3ff18), W(0x275a252ed3a7b001, 0x03d550487839a714), W(0x2b23793f45eb2e5f, 0x1d2eb0ff832b9148),
+    W(0x2ee204aaec8427a4, 0x54a33ad124c6f2ec), W(0x3294d7d3ea8d894b, 0x18f60cbe05420508), W(0x363b060a642c2d28, 0xede9a33057362956),
+    W(0x39d3a5c7a94a3db4, 0x0dd7b494759fd810), W(0x3d5dd0e8960bdfd0, 0xec9786c9fb06f6cc), W(0x40d8a4e71a6552d2, 0x73287c684fea6b55),
+    W(0x44434312da70edd9, 0x1899880998112939), W(0x479cd0c8d95d3091, 0x51fd27a0ead1ffea), W(0x4ae477aa21087605, 0xc8e24de95504f428),
+    W(0x4e1965d158a0ab77, 0x8292b627c2bcc8e5), W(0x513ace073ce1aac1, 0x293e195aafaa02e0), W(0x5447e7f5ecd46ea3, 0xf179e3b77cf121cc),
+    W(0x573ff05afe3c3596, 0xcb370eb578a05244), W(0x5a2229384d2cba94, 0x82c89bb2a1a52ce8),
+};
+// cos (i/32) * 2^127
+inline constexpr Wide Cos32[26] = {
+    W(0x8000000000000000, 0x0000000000000000), W(0x7ff00055549f4ac4, 0xabb6d2764a4a37dc), W(0x7fc0055527d34d32, 0x8387b99426f10adc),
+    W(0x7f701afdf9ae6d31, 0x902b535f8db5946f), W(0x7f005549f56f4db6, 0x8f35094efb78c672), W(0x7e70d029f310a1c5, 0xb6b063b74622df85),
+    W(0x7dc1af7e7b386e96, 0x737f3c9234bf7509), W(0x7cf31f0ecf45b7b7, 0x9714b5d72daf6ce0), W(0x7c05527df7ba85d3, 0xc1e99e5cafca7c52),
+    W(0x7af8853ddbbe9efd, 0x060ed45abc213c19), W(0x79ccfa8064f4fe9b, 0xd74cab931ed5c43b), W(0x7882fd26b35b03d3, 0x3ea2702139290221),
+    W(0x771adfae65644829, 0x66c8eedb9a69d23f), W(0x7594fc1cf900fe89, 0xdc9bcb413c8b53c7), W(0x73f1b3e94ab67d8b, 0x5b5508f2a0ce6802),
+    W(0x72316fe3386a10d5, 0x9e8d0ac8091478a3), W(0x7054a0196df53e76, 0xdeeeced17d7d6cc2), W(0x6e5bbbbd62103828, 0xb4798f1f5bc0674e),
+    W(0x6c4741058a93188e, 0xeab0f7de060d4d29), W(0x6a17b50dcf80b466, 0xf818e17b1e46c982), W(0x67cda3b644be12e2, 0xdff3a86e9f984757),
+    W(0x65699f8032c7f2f4, 0x1025de079d335073), W(0x62ec416977240186, 0x3e03e9474c0f1a40), W(0x605628c645b57388, 0x5d1bd1f75c8658ad),
+    W(0x5da7fb1954847b9f, 0x60a8c1ce5cecc9da), W(0x5ae263ea7bed748a, 0xd63c3667a58d24c6),
+};
+// sin (j/1024) * 2^127
+inline constexpr Wide Sin1024[32] = {
+    W(0x0000000000000000, 0x0000000000000000), W(0x001fffffaaaaaaee, 0xeeeed4ed4edab4c7), W(0x003ffffd55555ddd, 0xddd0dd0ddc6bff9c),
+    W(0x005ffff7000040cc, 0xcbeea0ebcaf8ad45), W(0x007fffeaaaabbbbb, 0xb53b53cc593724c5), W(0x009fffd6555896aa, 0x8baa294ec5dc247f),
+    W(0x00bfffb800081999, 0x2a83abb3332105b8), W(0x00dfff8daabc2c87, 0x41bb1396df88b351), W(0x00ffff5555777774, 0x3743a27309108086),
+    W(0x011fff0d003d825e, 0xfc6601cbcfcd0c7d), W(0x013ffeb2ab12d545, 0xd515a9bc6ca75f8e), W(0x015ffe4455fd1826, 0x0f46526e10776f29),
+    W(0x017ffdc0010332fb, 0xa8417506bf093578), W(0x019ffd23ac2d6dc0, 0xddfbe1bd78a08a16), W(0x01bffc6d5785906d, 0xaa6b7201033be99a),
+    W(0x01dffb9b031702f7, 0x26dcdefea3135a80), W(0x01fffaaaaeeeed4e, 0xd549c6560f889ee5), W(0x021ff99a5b1c5761, 0xcdaee867eed8e43e),
+    W(0x023ff86807b04917, 0xcd62ad6c1f44246b), W(0x025ff711b4bdea52, 0x266c005d0fef6e9e), W(0x027ff595625aa2ea, 0x8cd990c56667531f),
+    W(0x029ff3f1109e3ab1, 0xc0198e9d2736b2ad), W(0x02bff222bfa2f96e, 0x0e51f5a390623a3c), W(0x02dff0286f85c6d9, 0xafb98002cb9dddef),
+    W(0x02ffee0020664aa0, 0xf7f15a8a9399b39b), W(0x031feba7d2670c60, 0x5b5fb76edba69dbf), W(0x033fe91d85ad93a2, 0x468b5f377b074d5b),
+    W(0x035fe65f3a6287dc, 0xc578626dcd5b3b76), W(0x037fe36af0b1d06e, 0xf906119527815be2), W(0x039fe03ea8cab49e, 0x584e641aebe77316),
+    W(0x03bfdcd862dffb93, 0xbc06fa2af24729ac), W(0x03dfd9361f280c58, 0x31e3e8b4dd1f3301),
+};
+// cos (j/1024) * 2^127
+inline constexpr Wide Cos1024[32] = {
+    W(0x8000000000000000, 0x0000000000000000), W(0x7ffffc0000055555, 0x527d27d34d34d328), W(0x7ffff00000555554, 0x9f49f56f56f4db64),
+    W(0x7fffdc0001affff7, 0xe6667b3a8386e721), W(0x7fffc00005555527, 0xd27df7df7ba8158b), W(0x7fff9c000d0554a7, 0xb8e8664d1f4bd6b7),
+    W(0x7fff70001afffdf9, 0x99ae6db656203115), W(0x7fff3c003205503a, 0x1f9171917a80fa18), W(0x7fff0000555549f4, 0xa01a0196dada0c19),
+    W(0x7ffebc0088afe8ef, 0x1baf69bd66cde7e8), W(0x7ffe7000d05529ee, 0x3dbba2340acba3dd), W(0x7ffe1c0131050871, 0x5cdf5f55761495af),
+    W(0x7ffdc001afff7e66, 0x7b3a81930487d45f), W(0x7ffd5c02530483d6, 0x46cda5523edf945c), W(0x7ffcf00320540e88, 0x19fa12b6d1628dec),
+    W(0x7ffc7c041eae119d, 0xfc25cd50f2622e8c), W(0x7ffc000555527d28, 0xa28a03a5ef356722), W(0x7ffb7c06cc013db3, 0x71329e85efb79f7a),
+    W(0x7ffaf0088afa3bc8, 0x7c36301eedabdd76), W(0x7ffa5c0a9afd5b6c, 0x892e02b956bdb52e), W(0x7ff9c00d054a7b93, 0x10f68706cd345731),
+    W(0x7ff91c0fd3a1758a, 0x41c0e1e6f4c84baa), W(0x7ff8701310421c5f, 0x017ed981266a6456), W(0x7ff7bc16c5ec3c38, 0xf0b2e18c3f2a7dd4),
+    W(0x7ff7001affdf99ae, 0x6dae86977bcf24ae), W(0x7ff63c1fc9dbf110, 0x9849f8206c148055), W(0x7ff570253020f5af, 0x561ff13a75f17427),
+    W(0x7ff49c2b3f6e5115, 0x5759bf841aae2df5), W(0x7ff3c0320503a23c, 0x1c17a81d2d07dedb), W(0x7ff2dc398ea07cb7, 0xfa826a476112ae4b),
+    W(0x7ff1f041ea8467dc, 0x25931f500c05b541), W(0x7ff0fc4b276eddd6, 0xb49f3756839da0ea),
+};
+// pi / 4 * 2^192, the lowest limb first
+inline constexpr uint64_t Quarter[3] = {0x29024e088a67cc74, 0xc4c6628b80dc1cd1, 0xc90fdaa22168c234};
 
 } // namespace quick

@@ -1,6 +1,6 @@
 #pragma once
-// exp for up to 112 bits: 128 bits behind the point, two tables and a short series, with nothing rounded on the way and all errors counted at the
-// end. proofs/EdoxaProofs/Quick.lean proves it for the same steps, and proofs/check.sh compares the balls: change both together.
+// exp, sin and cos for up to 112 bits: 128 bits behind the point, tables and a short series, with nothing rounded on the way and all errors counted
+// at the end. proofs/EdoxaProofs/Quick.lean and QuickTrig.lean prove it for the same steps, and proofs/check.sh compares the balls: change both together.
 #include "ball128.h"
 #include "quick_tables.h"
 
@@ -54,6 +54,50 @@ inline bool exp(const Ball128 &x, int64_t p, Ball128 &z) {
     e = -e - 1;
   }
   return t >> 123 < 23 && ball128::rounded(expPart(t), false, (Wide)Error, e - 126, p + 8, z);
+}
+
+// sin u * 2^128 for u = U / 2^128 < 2^-10, with the terms up to u^9; wrong by less than 8
+inline Wide sinSmall(Wide U) {
+  const Wide v = high(U, U);
+  const Wide a = Inverses[1] - high(Inverses[3] - high(Inverses[5] - high(Inverses[7], v), v), v); // 1/3! - u^2/5! + u^4/7! - u^6/9!
+  return U - high(high(U, v), a);
+}
+
+// s = sin t * 2^126 and c = cos t * 2^126 for t = T / 2^128 < 26/32, wrong by less than Error
+inline void trigPart(Wide T, Wide &s, Wide &c) {
+  const Wide u = T & (((Wide)1 << 118) - 1), a = sinSmall(u), h = sinSmall(u >> 1), b = 2 * high(h, h); // b = 1 - cos u = 2 sin^2 (u/2)
+  const unsigned i = (unsigned)(T >> 123), j = (unsigned)(T >> 118) & 31;
+  const Wide s1 = high(Sin32[i], Cos1024[j]) + high(Cos32[i], Sin1024[j]), c1 = high(Cos32[i], Cos1024[j]) - high(Sin32[i], Sin1024[j]);
+  s = s1 - high(s1, b) + high(c1, a);
+  c = c1 - high(c1, b) - high(s1, a);
+}
+
+// Sine and cosine of the middle of the ball x, with p bits. False if x is not for this
+inline bool sinCos(const Ball128 &x, int64_t p, Ball128 &sine, Ball128 &cosine) {
+  const int l = ball64::length(x.m);
+  if (p > MostBits || !x.m || l + x.e > 20 || l + x.e < p - 118) { // a small angle has too few bits here
+    return false;
+  }
+  const int64_t s = x.e + 128; // |x| = N + F / 2^128, cut off
+  const uint64_t N = s <= 0 ? 0 : s >= 128 ? (uint64_t)(x.m << (s - 128)) : (uint64_t)(x.m >> (128 - s));
+  const Wide F = s <= -128 || s >= 128 ? 0 : s <= 0 ? x.m >> -s : x.m << s;
+  // the nearest number k of quarter turns, and what is left: at most a little more than pi / 4
+  const uint64_t k = (uint64_t)(((Wide)(N << 40 | (uint64_t)(F >> 88)) * 0xa2f9836e4e441529 + ((Wide)1 << 103)) >> 104);
+  const Wide a = (Wide)Quarter[0] * (2 * k), b = (Wide)Quarter[1] * (2 * k) + (uint64_t)(a >> 64),
+             c = (Wide)Quarter[2] * (2 * k) + (uint64_t)(b >> 64);
+  const Wide low = c << 64 | (uint64_t)b;
+  const uint64_t M = (uint64_t)(c >> 64);
+  const bool under = N < M || (N == M && F < low);
+  const Wide T = under ? low - F : F - low;
+  if ((under ? M - N - (low < F) : N - M - (F < low)) || T >> 123 >= 26) { // never
+    return false;
+  }
+  Wide u, v;
+  trigPart(T, u, v);
+  const bool turned = k & 1, first = turned ? false : under, second = turned ? !under : false; // (s, c), (c, -s), (-s, -c), (-c, s)
+  const bool half = k >> 1 & 1;
+  return ball128::rounded(turned ? v : u, (first != half) != x.neg, (Wide)Error, -126, p + 8, sine) &&
+         ball128::rounded(turned ? u : v, second != half, (Wide)Error, -126, p + 8, cosine);
 }
 
 } // namespace quick

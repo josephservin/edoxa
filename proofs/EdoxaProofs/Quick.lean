@@ -231,22 +231,24 @@ theorem tail_le {x : K} (x0 : 0 ≤ x) (x1 : x ≤ 1 / 1024) (n : Nat) : ∀ q, 
     unfold tail
     constructor <;> grind
 
+/-- The number F of the table for 1/q!. -/
+theorem inv_near {h : K} (u : Unit128 h) {F q : Nat} (a : F * fact q ≤ 2 ^ 128) (b : 2 ^ 128 ≤ (F + 1) * fact q) :
+    -h ≤ val h F - 1 / ((fact q : Int) : K) ∧ val h F - 1 / ((fact q : Int) : K) ≤ 0 := by
+  have p := cast_pos (K := K) (fact_pos q)
+  have a := val_mono u a
+  have b := val_mono u b
+  rw [val_all u, val_mul] at a b
+  rw [val_add, val_one] at b
+  generalize ((fact q : Int) : K) = f at *
+  have e : 1 / f * f = 1 := by rw [Field.div_mul_cancel]; grind
+  have r1 := le_of_mul (a := val h F) (b := 1 / f) p (by rw [e]; exact a)
+  have r2 := le_of_mul (a := 1 / f) (b := val h F + h) p (by rw [e]; exact b)
+  constructor <;> grind
+
 theorem horner_near {h : K} (u : Unit128 h) (U : Nat) (x1 : val h U ≤ 1 / 1024) (l : List Nat) :
     ∀ q, l ≠ [] → (∀ i, i < l.length → l.getD i 0 * fact (q + i) ≤ 2 ^ 128 ∧ 2 ^ 128 ≤ (l.getD i 0 + 1) * fact (q + i)) →
       -(5 * h) ≤ val h (horner U l) - tail (val h U) q (l.length - 1) ∧ val h (horner U l) - tail (val h U) q (l.length - 1) ≤ 5 * h := by
-  have first : ∀ F q : Nat, F * fact q ≤ 2 ^ 128 → 2 ^ 128 ≤ (F + 1) * fact q →
-      -h ≤ val h F - 1 / ((fact q : Int) : K) ∧ val h F - 1 / ((fact q : Int) : K) ≤ 0 := by
-    intro F q a b
-    have p := cast_pos (K := K) (fact_pos q)
-    have a := val_mono u a
-    have b := val_mono u b
-    rw [val_all u, val_mul] at a b
-    rw [val_add, val_one] at b
-    generalize ((fact q : Int) : K) = f at *
-    have e : 1 / f * f = 1 := by rw [Field.div_mul_cancel]; grind
-    have r1 := le_of_mul (a := val h F) (b := 1 / f) p (by rw [e]; exact a)
-    have r2 := le_of_mul (a := 1 / f) (b := val h F + h) p (by rw [e]; exact b)
-    constructor <;> grind
+  have first := fun F q => inv_near u (F := F) (q := q)
   have x0 := val_nonneg u U
   have hp := u.pos
   induction l with

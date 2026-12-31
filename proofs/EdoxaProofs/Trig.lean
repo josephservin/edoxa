@@ -7,7 +7,7 @@ its cosine the root of 1 - sin^2 r. The pieces are put together by the formulas 
 * `sinc_near`     what is missing after n terms of the series is no more than the last one, for 0 < x <= 1
 * `sin_small`     0 <= sin y <= y for 0 <= y <= 1
 * `near_angle`    an angle that is off by d <= 1 changes sine and cosine by no more than d
-* `sin_sound`, `cos_sound`   **if x is in the ball a, and `sin` (`cos`) of a gives a ball, then sin x (cos x) is in it**
+* `sinCosLong_sound`   **if x is in the ball a, and `sinCosLong` of a gives two balls, then sin x and cos x are in them**
 
 The theorems hold for every pair of functions with the formulas for sums, sin odd, cos even, cos 0 = 1, and the series of sin as its limit for
 0 < x <= 1 (`IsTrig`). pi is not needed.
@@ -89,19 +89,19 @@ def trigMiddle (x : Ball) (p : Int) : Result (Ball × Ball) :=
       let s ← add r.1 u w
       doubled k.toNat (if x.m < 0 then neg s else s) (← add r.2 u w) w
 
-/-- `sin_cos`. -/
-def sinCos (x : Ball) (p : Int) : Result (Ball × Ball) :=
+/-- From the middle z of the ball x to all of it. -/
+def trigRest (x : Ball) (z : Ball × Ball) (p : Int) : Result (Ball × Ball) :=
+  if x.r = 0 then .ok z else do
+    let s ← add z.1 { m := 0, r := x.r, e := x.e } p
+    let c ← add z.2 { m := 0, r := x.r, e := x.e } p
+    .ok (s, c)
+
+/-- `sin_cos`, for any number of bits. For few of them QuickTrig.lean has another way to the middle. -/
+def sinCosLong (x : Ball) (p : Int) : Result (Ball × Ball) :=
   if 0 < len x.r + x.e ∨ 1048576 < len x.m.natAbs + x.e then .error .tooFew
   else do
     let z ← trigMiddle x p
-    if x.r = 0 then .ok z
-    else
-      let s ← add z.1 { m := 0, r := x.r, e := x.e } p
-      let c ← add z.2 { m := 0, r := x.r, e := x.e } p
-      .ok (s, c)
-
-def sin (x : Ball) (p : Int) : Result Ball := do add (← sinCos x p).1 (lit 0) p
-def cos (x : Ball) (p : Int) : Result Ball := do add (← sinCos x p).2 (lit 0) p
+    trigRest x z p
 
 /-! ### Sine and cosine -/
 
@@ -552,14 +552,9 @@ theorem trigMiddle_sound (t : IsTrig sn cs) {x : Ball} {p : Int} (hp : 0 < p) {r
     have : (x.m : K) = ((x.m.natAbs : Int) : K) := by congr 1; omega
     rwa [show (x.m : K) * 2 ^ x.e = z * 2 ^ k.toNat by rw [this, e1, ← hz]; grind]
 
-theorem sinCos_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) {c : Ball × Ball}
-    (r : sinCos a p = .ok c) : Holds (sn x) c.1 ∧ Holds (cs x) c.2 := by
-  unfold sinCos at r
-  split at r
-  · cases r
-  next r1 =>
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have m := trigMiddle_sound t hp hz
+theorem trigRest_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (r1 : ¬ 0 < len a.r + a.e) (hx : Holds x a) {z c : Ball × Ball}
+    (m : Holds (sn ((a.m : K) * 2 ^ a.e)) z.1 ∧ Holds (cs ((a.m : K) * 2 ^ a.e)) z.2) (r : trigRest a z p = .ok c) :
+    Holds (sn x) c.1 ∧ Holds (cs x) c.2 := by
   have t1 : ((a.r : Int) : K) * 2 ^ a.e ≤ 1 := by
     have l := lt_len a.r
     have l0 := len_nonneg a.r
@@ -573,6 +568,7 @@ theorem sinCos_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (hp : 0 < p
   unfold Holds at hx
   rw [Ring.intCast_sub, Ring.intCast_add] at hx
   have d := near_angle t (x := (a.m : K) * 2 ^ a.e) (y := x) (t := ((a.r : Int) : K) * 2 ^ a.e) (by grind) (by grind) t1
+  unfold trigRest at r
   split at r
   · next r0 =>
     cases r
@@ -586,16 +582,14 @@ theorem sinCos_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (hp : 0 < p
     rw [show ∀ a b : K, a + (b - a) = b by grind] at hs hk
     exact ⟨hs, hk⟩
 
-/-- **The ball of `sin` holds sin x**, for each x in the ball it was given. -/
-theorem sin_sound (t : IsTrig sn cs) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : sin a p = .ok c) : Holds (sn x) c := by
+theorem sinCosLong_sound (t : IsTrig sn cs) {x : K} {a : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) {c : Ball × Ball}
+    (r : sinCosLong a p = .ok c) : Holds (sn x) c.1 ∧ Holds (cs x) c.2 := by
+  unfold sinCosLong at r
+  split at r
+  · cases r
+  next r1 =>
   obtain ⟨z, hz, r⟩ := bind_ok r
-  have := add_sound (sinCos_sound t hp hx hz).1 (lit_sound 0) r
-  rwa [Ring.intCast_zero, show sn x + 0 = sn x by grind] at this
-
-theorem cos_sound (t : IsTrig sn cs) {x : K} {a c : Ball} {p : Int} (hp : 0 < p) (hx : Holds x a) (r : cos a p = .ok c) : Holds (cs x) c := by
-  obtain ⟨z, hz, r⟩ := bind_ok r
-  have := add_sound (sinCos_sound t hp hx hz).2 (lit_sound 0) r
-  rwa [Ring.intCast_zero, show cs x + 0 = cs x by grind] at this
+  exact trigRest_sound t (by omega) hx (trigMiddle_sound t hp hz) r
 
 end
 end Edoxa.Ball

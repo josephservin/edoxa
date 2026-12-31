@@ -1,11 +1,13 @@
 -- sqrt, exp, log, sin, cos, arctan and pi from the runtime (runtime/functions.h) against the text of the library in Edoxa: the balls are the
--- same to the last bit, and both stop for the same reasons. For up to 112 bits exp has a way of its own (runtime/quick.h), which only has to give a
--- ball that meets the other one; exp_long is the way of the library. precise_open is lib/precise_reals.edoxa with its private names open (opened.sh makes it).
+-- same to the last bit, and both stop for the same reasons. For up to 112 bits exp, sin and cos have a way of their own (runtime/quick.h), which only
+-- has to give a ball that meets the other one; exp_long, sin_long and cos_long are the way of the library. precise_open is lib/precise_reals.edoxa with its private names open (opened.sh makes it).
 module functions_test.
 accumulate precise_open, integers, processes, lists.
 
 extern runtime {
     func exp_long  precise -> int -> precise = "edoxa_ball_exp_long".
+    func sin_long  precise -> int -> precise = "edoxa_ball_sin_long".
+    func cos_long  precise -> int -> precise = "edoxa_ball_cos_long".
     func exp_part  precise -> int -> precise = "edoxa_ball_exp_pieces".
     func sin_part  precise -> int -> precise = "edoxa_ball_sin_pieces".
     func cos_part  precise -> int -> precise = "edoxa_ball_cos_pieces".
@@ -41,21 +43,22 @@ same Op P X F G N :-
     ( A = B -> true ; print Op, nl, print P, nl, print X, nl, print A, nl, print B, nl ),
     ( A = is _ _ _ -> N = 1 ; N = 0 ).
 
--- The two ways of exp have a number in common, and stop for the same reasons
-type near  int -> precise -> o.
-near P X :-
-    A = answer_of P (z\ z = ball_exp X P), B = answer_of P (z\ z = exp_long X P),
+-- The two ways have a number in common, and stop for the same reasons
+type near  string -> int -> precise -> (precise -> o) -> (precise -> o) -> o.
+near Op P X F G :-
+    A = answer_of P F, B = answer_of P G,
     ( A = is M1 R1 E1, B = is M2 R2 E2, E = min E1 E2, abs (shift M1 (E1 - E) - shift M2 (E2 - E)) =< shift R1 (E1 - E) + shift R2 (E2 - E) -> true
     ; A = stopped W, B = stopped W -> true
-    ; print "exp, two ways", nl, print P, nl, print X, nl, print A, nl, print B, nl ).
+    ; print Op, print ", two ways", nl, print P, nl, print X, nl, print A, nl, print B, nl ).
 
 type rounds  int -> int -> list int -> list int -> o.
 rounds N S Ks Ls :-
     ( N = 0 -> Ls = Ks
     ; any S X S1, P = some_bits S1,
-      same "sqrt" P X (z\ z = ball_sqrt X P) (z\ z = sqrt_here X) A, same "exp" P X (z\ z = exp_long X P) (z\ z = exp_here X) B, near P X,
-      same "log" P X (z\ z = ball_log X P) (z\ z = log_here X) C, same "sin" P X (z\ z = ball_sin X P) (z\ z = sin_here X) D,
-      same "cos" P X (z\ z = ball_cos X P) (z\ z = cos_here X) E, same "arctan" P X (z\ z = ball_arctan X P) (z\ z = arctan_here X) F,
+      same "sqrt" P X (z\ z = ball_sqrt X P) (z\ z = sqrt_here X) A, same "exp" P X (z\ z = exp_long X P) (z\ z = exp_here X) B, near "exp" P X (z\ z = ball_exp X P) (z\ z = exp_long X P),
+      near "sin" P X (z\ z = ball_sin X P) (z\ z = sin_long X P), near "cos" P X (z\ z = ball_cos X P) (z\ z = cos_long X P),
+      same "log" P X (z\ z = ball_log X P) (z\ z = log_here X) C, same "sin" P X (z\ z = sin_long X P) (z\ z = sin_here X) D,
+      same "cos" P X (z\ z = cos_long X P) (z\ z = cos_here X) E, same "arctan" P X (z\ z = ball_arctan X P) (z\ z = arctan_here X) F,
       Ks = [K1, K2, K3, K4, K5, K6],
       rounds (N - 1) (next S1) [K1 + A, K2 + B, K3 + C, K4 + D, K5 + E, K6 + F] Ls ).
 -- The series by themselves, for numbers below 2^-A: one term too few is not seen in the results above

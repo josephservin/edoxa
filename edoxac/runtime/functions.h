@@ -217,7 +217,7 @@ void sinPieces(Big y, int64_t a, int64_t v, const With &o, Ball &s, Ball &c) {
     a = l;
   }
 }
-void sinCos(const Ball &x, int64_t p, Ball &sine, Ball &cosine) {
+void sinCosLong(const Ball &x, int64_t p, Ball &sine, Ball &cosine) { // sin_cos of the library
   const With all{p};
   const int64_t b = length(x.m) + x.e;
   if (lengthOf(x.r) + x.e > 0 || b > 1048576) {
@@ -276,6 +276,25 @@ Ball turnedOn(const Ball &y, const Ball &s, const Ball &c, const With &o) {
 }
 Ball middle(Ball b) { return exactly(std::move(b.m), b.e); }
 
+void sinCos(const Ball &x, int64_t p, Ball &sine, Ball &cosine) {
+  Ball128 a, s, c;
+  if (!isShort(p) || !shortOf(x, a) || lengthOf(x.r) + x.e > 0 || !quick::sinCos(a, p, s, c)) {
+    return sinCosLong(x, p, sine, cosine);
+  }
+  const Ball128 d{0, a.r, a.e, false};
+  Ball128 y, z;
+  if (!a.r) {
+    sine = longOf(s);
+    cosine = longOf(c);
+  } else if (ball128::add(s, d, false, p, y) && ball128::add(c, d, false, p, z)) {
+    sine = longOf(y);
+    cosine = longOf(z);
+  } else {
+    const With all{p};
+    sine = all.add(longOf(s), around(x.r, x.e));
+    cosine = all.add(longOf(c), around(x.r, x.e));
+  }
+}
 Ball arctanFormula(const Ball &x, const With &o) {
   return o.div(x, o.add(whole(1), o.mul(o.mul(o.div(whole(7), whole(25)), x), x)));
 }
@@ -355,18 +374,31 @@ Ball compute(char f, const Ball &x, int64_t p) {
   case 'l': return log(x, p);
   case 'a': return arctan(x, p);
   case 'p': return pi(p);
-  case 'T': { // e^t with its error by itself, t = X / 2^128, for the comparison with the proof
+  case 'T': case 'U': case 'V': { // e^t, sin t and cos t with the error by themselves, t = X / 2^128, for the comparison with the proof
     const Mag &m = x.m.m;
-    return longOf({quick::expPart((m.size() > 1 ? (Wide)m[1] << 64 : 0) | (m.empty() ? 0 : m[0])), quick::Error, -126, false});
+    const Wide t = (m.size() > 1 ? (Wide)m[1] << 64 : 0) | (m.empty() ? 0 : m[0]);
+    if (f != 'T') {
+      Wide s, c;
+      quick::trigPart(t, s, c);
+      return longOf({f == 'U' ? s : c, quick::Error, -126, false});
+    }
+    return longOf({quick::expPart(t), quick::Error, -126, false});
   }
   case 'P': return expPieces(magnitude(x), x.m.neg, x.e, p);
   }
   Ball s, c;
+  if (f == 'X' || f == 'Y') {
+    sinCosLong(x, p, s, c);
+    return With{p}.add(f == 'X' ? s : c, whole(0));
+  }
   if (f == 'S' || f == 'C') {
     sinPieces(magnitude(x), x.e, p + x.e, With{p}, s, c);
     return f == 'S' ? s : c;
   }
   sinCos(x, p, s, c);
+  if (f == 'x' || f == 'y') { // as arctan and pi use them
+    return f == 'x' ? s : c;
+  }
   return With{p}.add(f == 's' ? s : c, whole(0));
 }
 

@@ -13,6 +13,7 @@ import EdoxaProofs.Exp
 import EdoxaProofs.Quick
 import EdoxaProofs.Log
 import EdoxaProofs.Trig
+import EdoxaProofs.QuickTrig
 import EdoxaProofs.Arctan
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.Fits
