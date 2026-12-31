@@ -1334,6 +1334,55 @@ The Hilbert matrix with 40 rows gains too (10.7 ms, iRRAM 13.5). All of `creal` 
 
 *Checks:* `tests/raw_test.cc` (by hand, after each change of `raw.h` or `trial.h`) compares both files with the old functions: 2.5 million sums and products, every word and every stop the same, and 3 million trial operations with about the same number and error. Ten deliberate mistakes are noticed. It found one in the first version: 1 ± 2^-40 became 1 ± 1 when a trial was handed to a function of the library, which would have spoilt the guess.
 
+### The functions with few places
+
+*Status: designed 2026-12-31 with a prototype of `exp` ([quick.h](dokumentation/prototypes/quick_functions/quick.h)); not built. Asked for by the user after the comparison with Arb.*
+
+**Where it stands.** Nanoseconds for one call, in a sum of 1,000 of them with `creal` (less than 100 of these are for the sum), and in Arb by itself with 96 bits:
+
+| | 10 places | 20 places | 50 places | Arb |
+|---|---:|---:|---:|---:|
+| `exp` | 1,480 | 4,750 | 6,440 | 190 |
+| `sin` | 2,080 | 10,600 | 12,400 | 190 |
+| `log` | 4,690 | 11,800 | 15,700 | 220 |
+| `arctan` | 10,300 | 22,100 | 32,500 | 210 |
+
+**Where the time goes.** Binary splitting is for long numbers. Here it works with dozens of numbers of one or two limbs, and each is an object with its own rounding. `log` and `arctan` call `exp` or `sin` and `cos` several times over, with more bits each time.
+
+**The idea.** For up to 112 bits: fixed point with 128 bits, a table and a short series. No object is made and nothing is rounded on the way; all errors together are bounded once, at the end.
+
+- *`exp`:* x = k log 2 + i/32 + j/1024 + u with u < 2^-10. Two tables (24 and 32 numbers) and 11 terms of the series.
+- *`sin`, `cos`:* the same with π/2 in place of log 2, and tables of both. The two together, since each needs the other.
+- *`log`:* x = 2^k m; m times two numbers from a table is 1 + u with a small u, and the logarithms of these two are in a table. Then a series.
+- *`arctan`:* the direction (1, x) is turned back by i/32 and j/1024, which takes products only; then one division and a series. For |x| > 1 it is π/2 minus that of 1/x.
+
+What does not fit goes the way of today: more bits, an error above 1/4, a large argument, or one so close to 0 that too few bits would be left.
+
+**The prototype** of `exp`: 42 ns for one, in Arb 190. 386,000 random results with 40 to 112 bits, compared with Arb: none lies outside of its ball. In a sum with 20 places 4,750 → 514 ns, `log` through it 11,800 → 6,760. Simpson's rule, ms:
+
+| Double pieces | today | prototype | FLINT |
+|---|---:|---:|---:|
+| 10 | 0.20 | 0.11 | 0.08 |
+| 100 | 1.03 | 0.23 | 0.13 |
+| 1,000 | 9.1 | 1.65 | 0.86 |
+
+With 50 places nothing is gained, since the run then needs more than 120 bits. A second step with 256 bits would help there.
+
+**What must not be lost: the proof.** `exp`, `sin`, `cos`, `log` and `arctan` are proved sound today, for a model that gives the same balls. A new way gives other balls, so it needs its own proof:
+
+1. the product of the upper halves is too small by less than 3 units, never too large;
+2. the rest of the series after 11 terms (there is such a lemma in `Exp`);
+3. the sum of all errors, for `exp` below 32 units;
+4. the tables: each number is checked by the kernel against the proved `exp`, `sin`, `log` and `arctan` with more bits, so nobody has to believe a program that wrote them.
+
+**Steps**
+
+1. `exp` in `runtime/quick.h`, called by `functions::exp`; with the model and the proof.
+2. `sin` and `cos`; then `log`; then `arctan`, each with model and proof.
+3. The same with 256 bits, for 30 to 65 places, if the first two steps give what the prototype says.
+
+**Checks.** Each function against Arb on random balls, also at the borders of the tables and next to multiples of log 2 and π/2; the model against the runtime, bit by bit, as `proofs/check.sh` does for the others; the race; deliberate mistakes in the tables, the reduction and the error.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*
