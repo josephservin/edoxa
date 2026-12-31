@@ -3192,6 +3192,14 @@ public:
                                                                           {"edoxa_big_gt", CmpInst::ICMP_SGT},
                                                                           {"edoxa_big_le", CmpInst::ICMP_SLE},
                                                                           {"edoxa_big_ge", CmpInst::ICMP_SGE}};
+    if (Name == "edoxa_big_of_int") { // the cell of an int is a short integer
+      Function *F = Function::Create(C.getFunctionType(), Function::InternalLinkage, "edoxa.inline." + Name, TheModule.get());
+      F->addFnAttr(Attribute::AlwaysInline);
+      IRBuilder<> B(BasicBlock::Create(TheContext, "entry", F));
+      B.CreateStore(B.CreateCall(boxInt(), {F->getArg(0)}), F->getArg(1));
+      B.CreateRet(B.getInt32(1));
+      return F;
+    }
     auto Op = Operations.find(Name);
     auto Cmp = Comparisons.find(Name);
     if (Op == Operations.end() && Cmp == Comparisons.end()) {

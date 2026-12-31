@@ -319,6 +319,11 @@ bool isBig(const edoxaTerm *t) {
 bool isNegativeBig(edoxaTerm *t) { return isBig(t) && strView(bytesOf(t)).back() == 1; } // of a long one
 std::string showBig(edoxaTerm *t) { return decimal(get(t)); }
 
+// The cell of an int is a short integer. Compiled code makes it itself (inlineInteger in codegen.cc)
+EDOXA_FN edoxa_big_of_int_n(int64_t i, edoxaTerm **out) {
+  *out = edoxa_int(i);
+  return 1;
+}
 EDOXA_FN edoxa_big_of_int(edoxaTerm **a) {
   edoxaTerm *t = deref(a[0]);
   return ret(a[1], ofInt(edoxa_int_value(t)));

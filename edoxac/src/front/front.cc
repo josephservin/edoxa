@@ -1220,7 +1220,7 @@ public:
   static bool nativeRuntime(const std::string &Sym) {
     static const std::set<std::string> S = {"edoxa_str_length", "edoxa_str_sub", "edoxa_str_index",
                                             "edoxa_str_index_from", "edoxa_str_byte",
-                                            "edoxa_big_add", "edoxa_big_sub", "edoxa_big_mul",
+                                            "edoxa_big_of_int", "edoxa_big_add", "edoxa_big_sub", "edoxa_big_mul",
                                             "edoxa_big_div", "edoxa_big_mod", "edoxa_big_lt",
                                             "edoxa_big_gt", "edoxa_big_le", "edoxa_big_ge",
                                             "edoxa_creal_add", "edoxa_creal_sub", "edoxa_creal_mul",

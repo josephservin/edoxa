@@ -1,0 +1,34 @@
+-- big N makes the cell of an int and calls nothing (inlineInteger in codegen.cc). Numbers in and out of the table of small ones, both ends of the
+-- int, the other direction, and results that are long.
+module big_of_int_test.
+accumulate integers, lists.
+
+type back  int -> o.
+back N :- X = big N, big_to_int X M, ( M = N -> print "same " ; print "bad " ), print X, print " ", print (X * X), print " ",
+  ( big N = X -> print "equal " ; print "bad " ), ( N > 0, big N = big (N - 1) -> print "bad" ; print "other" ), nl.
+
+-- the number is given, or the result
+type is_big  integer -> int -> o.
+is_big X N :- big N = X.
+type yes  o -> o.
+yes G :- ( once G -> print "yes " ; print "no " ).
+
+type scaled  int -> integer -> o.
+scaled N (big N * 10000000000000).
+func up  int -> int -> list integer.
+up K N = ( if K > N then nil else big K :: up (K + 1) N ).
+func total  list integer -> integer -> integer.
+total nil S = S.
+total (X :: L) S = total L (S + X).
+func factorial  int -> integer -> integer.
+factorial N R = ( if N = 0 then R else factorial (N - 1) (R * big N) ).
+
+type main  o.
+main :-
+  Top = 9223372036854775807,
+  back 0, back 255, back 1023, back 1024, back (~ 256), back (~ 257), back 5000000000, back Top, back (~ Top - 1),
+  yes (is_big (big 5 + big 2) 7), yes (is_big (big 2 ^ 70) 7), yes (is_big (big Top + 1) Top), yes (is_big (big 3) 4), nl,
+  map scaled [~ 1, 0, 1, 3000000] L, print L, nl,
+  print (big Top + 1), print " ", print (big (~ Top - 1) - 1), print " ", print (big Top * big Top), nl,
+  print (total (up (~ 300) 2000) 0), nl,
+  print (factorial 40 1), nl.
