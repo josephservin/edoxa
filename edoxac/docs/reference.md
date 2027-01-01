@@ -2636,7 +2636,7 @@ main :- X = ratio 1 3 + 1 / 6, print X, nl.          -- 1/2
   `X = 1 / 3` it is an error. An `int` in a variable is not turned into a `rational` by itself: write `X + ratio N 1`, not `X + N`.
 - The numbers above and below the line can grow with every operation: for exact results, not for
   long numerical work.
-- `examples/land_survey.edoxa` shows where they matter: on which side of a line a point is, whether it is in a parcel, and by how much two parcels overlap.
+- `examples/land_survey.edoxa` shows where they matter: on which side of a line a point is, whether it is in a parcel, and by how much two parcels overlap. `examples/money.edoxa` splits payments and pays back a loan so that every cent is accounted for, and `examples/elections.edoxa` divides seats between parties and tells where lots must be drawn.
 
 ### 14.15 Real numbers without rounding
 
@@ -3030,6 +3030,8 @@ below_on [0, 1] (x\ x * (1 - x)) (249 / 1000) (1 / 10000) E1,  print E1, nl     
 | `least [A, B] F`, `greatest [A, B] F` | a `creal`: the least or the greatest value of F from A to B, to as many places as are asked for |
 | `least_on [A, B] F Eps Lo T` | F x >= Lo for all x from A to B, and F T =< Lo + Eps |
 | `greatest_on [A, B] F Eps Hi T` | F x =< Hi for all x, and F T >= Hi - Eps |
+| `least_over [[A, B], [C, D], ...] F`, `greatest_over` | the same as `least` and `greatest` for a function of several numbers; F gets the list of them |
+| `least_in [[A, B], [C, D], ...] F Eps Lo [T, U, ...]`, `greatest_in` | the same as `least_on` and `greatest_on`, with one place for each interval |
 | `zeros [A, B] F Tol` | a `list creal`: all x from A to B with F x = 0, from the left. An error if something is unclear |
 | `zeros_on [A, B] F Tol Zs` | the same as a list of `zero_at X` and `unclear P Q`. Nothing is known from P to Q |
 
@@ -3058,8 +3060,9 @@ A, B, D, Tol, Eps, Lo, Hi and T are `rational`, A =< B, Tol > 0 and Eps > 0. F i
 - **A zero close to A or B** may be listed though it lies outside by less than Tol: whether sin x = 0 just at 0 or a hair beside it cannot be told. So `zeros [0, 4] sin Tol` has 0 and π.
 - For F X = Y take the zeros of F X - Y. While `inverse` takes the caller's word that F rises or falls, `zeros` proves it, and finds all X if there are several.
 - **Several numbers.** F takes a list, as `bowl Xs = X ^ 2 + Y ^ 2 - X * Y :- Xs = [X, Y].`; then `above_in [[-1, 1], [-1, 1]] bowl (-1/100) (1/1000) E` gives `everywhere`. Always the interval that makes F most uncertain is cut in two, and the
-  place that is found is the first one that the search meets: neither the worst nor always the one with the least x. The number of pieces grows quickly with the number of arguments: two or three are realistic, and after a million pieces there is an error. `least` is for one number only.
-- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle, also if each joint is off by up to a tenth of a degree at any moment. That the answers of `above_on`, `above_in`, `least_on` and `least` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards. So is that the search of `above_on` and `above_in` ends (`proofs/EdoxaProofs/BoxEnds.lean`), if F has a value everywhere on the piece; but for the limits below, and not if a tested number may be exactly a bound of its test where only one of the two answers gives a value above D. That `zeros_on` misses no zero and lists none that is not one is proved in `proofs/EdoxaProofs/Zeros.lean`.
+  place that is found is the first one that the search meets: neither the worst nor always the one with the least x. The number of pieces grows quickly with the number of arguments: two or three are realistic, and after a million pieces there is an error. For `least_over` and `least_in` the limit is 100,000, as for one number.
+- **The least value of several numbers** is found fast where it lies at a single place, inside or on the edge: 30 places take some hundredths of a second for two numbers, half a second for a function of three. It is not found, and there is an error, where F is nearly least along a whole line; so for an F with a test whose least values lie all along the bound of this test.
+- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle, also if each joint is off by up to a tenth of a degree at any moment. That the answers of `above_on`, `above_in`, `least_on`, `least_in`, `least` and `least_over` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards. So is that the search of `above_on` and `above_in` ends (`proofs/EdoxaProofs/BoxEnds.lean`), if F has a value everywhere on the piece; but for the limits below, and not if a tested number may be exactly a bound of its test where only one of the two answers gives a value above D. That `zeros_on` misses no zero and lists none that is not one is proved in `proofs/EdoxaProofs/Zeros.lean`.
 
 ### 14.20 Polynomials and their real roots
 

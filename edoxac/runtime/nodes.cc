@@ -847,22 +847,18 @@ template <class E> struct BoxWalk {
   int64_t most = -1;       // of several arguments: the one whose piece makes Root most uncertain, if the slopes tell
   bool slopes;             // also those, and the values in the place m
   std::unordered_map<Node *, Slope> known;
+  std::vector<Node *> order;                         // those with a slope, operands first
+  std::unordered_map<Node *, std::optional<Box>> turned; // see box::slopeOf
   std::unordered_map<Node *, std::vector<Box>> more; // the slopes for the second argument and those after it; none for a number that is fixed
 
-  // The argument is in [A, B], and m is C
-  BoxWalk(Node *V, edoxaTerm *A, edoxaTerm *B, edoxaTerm *C) : vars{V}, slopes(C) {
-    known.reserve(128);
-    const E one = box::power(0, E{});
-    known[V] = {{boxOf(A, E{}).lo, boxOf(B, E{}).hi}, C ? boxOf(C, E{}) : Box{}, {one, one}, false, slopes};
-  }
-  // m is any place of [A, B] too. So the slopes hold for each two places, as a derivative would
+  // One argument, in [A, B], and m is any place of it too. So the slopes hold for each two places, as a derivative would
   BoxWalk(Node *V, edoxaTerm *A, edoxaTerm *B) : vars{V}, slopes(true) {
     known.reserve(128);
     const E one = box::power(0, E{});
     const Box all{boxOf(A, E{}).lo, boxOf(B, E{}).hi};
     known[V] = {all, all, {one, one}, false, true};
   }
-  // The same for a list of terms span V A B. m is in the middle of all pieces
+  // A list of terms span V A B. m is in the middle of all pieces
   BoxWalk(edoxaTerm *spans, bool withSlopes) : slopes(withSlopes) {
     known.reserve(128);
     const E one = box::power(0, E{}), half = box::power(-1, E{});
@@ -943,20 +939,42 @@ template <class E> struct BoxWalk {
         if (!value(op, same, x.c, y.c, z.c) || !box::fits(z.c)) {
           z.c = z.v; // m is a number of the piece too
         }
-        z.known = x.known && y.known && box::slopeOf(op, same, x, y, z, z.s) && box::fits(z.s);
-        if (vars.size() > 1 && z.known) {
-          std::vector<Box> all(vars.size() - 1);
-          for (size_t i = 0; i < all.size() && z.known; i++) {
-            const Slope xi = withSlope(x, N, 0, i), yi = two && !same ? withSlope(y, N, 1, i) : xi;
-            z.known = box::slopeOf(op, same, xi, yi, z, all[i]) && box::fits(all[i]);
-          }
-          if (z.known) {
-            more[N] = std::move(all);
-          }
-        }
+        order.push_back(N);
+        slopeAt(N, op, same, x, y, z);
       }
     }
     return true;
+  }
+  // z.s and those of the further arguments
+  void slopeAt(Node *N, char op, bool same, const Slope &x, const Slope &y, Slope &z) {
+    const bool two = N->operation().arity > 1;
+    std::optional<Box> *const t = op == 's' || op == 'c' ? &turned[N] : nullptr;
+    z.known = x.known && y.known && box::slopeOf(op, same, x, y, z, z.s, t) && box::fits(z.s);
+    if (vars.size() > 1 && z.known) {
+      std::vector<Box> all(vars.size() - 1);
+      for (size_t i = 0; i < all.size() && z.known; i++) {
+        const Slope xi = withSlope(x, N, 0, i), yi = two && !same ? withSlope(y, N, 1, i) : xi;
+        z.known = box::slopeOf(op, same, xi, yi, z, all[i], t) && box::fits(all[i]);
+      }
+      if (z.known) {
+        more[N] = std::move(all);
+      }
+    }
+  }
+  // After run: m is any place of the pieces from now on, so that the slopes hold for each two places. The values stay
+  Slope anywhere(Node *Root) {
+    for (Node *V : vars) {
+      known[V].c = known[V].v;
+    }
+    for (Node *N : order) {
+      const Operation &O = N->operation();
+      const bool two = O.arity > 1, same = two && !N->isPacked(0) && !N->isPacked(1) && N->at(0) == N->at(1);
+      Slope &z = known[N];
+      z.c = z.v;
+      const Slope x = operand(N, 0), y = two && !same ? operand(N, 1) : x;
+      slopeAt(N, O.simple ? O.simple : O.first, same, x, y, z);
+    }
+    return known[Root];
   }
   // False if an operation says nothing, or if a number is missing
   bool run(Node *Root, Slope &z) {
@@ -1053,11 +1071,20 @@ template <class E> edoxaTerm *rationalEnd(const E &x) {
   }
 }
 constexpr int64_t MostRational = 1 << 20; // the exponent of an end that is given as a rational
-template <class E> bool boxEnds(edoxaTerm **a) {
-  BoxWalk<E> W(nodeArg(a[1]), a[2], a[3], a[4]);
+// The slopes of Root: bit 2 i: for the argument i it is nowhere below 0; bit 2 i + 1: nowhere above
+template <class E> int64_t sidesOf(BoxWalk<E> &W, Node *Root, const box::Slope<E> &z) {
+  int64_t sides = 0;
+  for (size_t i = 0; !z.fixed && z.known && i < W.vars.size() && i < 31; i++) {
+    const box::BoxOf<E> &s = i ? W.more[Root][i - 1] : z.s;
+    sides |= (int64_t)(box::sign(s.lo) >= 0 ? 1 : box::sign(s.hi) <= 0 ? 2 : 0) << (2 * i);
+  }
+  return sides;
+}
+template <class E> bool boxLeast(edoxaTerm **a) {
+  Node *const Root = nodeArg(a[0]);
+  BoxWalk<E> W(a[1], true);
   box::Slope<E> z;
   int64_t code = 0;
-  Node *const Root = nodeArg(a[0]);
   if (!W.run(Root, z)) {
     code = W.missing ? 5 : 4;
   } else {
@@ -1067,14 +1094,17 @@ template <class E> bool boxEnds(edoxaTerm **a) {
   }
   if (code) {
     edoxaTerm *const zero = fractionTerm(0, 1);
-    return edoxa_unify(a[6], edoxa_int(code)) && edoxa_unify(a[7], zero) && edoxa_unify(a[8], zero) && edoxa_unify(a[9], zero) &&
-           edoxa_unify(a[10], edoxa_int(0)) && edoxa_unify(a[11], (W.missing ? W.missing : Root)->term());
+    return edoxa_unify(a[3], edoxa_int(code)) && edoxa_unify(a[4], zero) && edoxa_unify(a[5], zero) && edoxa_unify(a[6], zero) && edoxa_unify(a[7], edoxa_int(0)) &&
+           edoxa_unify(a[8], edoxa_int(-1)) && edoxa_unify(a[9], (W.missing ? W.missing : Root)->term());
   }
   const E width = box::add(z.c.hi, box::minus(z.c.lo), true);
-  const int64_t slope = z.fixed || !z.known ? 0 : box::sign(z.s.lo) >= 0 ? 1 : box::sign(z.s.hi) <= 0 ? -1 : 0;
-  return edoxa_unify(a[6], edoxa_int(0)) && edoxa_unify(a[7], rationalEnd(z.v.lo)) && edoxa_unify(a[8], rationalEnd(z.c.hi)) &&
-         edoxa_unify(a[9], std::abs(width.e) > MostRational ? fractionTerm(width.e < 0 ? 0 : ShortEnd - 1, 1) : rationalEnd(width)) &&
-         edoxa_unify(a[10], edoxa_int(slope)) && edoxa_unify(a[11], Root->term());
+  int64_t sides = sidesOf(W, Root, z);
+  if (sides) { // those for each two places are wider: so only then
+    sides = sidesOf(W, Root, W.anywhere(Root));
+  }
+  return edoxa_unify(a[3], edoxa_int(0)) && edoxa_unify(a[4], rationalEnd(z.v.lo)) && edoxa_unify(a[5], rationalEnd(z.c.hi)) &&
+         edoxa_unify(a[6], std::abs(width.e) > MostRational ? fractionTerm(width.e < 0 ? 0 : ShortEnd - 1, 1) : rationalEnd(width)) &&
+         edoxa_unify(a[7], edoxa_int(sides)) && edoxa_unify(a[8], edoxa_int(W.most)) && edoxa_unify(a[9], Root->term());
 }
 // 1 Root rises from A to B, 2 it falls, 0 not known, 4 and 5 as in box_tells
 template <class E> int64_t boxWay(edoxaTerm **a, Node *&missing) {
@@ -1094,9 +1124,10 @@ EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) { return tellsWith(a, false); }
 // box_answers: the same for rtest L R Root, without W. 1 and 2: this answer is right for all Var, and the other one for none. 3: both are right for all. 6: 1 is right for
 // all, and the other one may be for some; 7: the same with 2. 0, 4 and 5 as above
 EDOXA_FN edoxa_node_box_answers(edoxaTerm **a) { return tellsWith(a, true); }
-// box_ends Root Var A B M Bits Code Lo Hi W S N: Code 0: Root >= Lo for all Var in [A, B], and Root =< Hi for Var = M; W is how far Lo and Hi would be
-// apart for M alone; S is 1 if Root is nowhere smaller right of M than in M, -1 if nowhere smaller left of it, else 0. Or 4 or 5 as above
-EDOXA_FN edoxa_node_box_ends(edoxaTerm **a) { return isLong(a[5]) ? boxEnds<box::LongEnd>(a) : boxEnds<box::End>(a); }
+// box_least Root Spans Bits Code Lo Hi W Sides Cut N: Code 0: Root >= Lo on the whole box, and Root =< Hi in its middle; W is how far Lo and Hi would be apart
+// for the middle alone. Sides: bit 2 i is set if Root nowhere falls when only the argument i grows, wherever the others are; bit 2 i + 1: if it nowhere
+// rises. Cut: as W of box_tells. Or 4 or 5 as above
+EDOXA_FN edoxa_node_box_least(edoxaTerm **a) { return isLong(a[2]) ? boxLeast<box::LongEnd>(a) : boxLeast<box::End>(a); }
 
 // box_way Root Var A B Bits Code N: Code 1: for all x < y in [A, B] the number for Var = x is below the one for y; 2: above it; 0: not known. Or 4 or 5 as above
 EDOXA_FN edoxa_node_box_way(edoxaTerm **a) {

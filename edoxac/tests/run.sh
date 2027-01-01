@@ -74,6 +74,8 @@ again zeros_test --workers 8 --quantum 100
 again several_numbers_test --gc-stress
 again several_numbers_test --workers 8 --quantum 100
 again least_test --workers 8 --quantum 100
+again least_over_test --gc-stress
+again least_over_test --workers 8 --quantum 100
 again creals_test --gc-stress
 again creals_small_test --gc-stress
 again creals_quick_test --gc-stress

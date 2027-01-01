@@ -316,9 +316,9 @@ extern runtime {
     private type box_tells  creal_node -> list span -> rational -> rational -> int -> int -> creal_node -> int -> o = "edoxa_node_box_tells".
     -- box_answers: the same for rtest L R N. 1, 2: only this answer is right, for all; 3 both are, for all; 6 the 1 is for all, the 2 perhaps for some; 7 the other way round
     private type box_answers  creal_node -> list span -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_answers".
-    -- box_ends N V A B M Bits Code Lo Hi W S K: N >= Lo for all V from A to B; for V = M it is =< Hi, and known up to W. S = 1: nowhere
-    -- smaller on the right of M than in M; ~1: on the left; 0: not known. Code 0, or 4 or 5 as above
-    private type box_ends  creal_node -> creal_node -> rational -> rational -> rational -> int -> int -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_ends".
+    -- box_least N Ss Bits Code Lo Hi W S Cut K: N >= Lo for all numbers of the spans; in the middle it is =< Hi, and known up to W. Bit 2 i of S: N nowhere
+    -- falls when V number i grows, wherever the others are; bit 2 i + 1: it nowhere rises. Cut: the span to be cut, as W of box_tells. Code 0, or 4 or 5 as above
+    private type box_least  creal_node -> list span -> int -> int -> rational -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_least".
     -- box_way N V A B Bits Code K: 1: N rises with V from A to B, 2 it falls, 0 not known; 4 or 5 as above
     private type box_way  creal_node -> creal_node -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_way".
 }
@@ -403,7 +403,7 @@ pieces Name F G L R Ss Depth Many Most C C1 Ts :-
     ; K = 6, once (corner Ss Cs, code_on Name F G L R Cs Bits 1 _) -> Ts = lefts Cs, C1 = C + 1
     ; Depth >= Most -> undecided_near Name (middles Ss)
     ; C > 1000000 -> error (Name ^ ": more than 1000000 pieces near " ^ shown (middles Ss) ^ ": there are too many arguments, or the tolerance is too small")
-    ; cut_in Ss ( if (W < 0 ; Depth mod 8 = 7) then widest Ss 0 0 0 else W ) Ss1 Ss2, pieces Name F G L R Ss1 (Depth + 1) Many Most C C2 Ts1,
+    ; cut_in Ss (to_cut Ss W Depth) Ss1 Ss2, pieces Name F G L R Ss1 (Depth + 1) Many Most C C2 Ts1,
       ( Ts1 = [] -> pieces Name F G L R Ss2 (Depth + 1) Many Most C2 C1 Ts ; Ts = Ts1, C1 = C2 ) ).
 -- The corners of a piece, as pieces that are a point: an answer of a test that is right for some of its numbers mostly is so in a corner
 private type corner  list span -> list span -> o.
@@ -413,12 +413,16 @@ private func lefts  list span -> list rational.
 lefts [] = [].
 lefts [span _ A _ | Ss] = [A | lefts Ss].
 private func middles  list span -> list rational.
-middles [] = [].
-middles [span _ A B | Ss] = [(A + B) / 2 | middles Ss].
+middles Ss = Ms :- ( Ss = [span _ A B | Ss1] -> Ms = [(A + B) / 2 | middles Ss1] ; Ms = [] ). -- so there is plainly one solution: else `level` would keep its place for another
 private type cut_in  list span -> int -> list span -> list span -> o.
 cut_in [S | Ss] W Ls Rs :-
     ( W = 0 -> S = span V A B, M = (A + B) / 2, Ls = [span V A M | Ss], Rs = [span V M B | Ss]
     ; cut_in Ss (W - 1) Ls1 Rs1, Ls = [S | Ls1], Rs = [S | Rs1] ).
+-- The span that is cut: W, if it is known and has a length; but every eighth time the widest
+private func to_cut  list span -> int -> int -> int.
+to_cut Ss W Depth = ( if W >= 0, Depth mod 8 < 7, has_length Ss W then W else widest Ss 0 0 0 ).
+private type has_length  list span -> int -> o.
+has_length [span _ A B | Ss] W :- ( W = 0 -> A < B ; has_length Ss (W - 1) ).
 -- widest Ss I W J: the longest span, where the spans before number I were at most W long, and J is the one of these
 private func widest  list span -> int -> rational -> int -> int.
 widest Ss I W J = N :- ( Ss = [span _ A B | Rest] -> ( B - A > W -> N = widest Rest (I + 1) (B - A) I ; N = widest Rest (I + 1) W J ) ; N = J ).
@@ -455,100 +459,127 @@ followed [B | As] A = [B | followed As A].
 -- pieces that may hold it are cut in two. Hi is the least value found so far, in T, and a piece that is nowhere below Hi - Eps may go
 type least_on  list rational -> (creal -> creal) -> rational -> rational -> rational -> o.
 repeats least_on.
-least_on Ab F Eps Lo T :- on_one "least_on" Ab F Eps V G, least_of "least_on" F V G Ab Eps Lo T.
+least_on Ab F Eps Lo T :- least_for "least_on" [Ab] (of_one F) Eps Lo [T].
 -- greatest_on [A, B] F Eps Hi T: F x =< Hi for all x, and F T >= Hi - Eps
 type greatest_on  list rational -> (creal -> creal) -> rational -> rational -> rational -> o.
 repeats greatest_on.
-greatest_on Ab F Eps Hi T :- on_one "greatest_on" Ab (x\ ~ (F x)) Eps V G, least_of "greatest_on" (x\ ~ (F x)) V G Ab Eps Lo T, Hi = ~ Lo.
+greatest_on Ab F Eps Hi T :- least_for "greatest_on" [Ab] (of_one (x\ ~ (F x))) Eps Lo [T], Hi = ~ Lo.
+-- The same for a function of several numbers: least_in [[A, B], [C, D], ...] F Eps Lo [T, U, ...], where F gets the list [X, Y, ...]
+type least_in  list (list rational) -> (list creal -> creal) -> rational -> rational -> list rational -> o.
+repeats least_in.
+least_in Abs F Eps Lo Ts :- least_for "least_in" Abs F Eps Lo Ts.
+type greatest_in  list (list rational) -> (list creal -> creal) -> rational -> rational -> list rational -> o.
+repeats greatest_in.
+greatest_in Abs F Eps Hi Ts :- least_for "greatest_in" Abs (xs\ ~ (F xs)) Eps Lo Ts, Hi = ~ Lo.
 -- least [A, B] F: the least value of F there, if F gives one number for each x, whichever answers its tests get
 func least  list rational -> (creal -> creal) -> creal.
 repeats least.
-least Ab F = least_named "least" Ab F.
+least Ab F = least_named "least" [Ab] (of_one F).
 func greatest  list rational -> (creal -> creal) -> creal.
 repeats greatest.
-greatest Ab F = ~ (least_named "greatest" Ab (x\ ~ (F x))).
-private func least_named  string -> list rational -> (creal -> creal) -> creal.
+greatest Ab F = ~ (least_named "greatest" [Ab] (of_one (x\ ~ (F x)))).
+-- least_over [[A, B], [C, D], ...] F: the same for a function of several numbers
+func least_over  list (list rational) -> (list creal -> creal) -> creal.
+repeats least_over.
+least_over Abs F = least_named "least_over" Abs F.
+func greatest_over  list (list rational) -> (list creal -> creal) -> creal.
+repeats greatest_over.
+greatest_over Abs F = ~ (least_named "greatest_over" Abs (xs\ ~ (F xs))).
+private func least_named  string -> list (list rational) -> (list creal -> creal) -> creal.
 repeats least_named.
-least_named Name Ab F = X :-
-    on_one Name Ab F one V G,
-    X = limit (n\ least_within Name F V G Ab (ratio 1 2 ^ n)).
-private func least_within  string -> (creal -> creal) -> creal_node -> graph -> list rational -> rational -> creal.
+least_named Name Abs F = X :-
+    some_box Name Abs F one Ss G,
+    X = limit (n\ least_within Name F G Ss (ratio 1 2 ^ n)).
+private func least_within  string -> (list creal -> creal) -> graph -> list span -> rational -> creal.
 repeats least_within.
-least_within Name F V G Ab Eps = creal_ratio (Lo + Eps / 2) :- least_of Name F V G Ab Eps Lo _.
+least_within Name F G Ss Eps = creal_ratio (Lo + Eps / 2) :- least_of Name F G Ss Eps Lo _.
+private type least_for  string -> list (list rational) -> (list creal -> creal) -> rational -> rational -> list rational -> o.
+repeats least_for.
+least_for Name Abs F Eps Lo Ts :- some_box Name Abs F Eps Ss G, least_of Name F G Ss Eps Lo0 Ts0, Lo = Lo0, Ts = Ts0.
+-- The arguments with their intervals, and the graph G
+private type some_box  string -> list (list rational) -> (list creal -> creal) -> rational -> list span -> graph -> o.
+repeats some_box.
+some_box Name Abs F Tol Ss G :-
+    ( Abs = [] -> error (Name ^ ": there is no interval") ; true ), surely_order Name Tol, spans_of Name Abs Ss, applied F (arguments Ss) G.
 -- The argument V and the graph G
 private type on_one  string -> list rational -> (creal -> creal) -> rational -> creal_node -> graph -> o.
 repeats on_one.
-on_one Name Ab F Tol V G :-
-    ( Ab = [A, B], A =< B -> true ; error (Name ^ no_interval) ), surely_order Name Tol, V = new_argument argument, applied (of_one F) [made V] G.
+on_one Name Ab F Tol V G :- some_box Name [Ab] (of_one F) Tol [span V _ _] G.
 
--- The piece from A to B, and the place M in it that is tried
-private kind part ::= part rational rational rational.
-private kind best ::= best rational rational | no_best.
--- What is known of a part: as box_ends; or nothing, as its value may be anything
-private kind ends ::= ends rational rational rational int | no_ends.
-private type least_of  string -> (creal -> creal) -> creal_node -> graph -> list rational -> rational -> rational -> rational -> o.
+private kind best ::= best rational (list rational) | no_best.
+-- What is known of a part: as box_least; or nothing, as its value may be anything
+private kind ends ::= ends rational rational rational int int | no_ends.
+private type least_of  string -> (list creal -> creal) -> graph -> list span -> rational -> rational -> list rational -> o.
 repeats least_of.
-least_of Name F V G [A, B] Eps Lo T :-
-    level Name F V G Eps [part A B ((A + B) / 2)] no_best 64 (100 + 4 * places_of Eps) (best Hi T0), Lo = Hi - Eps, T = T0.
-private type level  string -> (creal -> creal) -> creal_node -> graph -> rational -> list part -> best -> int -> int -> best -> o.
+least_of Name F G Ss Eps Lo Ts :-
+    level Name F G Eps [Ss] no_best 64 0 ((100 + 4 * places_of Eps) * count_of Ss 0) (best Hi Ts0), Lo = Hi - Eps, Ts = Ts0.
+-- All parts are on the level Depth
+private type level  string -> (list creal -> creal) -> graph -> rational -> list (list span) -> best -> int -> int -> int -> best -> o.
 repeats level.
-level Name F V G Eps Ps U Bits Most U1 :-
+level Name F G Eps Ps U Bits Depth Most U1 :-
     ( Ps = [] -> U1 = U
-    ; Ps = [part A B _ | _], Most =< 0 -> undecided_near Name [(A + B) / 2]
-    ; Ps = [part A _ _ | _], count Ps 0 > 100000 -> error (Name ^ ": more than 100000 pieces near " ^ rational_to_decimal A 12 ^ ": the function is too flat there for this tolerance")
-    ; tried Name F V G Eps Ps U Bits U2 Bits2 Tried, halves Eps U2 Tried Next, level Name F V G Eps Next U2 Bits2 (Most - 1) U1 ).
-private func count  list part -> int -> int.
-count [] N = N.
-count [_ | Ps] N = count Ps (N + 1).
+    ; Ps = [P | _], Depth >= Most -> undecided_near Name (middles P)
+    ; Ps = [P | _], parts_in Ps 0 > 100000 -> error (Name ^ ": more than 100000 pieces near " ^ shown (middles P) ^ ": the function has no value there, or is too flat for this tolerance")
+    ; tried Name F G Eps Ps U Bits U2 Bits2 Tried, halves Eps U2 Depth Tried Next, level Name F G Eps Next U2 Bits2 (Depth + 1) Most U1 ).
+private func parts_in  list (list span) -> int -> int.
+parts_in Ps N = M :- ( Ps = [_ | Ps1] -> M = parts_in Ps1 (N + 1) ; M = N ).
 -- All parts, with what is known of them, the best value and the bits that it took
-private kind known_part ::= known_part part ends.
-private type tried  string -> (creal -> creal) -> creal_node -> graph -> rational -> list part -> best -> int -> best -> int -> list known_part -> o.
+private kind known_part ::= known_part (list span) ends.
+private type tried  string -> (list creal -> creal) -> graph -> rational -> list (list span) -> best -> int -> best -> int -> list known_part -> o.
 repeats tried.
-tried Name F V G Eps Ps U Bits U1 Bits1 Es :-
+tried Name F G Eps Ps U Bits U1 Bits1 Es :-
     ( Ps = [P | Qs] ->
-        P = part _ _ M, enough Name F V G Eps P U Bits E Bits2,
-        ( E = ends _ Hi _ _, ( U = best Hi0 _ -> Hi < Hi0 ; true ) -> U2 = best Hi M ; U2 = U ),
-        Es = [known_part P E | Fs], tried Name F V G Eps Qs U2 Bits2 U1 Bits1 Fs
+        enough Name F G Eps P U Bits E Bits2,
+        ( E = ends _ Hi _ _ _, ( U = best Hi0 _ -> Hi < Hi0 ; true ) -> U2 = best Hi (middles P) ; U2 = U ),
+        Es = [known_part P E | Fs], tried Name F G Eps Qs U2 Bits2 U1 Bits1 Fs
     ; U1 = U, Bits1 = Bits, Es = [] ).
--- With more bits if the value at M is known less well than it takes now: a quarter of Eps, or a 16th of what is still open. And if 64 say
+-- With more bits if the value in the middle is known less well than it takes now: a quarter of Eps, or a 16th of what is still open. And if 64 say
 -- nothing: the quick functions have no answer for numbers very close to 0
-private type enough  string -> (creal -> creal) -> creal_node -> graph -> rational -> part -> best -> int -> ends -> int -> o.
+private type enough  string -> (list creal -> creal) -> graph -> rational -> list span -> best -> int -> ends -> int -> o.
 repeats enough.
-enough Name F V G Eps P U Bits E Bits1 :-
-    E0 = ends_on Name F V G P Bits,
-    ( E0 = ends Lo Hi W _, W * 4 > Eps, Hi1 = ( if U = best Hi0 _ then min Hi Hi0 else Hi ), Lo < Hi1 - Eps, W * 16 > Hi1 - Lo, Bits < 1000000 ->
-        enough Name F V G Eps P U (2 * Bits) E Bits1
-    ; E0 = no_ends, Bits = 64, ends_on Name F V G P 128 = ends _ _ _ _ -> enough Name F V G Eps P U 128 E Bits1
+enough Name F G Eps P U Bits E Bits1 :-
+    E0 = ends_on Name F G P Bits,
+    ( E0 = ends Lo Hi W _ _, W * 4 > Eps, Hi1 = ( if U = best Hi0 _ then min Hi Hi0 else Hi ), Lo < Hi1 - Eps, W * 16 > Hi1 - Lo, Bits < 1000000 ->
+        enough Name F G Eps P U (2 * Bits) E Bits1
+    ; E0 = no_ends, Bits = 64, ends_on Name F G P 128 = ends _ _ _ _ _ -> enough Name F G Eps P U 128 E Bits1
     ; E = E0, Bits1 = Bits ).
-private func ends_on  string -> (creal -> creal) -> creal_node -> graph -> part -> int -> ends.
+private func ends_on  string -> (list creal -> creal) -> graph -> list span -> int -> ends.
 repeats ends_on.
-ends_on Name F V G P Bits = ( if G = graph N then ends_of_graph Name N V P Bits else ends_of_all Name F V P Bits [] ).
-private func ends_of_graph  string -> creal_node -> creal_node -> part -> int -> ends.
-ends_of_graph Name N V (part A B M) Bits = E :-
-    box_ends N V A B M Bits K Lo Hi W S X,
-    ( K = 0 -> E = ends Lo Hi W S
-    ; K = 5 -> computed Name X Bits (k\ x\ box_ends N V A B M Bits k _ _ _ _ x), E = ends_of_graph Name N V (part A B M) Bits
+ends_on Name F G P Bits = ( if G = graph N then ends_of_graph Name N P Bits else ends_of_all Name F P Bits [] ).
+private func ends_of_graph  string -> creal_node -> list span -> int -> ends.
+ends_of_graph Name N P Bits = E :-
+    box_least N P Bits K Lo Hi W S Cut X,
+    ( K = 0 -> E = ends Lo Hi W S Cut
+    ; K = 5 -> computed Name X Bits (k\ x\ box_least N P Bits k _ _ _ _ _ x), E = ends_of_graph Name N P Bits
     ; E = no_ends ).
--- As code_of_all: with both answers of a test F is no lower than the lower one, and at M no higher than the higher one
-private func ends_of_all  string -> (creal -> creal) -> creal_node -> part -> int -> list int -> ends.
+-- As code_of_all: with both answers of a test F is no lower than the lower one, and in the middle no higher than the higher one
+private func ends_of_all  string -> (list creal -> creal) -> list span -> int -> list int -> ends.
 repeats ends_of_all.
-ends_of_all Name F V (part A B M) Bits As = E :-
-    graph_on Name (of_one F) [span V A B] As G,
-    ( G = graph N -> E = ends_of_graph Name N V (part A B M) Bits
-    ; G = both _, ends_of_all Name F V (part A B M) Bits (followed As 1) = ends Lo Hi W _, ends_of_all Name F V (part A B M) Bits (followed As 2) = ends Lo1 Hi1 W1 _ ->
-        E = ends (min Lo Lo1) (max Hi Hi1) (max W W1) 0
+ends_of_all Name F P Bits As = E :-
+    graph_on Name F P As G,
+    ( G = graph N -> E = ends_of_graph Name N P Bits
+    ; G = both _, ends_of_all Name F P Bits (followed As 1) = ends Lo Hi W _ _, ends_of_all Name F P Bits (followed As 2) = ends Lo1 Hi1 W1 _ _ ->
+        E = ends (min Lo Lo1) (max Hi Hi1) (max W W1) 0 (~ 1)
     ; E = no_ends ).
--- The halves of the parts that may hold a value below that of U by more than Eps. Where F is nowhere smaller on one side of M than in M, the
--- other side is enough, if there is something on this one; M, its end now, is tried next: if the slope from there says the same, only that place is left
-private type halves  rational -> best -> list known_part -> list part -> o.
-halves Eps U Ks Ps :- ( Ks = [K | Es] -> halved Eps U K Ps Ps1, halves Eps U Es Ps1 ; Ps = [] ). -- so there is plainly one solution
-private type halved  rational -> best -> known_part -> list part -> list part -> o.
-halved Eps U (known_part (part A B M) E) Ps Ps1 :-
-    ( E = ends Lo _ _ _, U = best Hi _, Lo >= Hi - Eps -> Ps = Ps1
-    ; A = B -> Ps = [part A B M | Ps1]
-    ; E = ends _ _ _ S, S > 0, M < B -> Ps = [part A M A | Ps1]
-    ; E = ends _ _ _ S, S < 0, A < M -> Ps = [part M B B | Ps1]
-    ; C = ( if A < M, M < B then M else (A + B) / 2 ), Ps = [part A C ((A + C) / 2), part C B ((C + B) / 2) | Ps1] ).
+-- The halves of the parts that may hold a value below that of U by more than Eps. Where F nowhere falls when one argument grows, the least value is
+-- also taken at the lower end of its interval, and only that is left of it
+private type halves  rational -> best -> int -> list known_part -> list (list span) -> o.
+halves Eps U Depth Ks Ps :- ( Ks = [K | Es] -> halved Eps U Depth K Ps Ps1, halves Eps U Depth Es Ps1 ; Ps = [] ). -- so there is plainly one solution
+private type halved  rational -> best -> int -> known_part -> list (list span) -> list (list span) -> o.
+halved Eps U Depth (known_part P E) Ps Ps1 :-
+    ( E = ends Lo _ _ _ _, U = best Hi _, Lo >= Hi - Eps -> Ps = Ps1
+    ; E = ends _ _ _ S _, S > 0, at_sides P S Q Changed, Changed > 0 -> Ps = [Q | Ps1]
+    ; is_place P -> Ps = [P | Ps1]
+    ; cut_in P (to_cut P ( if E = ends _ _ _ _ Cut then Cut else ~ 1 ) Depth) Q1 Q2, Ps = [Q1, Q2 | Ps1] ).
+private type is_place  list span -> o.
+is_place Ss :- ( Ss = [span _ A B | Rest] -> A = B, is_place Rest ; true ).
+-- at_sides P S Q Changed: the bits of S are as in box_least
+private type at_sides  list span -> int -> list span -> int -> o.
+at_sides P S Q Changed :-
+    ( P = [span V A B | P1] ->
+        ( S mod 4 = 0 -> C = A, D = B ; S mod 2 = 1 -> C = A, D = A ; C = B, D = B ),
+        at_sides P1 (S div 4) Q1 Changed1, Q = [span V C D | Q1], ( A < B, C = D -> Changed = 1 ; Changed = Changed1 )
+    ; Q = [], Changed = 0 ).
 
 -- zeros_on [A, B] F Tol Zs: all zeros of F from A to B, from the left, if F gives one number for each x. zero_at X: there is exactly one zero in an
 -- interval around X, and F rises there, or falls. unclear P Q: in between nothing is known, and all pieces were cut down to Tol. A zero close to A or

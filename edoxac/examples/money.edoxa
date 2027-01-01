@@ -1,0 +1,84 @@
+-- Money with exact numbers: a payment is split so that the parts add up to it, and a loan is paid back in equal instalments. Each amount that is paid is
+-- a whole number of cents. Where an exact amount is not, it is rounded, and the program shows by how much; so at the end every cent is accounted for.
+-- With numbers of type real 0.10 is not ten cents, and a sum may be rounded the wrong way: see the last lines.
+module money.
+accumulate creals, lists.
+
+-- To whole cents; half a cent goes up
+func cents  rational -> rational.
+cents X = ratio (floor (100 * X + ratio 1 2)) 1 / 100.
+func cents_below  rational -> rational.
+cents_below X = ratio (floor (100 * X)) 1 / 100.
+func total  list rational -> rational -> rational.
+total [] S = S.
+total [X | Xs] S = total Xs (S + X).
+
+-- A share has a name and a weight. It gets its exact part, without what is less than a cent; then the cents that are left go to those who lost most,
+-- one to each, and among equals to the one that is named first
+kind share  ::= share string rational.
+kind part   ::= part string rational rational.          -- what is paid, and the exact part
+func split  rational -> list share -> list part.
+split Amount Ss = give Left Ps :-
+    W = weights Ss 0, Ps = parts Amount W Ss, Left = Amount - paid Ps 0.
+func weights  list share -> rational -> rational.
+weights [] W = W.
+weights [share _ V | Ss] W = weights Ss (W + V).
+func parts  rational -> rational -> list share -> list part.
+parts _ _ [] = [].
+parts Amount W [share Name V | Ss] = [part Name (cents_below (Amount * V / W)) (Amount * V / W) | parts Amount W Ss].
+func paid  list part -> rational -> rational.
+paid [] S = S.
+paid [part _ P _ | Ps] S = paid Ps (S + P).
+func give  rational -> list part -> list part.
+give Left Ps = ( if Left =< 0 then Ps else give (Left - 1 / 100) (one_cent (most_lost Ps 0) Ps) ).
+func most_lost  list part -> rational -> rational.
+most_lost [] M = M.
+most_lost [part _ P E | Ps] M = most_lost Ps (max M (E - P)).
+func one_cent  rational -> list part -> list part.
+one_cent _ [] = [].
+one_cent M [part Name P E | Ps] = ( if E - P = M then [part Name (P + 1 / 100) E | Ps] else [part Name P E | one_cent M Ps] ).
+
+-- A loan: with the rate R for each month and N months the exact instalment is Loan * R / (1 - (1 + R)^-N), a fraction
+func instalment  rational -> rational -> int -> rational.
+instalment Loan R N = ( if R = 0 then Loan / months N 0 else Loan * R / (1 - 1 / (1 + R) ^ N) ).
+func months  int -> rational -> rational.
+months N M = ( if N = 0 then M else months (N - 1) (M + 1) ).
+-- Each month the interest on what is still owed is rounded to cents; the last instalment pays all that is left. Off is the sum of what was rounded
+type schedule  int -> int -> rational -> rational -> rational -> rational -> rational -> o.
+schedule I N Owed R Pay Sum Off :-
+    Exact = Owed * R, Interest = cents Exact,
+    ( I = N -> P = Owed + Interest ; P = Pay ), Owed1 = Owed + Interest - P, Off1 = Off + Interest - Exact,
+    print (pad 3 (int_to_string I)), print (pad 10 (euro P)), print (pad 9 (euro Interest)), print (pad 11 (euro Owed1)), print "   ", print (signed (Interest - Exact)), nl,
+    ( I = N -> print "paid in all ", print (euro (Sum + P)), print "; the interest was rounded by ", print (signed Off1), print " in all", nl
+    ; schedule (I + 1) N Owed1 R Pay (Sum + P) Off1 ).
+
+func euro  rational -> string.
+euro X = rational_to_decimal X 2.
+func signed  rational -> string.
+signed X = ( if X > 0 then "+" ^ rational_to_decimal X 6 else rational_to_decimal X 6 ).
+func pad  int -> string -> string.
+pad N T = pad_left T N.
+-- From the rate for a year
+func each_month  rational -> rational.
+each_month Y = Y / 12.
+
+type show  string -> rational -> list share -> o.
+show Name Amount Ss :-
+    Ps = split Amount Ss, print Name, print ", ", print (euro Amount), print ":", nl,
+    forall (member (part Who P E) Ps) (print "  ", print Who, print (pad (20 - size Who) (euro P)), print "   rounded by ", print (signed (P - E)), nl),
+    print "  together ", print (euro (paid Ps 0)), nl,
+    ( paid Ps 0 = Amount -> true ; error "the parts do not add up" ).
+
+func add_real  int -> real -> real -> real.
+add_real N X S = ( if N = 0 then S else add_real (N - 1) X (S + X) ).
+type main  o.
+main :-
+    show "three friends" 100 [share "Ada" 1, share "Ben" 1, share "Cem" 1],
+    show "rent by area" 1234.55 [share "18.5 m2" 18.5, share "22.25 m2" 22.25, share "31 m2" 31, share "9.75 m2" 9.75],
+    show "less than it takes" 0.05 [share "half" 50, share "third" 30, share "rest" 20],
+    Loan = ratio 1000 1, R = each_month 0.06, Pay = instalment Loan R 6,
+    print "a loan of 1000.00 at 6 percent a year for 6 months: each month exactly ", print (rational_to_decimal Pay 8), print ", rounded ", print (euro (cents Pay)), nl,
+    print "      pays  interest  still owed  rounded by", nl,
+    schedule 1 6 Loan R (cents Pay) 0 0,
+    print "half a cent: 1.005 is ", print (euro (cents 1.005)), nl,
+    print "in floating point 1.005 * 100 is ", print (1.005 * 100.0), print ", so a cent is lost; and ten times 0.10 is ", print (add_real 10 0.1 0.0), nl.

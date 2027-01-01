@@ -816,6 +816,14 @@ It is proved in Lean (`Zeros.lean`) that each zero lies in an interval of the li
 
 **Several numbers.** $F$ may take a list of numbers, each with its interval. Every number in the run then has one slope for each of them, and the interval that makes $F$ most uncertain is cut. An example is a robot arm with two links that turns past a round obstacle. For one way that is clear, this is proved in 0.2 ms. That it stays clear if each joint is off by up to $\frac1{10}$ degree at any moment is a statement about three numbers, and takes 0.8 ms. The cost grows quickly with the number of arguments, so two or three are realistic.
 
+The least value of such an $F$ is a `creal` as well:
+
+```prolog
+least_over [[~ 2, 2], [~ 2, 2]] bowl     -- -0.78253883955501543870913...
+```
+
+Here `bowl` is $x^2+y^2-xy-\sin(x+2y)$. One step differs from the case of one number. There, if the slope from the middle is nowhere negative, the right half can be dropped. With several numbers this slope says nothing of the places where the others are not in the middle. So the slopes for any two places are needed, as for the zeros; if $F$ nowhere falls when $x$ grows, wherever the others are, only the side with the least $x$ is kept. The proof in Lean covers any number of arguments. 30 places take some hundredths of a second for two numbers, and half a second for an $F$ of three. The search gives up where the least value is taken along a whole curve that is the bound of a test.
+
 **What it does not do.** $F$ may test its argument with `rtest` only, and may not use it inside of `limit`, `rcons` or `rtail`. So not every program of LRT can be asked. And where $F$ is almost constant around its least value, the intervals do not show it, and the search for that value gives up.
 
 # Related work
@@ -865,6 +873,6 @@ For the constants, the functions of the same name are called once, with an absol
 
 The race of section 8.2 is in `edoxac/examples/race`: `race.py 7 --tex FILE` builds the programs, runs them, compares the answers, and writes the two tables and the points of the figure to `FILE`. It needs GMP, iRRAM and FLINT 3.
 
-The programs of section 9.4 are in `edoxac/tests/creals_cut_test.edoxa`, and the prototype of the cut in `dokumentation/prototypes/cut`. Those of section 9.5 are in `edoxac/tests`: `whole_intervals_test.edoxa`, `least_test.edoxa` and `several_numbers_test.edoxa`; the arm is `edoxac/examples/robot_arm.edoxa`. For the times of the arm, one way was proved 1,000 times in one program, and with the errors 100 times.
+The programs of section 9.4 are in `edoxac/tests/creals_cut_test.edoxa`, and the prototype of the cut in `dokumentation/prototypes/cut`. Those of section 9.5 are in `edoxac/tests`: `whole_intervals_test.edoxa`, `least_test.edoxa`, `several_numbers_test.edoxa` and `least_over_test.edoxa`; the arm is `edoxac/examples/robot_arm.edoxa`. For the times of the arm, one way was proved 1,000 times in one program, and with the errors 100 times.
 
 # References {-}

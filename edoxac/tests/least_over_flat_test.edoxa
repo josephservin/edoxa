@@ -1,0 +1,13 @@
+-- Where least_in gives up: 0 in disguise, and a place without a value. Each in a process of its own, with a small stack
+module least_over_flat_test.
+accumulate creals, processes.
+type on  string -> (rational -> list rational -> o) -> o.
+on Name G :- start (sigma v\ sigma ts\ (G v ts, print Name, print ": ", print v, print " at ", print ts, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+func nothing  list creal -> creal.
+nothing V = (X + Y) ^ 2 - X ^ 2 - 2 * X * Y - Y ^ 2 :- V = [X, Y].
+func pole  list creal -> creal.
+pole V = X / Y :- V = [X, Y].
+type main  o.
+main :-
+  on "0 in disguise" (v\ ts\ least_in [[~ 1, 1], [~ 1, 1]] nothing (1 / 10 ^ 9) v ts),
+  on "no value" (v\ ts\ least_in [[~ 1, 1], [~ 1, 1]] pole (1 / 10) v ts).

@@ -1618,7 +1618,7 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - Where both answers of an `rtest` on the argument are right, F is run with each. The design said that choices do no harm. That was wrong: a piece proves only the branch that it took, and F may take the other one.
    - `except_at T` is an end of a piece on which all of F is below D + Tol; the middle is not tried by itself.
 2. Slopes, `least` and `greatest`. Measured against the prototype: as many runs of F.
-   *Done* (reference §14.19): `box::Slope` and `box::slopeOf` in `edoxac/runtime/box.h`, ends of any length in `edoxac/runtime/box_long.h`, `BoxWalk` and `edoxa_node_box_ends` in `edoxac/runtime/nodes.cc`, `least_on`, `greatest_on`, `least`, `greatest` in `edoxac/lib/creals.edoxa`; `edoxac/tests/least_test.edoxa`, `edoxac/tests/slope_test.cc`.
+   *Done* (reference §14.19): `box::Slope` and `box::slopeOf` in `edoxac/runtime/box.h`, ends of any length in `edoxac/runtime/box_long.h`, `BoxWalk` and `edoxa_node_box_least` (then `edoxa_node_box_ends`) in `edoxac/runtime/nodes.cc`, `least_on`, `greatest_on`, `least`, `greatest` in `edoxac/lib/creals.edoxa`; `edoxac/tests/least_test.edoxa`, `edoxac/tests/slope_test.cc`.
    - Runs of F to 10^-9, before with the prototype: x (1 - x) 5 (59), x cos x on [0, 3] 42 (85), sin x + sin 3x / 2 on [0, 6] 93 (151). Fewer, because a slope that is never below 0 says that F is nowhere smaller to the right of the middle, so half of the piece goes; and then the end is tried as the place m, which ends the search if the least value is there.
    - `least` is a `limit`, and that asks for 2^-50 even for few places, so 64 bits are not enough. The ends get more bits when rounding is what is in the way: 128, 256 and so on. 1,000 places of the greatest x cos x take 1.5 s, 4,141 runs.
    - Each request begins anew and keeps no pieces from the one before, other than designed. `limit` makes few requests, so it is not worth a store of its own yet.
@@ -1638,7 +1638,6 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - 216 random functions of two and three numbers, a third of them with tests, against all allowed values on a grid: none wrong; each deliberate mistake in the slopes was found.
    - Proved in Lean: `proofs/EdoxaProofs/Box.lean` was generalised from one argument to any number, as the code was, so there is one proof for both. In every rule F x - F m is the same sum of multiples of the differences of the operands for all arguments (`steeps_two`).
      Which argument is cut does not matter for the answer. The proof found no mistake this time.
-   - Left: `least` of several numbers.
 5. All zeros of F from A to B, built 2027-01-01: `zeros`, `zeros_on` (reference §14.19); `found` in `edoxac/lib/creals.edoxa`, `edoxa_node_box_way` in `edoxac/runtime/nodes.cc`; `edoxac/tests/zeros_test.edoxa`; `proofs/EdoxaProofs/Zeros.lean`.
    - A piece has no zero if its box is above 0 or below it. It has at most one if F rises or falls on it. The slopes of step 2 do not show that, for they hold for the middle and one other place only. So the walk is run with a middle that may be any place of the piece; then the same
      rules give a slope for each two places. With the signs at both ends known, there is one zero or none, and `inverse` computes it; what its caller has to answer for is proved then.
@@ -1647,8 +1646,15 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - Proved in Lean: every zero of F from A to B lies in an interval of the list; each `zero_at` has exactly one zero in its interval; they are in order and do not overlap. That there is a zero where the sign changes needs no theory of continuous functions, for the slope bounds how fast F
      changes. Assumed: F gives one number for each x. That `inverse` finds it is not part of this proof.
    - 360 random functions, a third of them with tests, against the changes of sign on a fine grid: 354 right with 297 zeros, 6 errors, each for a function that is 0 on a whole interval; none wrong. With the middle of step 2 in place of any place, wrong answers were found at once.
+6. The least and greatest value of a function of several numbers, built 2027-01-01: `least_over`, `greatest_over`, `least_in`, `greatest_in` (reference §14.19); `edoxa_node_box_least` in `edoxac/runtime/nodes.cc`; `edoxac/tests/least_over_test.edoxa`.
+   - One number is the case of a list with one interval, in the library, the runtime and the proof.
+   - For one number, a slope from the middle that is never below 0 lets half of the piece go. For several that is wrong: the slope for x from the middle says nothing of x where y is not in the middle. So the slopes for any two places are used here, as for `zeros`. If F nowhere falls when x grows, wherever the others are, only the side with the
+     least x is kept. These slopes are wider, so they are computed only if the ones from the middle have a sign.
+   - 30 places: 0.02 to 0.04 s for functions of two numbers, 0.48 s for one of three. 1,000 places of the greatest x cos x take 2.0 s in place of 1.74 s, as the one version for all costs about 15 percent more.
+   - 216 random functions of two and three numbers, a third of them with tests: 206 right, 10 errors, none wrong. The errors: functions whose least values lie all along the bound of a test, which takes too many pieces. Deliberate mistakes in the program gave wrong answers that were found.
+   - Proved in Lean: the section on the least value in `proofs/EdoxaProofs/Box.lean`, now for any number of arguments. That the search ends is not proved.
 
-**Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), `least` of several numbers, and the zeros of several functions of several numbers.
+**Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), and the zeros of several functions of several numbers.
 
 **Checks.** Each answer `proved` against many points, and `except T` by computing F T; functions whose least value is known; deliberate mistakes in each rule for slopes; pieces on both sides of a corner of `min` and `abs`; the numbers of the prototype.
 

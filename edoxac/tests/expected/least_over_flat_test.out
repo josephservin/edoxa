@@ -1,0 +1,2 @@
+0 in disguise: error: least_in: more than 100000 pieces near -0.998046875000, -0.996093750000: the function has no value there, or is too flat for this tolerance
+no value: error: least_in: more than 100000 pieces near -0.999969482422, -0.000091552734: the function has no value there, or is too flat for this tolerance

@@ -6,6 +6,7 @@
 
 #include "ball64.h"
 
+#include <optional>
 #include <utility>
 
 bool firstFunction(char f, const Ball64 &x, Ball64 &z); // bigint.cc
@@ -251,7 +252,9 @@ template <class E> struct Slope {
 template <class E> Slope<E> fixedAt(const BoxOf<E> &b) { return {b, b, {}}; }
 
 // s of the operation op, for operands with slopes and the result z with its v and c. y is x if there is only one
-template <class E> bool slopeOf(char op, bool same, const Slope<E> &x, const Slope<E> &y, const Slope<E> &z, BoxOf<E> &s) {
+// turned, if it is given: cos x for sin, sin x for cos; or it is empty, and filled, as it costs more than all the rest and is the same for all arguments
+template <class E>
+bool slopeOf(char op, bool same, const Slope<E> &x, const Slope<E> &y, const Slope<E> &z, BoxOf<E> &s, std::optional<BoxOf<E>> *turned = nullptr) {
   const E one = power(0, x.v.lo);
   BoxOf<E> t;
   switch (op) {
@@ -275,8 +278,13 @@ template <class E> bool slopeOf(char op, bool same, const Slope<E> &x, const Slo
   case 'e': s = multiply(z.v, x.s); return true;
   case 'l': return divide(x.s, x.v, s);
   case 's': case 'c':
-    if (!function(op == 's' ? 'c' : 's', x.v, t)) {
+    if (turned && *turned) {
+      t = **turned;
+    } else if (!function(op == 's' ? 'c' : 's', x.v, t)) {
       return false;
+    }
+    if (turned) {
+      *turned = t;
     }
     s = multiply(op == 's' ? t : minus(t), x.s);
     return true;

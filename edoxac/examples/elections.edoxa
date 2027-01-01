@@ -1,0 +1,96 @@
+-- Elections with exact numbers: how many seats does each party get? Three rules are compared. Each of them compares fractions, and where two are equal the
+-- law says what has to be done, mostly the drawing of lots. So the program must not choose by itself: a tie is part of its answer.
+-- With numbers of type real equal fractions may come out different, and somebody gets a seat by a rounding: see the last lines.
+module elections.
+accumulate creals, lists.
+
+kind party    ::= party string rational.                -- the name and the votes
+kind seats    ::= seats string rational integer.            -- the votes and the seats
+-- All seats are given; or some are left, and more parties than that have the same claim to them
+kind outcome  ::= decided (list seats) | tie integer (list string) (list seats).
+
+func begin_with  list party -> list seats.
+begin_with [] = [].
+begin_with [party P V | Ps] = [seats P V 0 | begin_with Ps].
+
+-- Rules with divisors: again and again a seat goes to the party for which the votes divided by the next divisor are the most. The divisors are 1, 2, 3, ... for
+-- D'Hondt, and 1, 3, 5, ... for Sainte-Lague
+func by_divisors  (integer -> rational) -> integer -> list party -> outcome.
+by_divisors D N Ps = next_seats D N (begin_with Ps).
+func next_seats  (integer -> rational) -> integer -> list seats -> outcome.
+next_seats D N Ss = O :-
+    ( N = 0 -> O = decided Ss
+    ; M = most (claims D Ss) 0, Ws = with_claim M (claims D Ss) Ss, K = count Ws 0,
+      ( K > N -> O = tie N Ws Ss ; O = next_seats D (N - K) (seat_for Ws Ss) ) ).
+func claims  (integer -> rational) -> list seats -> list rational.
+claims _ [] = [].
+claims D [seats _ V S | Ss] = [V / D S | claims D Ss].
+
+-- Largest remainders: each party gets the whole part of its share of the seats, and the seats that are left go to the largest remainders
+func by_remainders  integer -> list party -> outcome.
+by_remainders N Ps = O :-
+    All = votes Ps 0, Ss = whole_parts N All Ps, Left = N - given Ss 0, Rs = remainders N All Ps,
+    O = last_seats Left Rs Ss.
+func votes  list party -> rational -> rational.
+votes [] V = V.
+votes [party _ W | Ps] V = votes Ps (V + W).
+func whole_parts  integer -> rational -> list party -> list seats.
+whole_parts _ _ [] = [].
+whole_parts N All [party P V | Ps] = [seats P V (floor (share_of N All V)) | whole_parts N All Ps].
+func share_of  integer -> rational -> rational -> rational.
+share_of N All V = V * ratio N 1 / All.
+func given  list seats -> integer -> integer.
+given [] N = N.
+given [seats _ _ S | Ss] N = given Ss (N + S).
+func remainders  integer -> rational -> list party -> list rational.
+remainders _ _ [] = [].
+remainders N All [party _ V | Ps] = [X - ratio (floor X) 1 | remainders N All Ps] :- X = share_of N All V.
+func last_seats  integer -> list rational -> list seats -> outcome.
+last_seats N Rs Ss = O :-
+    ( N = 0 -> O = decided Ss
+    ; M = most Rs (~ 1), Ws = with_claim M Rs Ss, K = count Ws 0,
+      ( K > N -> O = tie N Ws Ss ; O = last_seats (N - K) (without M Rs) (seat_for Ws Ss) ) ).
+func without  rational -> list rational -> list rational.        -- who has got one of the last seats gets no other
+without _ [] = [].
+without M [R | Rs] = [( if R = M then ~ 1 else R ) | without M Rs].
+
+func most  list rational -> rational -> rational.
+most [] M = M.
+most [X | Xs] M = most Xs (max X M).
+-- The parties whose claim is exactly M
+func with_claim  rational -> list rational -> list seats -> list string.
+with_claim _ [] _ = [].
+with_claim _ [_ | _] [] = [].
+with_claim M [X | Xs] [seats P _ _ | Ss] = ( if X = M then [P | with_claim M Xs Ss] else with_claim M Xs Ss ).
+func count  list string -> integer -> integer.
+count [] N = N.
+count [_ | Xs] N = count Xs (N + 1).
+func seat_for  list string -> list seats -> list seats.
+seat_for _ [] = [].
+seat_for Ws [seats P V S | Ss] = [seats P V ( if member P Ws then S + 1 else S ) | seat_for Ws Ss].
+
+type show  string -> outcome -> o.
+show Rule O :-
+    print "  ", print Rule, print ":",
+    ( O = decided Ss -> each Ss, nl
+    ; O = tie N Ws Ss, each Ss, nl, print "    a tie: lots must be drawn between", forall (member W Ws) (print " ", print W), print " for ", print N, print ( if N = 1 then " seat" else " seats" ), nl ).
+type each  list seats -> o.
+each Ss :- forall (member (seats P _ S) Ss) (print "  ", print P, print " ", print S).
+type election  string -> integer -> list party -> o.
+election Name N Ps :-
+    print Name, print ", ", print N, print " seats", nl,
+    show "D'Hondt" (by_divisors (s\ ratio (s + 1) 1) N Ps), show "Sainte-Lague" (by_divisors (s\ ratio (2 * s + 1) 1) N Ps), show "largest remainders" (by_remainders N Ps).
+
+-- The remainder in floating point, as a program would compute it from the percentage
+func real_remainder  real -> real -> real -> real.
+real_remainder V All N = X - real_floor X 0.0 :- X = V / All * N.
+func real_floor  real -> real -> real.
+real_floor X F = ( if F + 1.0 > X then F else real_floor X (F + 1.0) ).
+
+type main  o.
+main :-
+    election "the rules differ" 10 [party "A" 47000, party "B" 16000, party "C" 15900, party "D" 12000, party "E" 6000, party "F" 3100],
+    election "two parties with the same votes" 6 [party "A" 50000, party "B" 30000, party "C" 30000],
+    election "different votes, and a tie" 12 [party "A" 6500, party "B" 3800, party "C" 8500],
+    print "the remainders of B and C are both 20/47; in floating point ", print (real_remainder 3800.0 18800.0 12.0), print " and ", print (real_remainder 8500.0 18800.0 12.0),
+    print ( if real_remainder 3800.0 18800.0 12.0 = real_remainder 8500.0 18800.0 12.0 then ", equal too" else ", so one of them would win without lots" ), nl.

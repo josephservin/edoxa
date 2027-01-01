@@ -1,0 +1,17 @@
+the rules differ, 10 seats
+  D'Hondt:  A 5  B 2  C 2  D 1  E 0  F 0
+  Sainte-Lague:  A 4  B 2  C 2  D 1  E 1  F 0
+  largest remainders:  A 5  B 2  C 1  D 1  E 1  F 0
+two parties with the same votes, 6 seats
+  D'Hondt:  A 3  B 1  C 1
+    a tie: lots must be drawn between B C for 1 seat
+  Sainte-Lague:  A 2  B 1  C 1
+    a tie: lots must be drawn between A B C for 2 seats
+  largest remainders:  A 3  B 1  C 1
+    a tie: lots must be drawn between B C for 1 seat
+different votes, and a tie, 12 seats
+  D'Hondt:  A 4  B 2  C 6
+  Sainte-Lague:  A 4  B 2  C 6
+  largest remainders:  A 4  B 2  C 5
+    a tie: lots must be drawn between B C for 1 seat
+the remainders of B and C are both 20/47; in floating point 0.42553191489361675 and 0.4255319148936172, so one of them would win without lots

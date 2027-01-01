@@ -299,6 +299,7 @@ open Edoxa
 #print axioms Box.pieces_sound
 #print axioms Box.ends_sound
 #print axioms Box.tried_sound
+#print axioms Box.atSides_sound
 #print axioms Box.halve_sound
 #print axioms Box.level_sound
 #print axioms Box.least_on_right

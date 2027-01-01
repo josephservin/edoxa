@@ -1,0 +1,43 @@
+-- The least and the greatest value of a function of several numbers: least_over, least_in (reference §14.19, PLAN.md "Whole intervals")
+module least_over_test.
+accumulate creals, processes.
+type t  string -> (creal -> o) -> o.
+t Name G :- start (sigma x\ (G x, S = digits x 25, print Name, print ": ", print S, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+type on  string -> (rational -> list rational -> o) -> o.
+on Name G :- start (sigma v\ sigma ts\ (G v ts, print Name, print ": ", print v, print " at ", print ts, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+func bowl  list creal -> creal.
+bowl V = X ^ 2 + Y ^ 2 - X * Y - sin (X + 2 * Y) :- V = [X, Y].
+func valley  list creal -> creal.               -- Rosenbrock: 0 at (1, 1), at the bottom of a narrow bent valley
+valley V = (1 - X) ^ 2 + 100 * (Y - X ^ 2) ^ 2 :- V = [X, Y].
+func camel  list creal -> creal.                -- two least places, with the same value
+camel V = (4 - 21 * X ^ 2 / 10 + X ^ 4 / 3) * X ^ 2 + X * Y + (4 * Y ^ 2 - 4) * Y ^ 2 :- V = [X, Y].
+func rising  list creal -> creal.               -- least in a corner
+rising V = X * exp Y + Z :- V = [X, Y, Z].
+func edge  list creal -> creal.                 -- least on an edge, inside of it
+edge V = X + (Y - X / 3) ^ 2 :- V = [X, Y].
+func three  list creal -> creal.
+three V = X ^ 2 + 2 * Y ^ 2 + 3 * Z ^ 2 + X * Y + cos (X + Y + Z) + Z / 3 :- V = [X, Y, Z].
+func tested  list creal -> creal.               -- both formulas give the same number
+tested V = ( if rtest (1 / 4) (3 / 4) X then min X Y else min Y X ) :- V = [X, Y].
+func bent  list creal -> creal.
+bent V = abs (X - 1 / 3) + abs (Y + 1 / 7) + 1 :- V = [X, Y].
+func pole  list creal -> creal.
+pole V = X / Y :- V = [X, Y].
+type main  o.
+main :-
+  t "bowl" (x\ x = least_over [[~ 2, 2], [~ 2, 2]] bowl),
+  t "bowl, greatest" (x\ x = greatest_over [[~ 2, 2], [~ 2, 2]] bowl),
+  t "valley" (x\ x = least_over [[~ 2, 2], [~ 1, 3]] valley),
+  t "camel" (x\ x = least_over [[~ 3, 3], [~ 2, 2]] camel),
+  t "in a corner" (x\ x = least_over [[1 / 3, 2], [0, 1], [~ 1, 1]] rising),
+  t "on an edge" (x\ x = least_over [[1, 2], [~ 1, 1]] edge),
+  t "at a corner of the function" (x\ x = least_over [[~ 1, 1], [~ 1, 1]] bent),
+  t "with a test" (x\ x = greatest_over [[0, 1], [0, 1]] tested),
+  t "one number" (x\ x = least_over [[0, 3]] (v\ product v)),
+  t "a point" (x\ x = least_over [[1 / 3, 1 / 3], [1 / 7, 1 / 7]] bowl),
+  on "three" (v\ ts\ least_in [[~ 1, 1], [~ 1, 1], [~ 1, 1]] three (1 / 10 ^ 4) v ts),
+  on "greatest" (v\ ts\ greatest_in [[~ 1, 1], [~ 1, 1]] edge (1 / 100) v ts),
+  on "no interval" (v\ ts\ least_in [] pole (1 / 10) v ts),
+  on "no tolerance" (v\ ts\ least_in [[0, 1]] (v\ product v) 0 v ts).
+func product  list creal -> creal.
+product V = X * (X - 1) :- V = [X].

@@ -1,0 +1,27 @@
+three friends, 100.00:
+  Ada            33.34   rounded by +0.006667
+  Ben            33.33   rounded by -0.003333
+  Cem            33.33   rounded by -0.003333
+  together 100.00
+rent by area, 1234.55:
+  18.5 m2       280.24   rounded by +0.004724
+  22.25 m2      337.04   rounded by +0.000276
+  31 m2         469.58   rounded by -0.003436
+  9.75 m2       147.69   rounded by -0.001564
+  together 1234.55
+less than it takes, 0.05:
+  half            0.03   rounded by +0.005000
+  third           0.01   rounded by -0.005000
+  rest            0.01   rounded by 0.000000
+  together 0.05
+a loan of 1000.00 at 6 percent a year for 6 months: each month exactly 169.59545564, rounded 169.60
+      pays  interest  still owed  rounded by
+  1    169.60     5.00     835.40   0.000000
+  2    169.60     4.18     669.98   +0.003000
+  3    169.60     3.35     503.73   +0.000100
+  4    169.60     2.52     336.65   +0.001350
+  5    169.60     1.68     168.73   -0.003250
+  6    169.57     0.84       0.00   -0.003650
+paid in all 1017.57; the interest was rounded by -0.002450 in all
+half a cent: 1.005 is 1.01
+in floating point 1.005 * 100 is 100.49999999999999, so a cent is lost; and ten times 0.10 is 0.9999999999999999
