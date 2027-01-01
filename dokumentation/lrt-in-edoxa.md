@@ -1,7 +1,7 @@
 ---
 title: "LRT in Edoxa: exact real numbers in a logic programming language"
 author: "Joseph Servin"
-date: "30 December 2026"
+date: "1 January 2027"
 geometry: margin=2.5cm
 fontsize: 11pt
 colorlinks: true
@@ -18,7 +18,7 @@ abstract: |
   goals that are run again, and a second type, `precise`, keeps the test of LRT but computes with balls of a fixed precision.
   Sixty steps of the logistic map take 0.3 ms with `precise`, while ten steps take 50 s in LRT itself. Compared with
   iRRAM, `precise` takes 0.04 to 3.5 times as long for the logistic map and for constants with up to 10,000 decimal places. The four operations, the square root, the exponential function, the logarithm, sine, cosine, arc tangent and $\pi$, the comparisons, limits, Gosper's arithmetic on continued fractions and the loop that finds the number of bits of `precise` are proved sound in Lean, for a model that is compared with the code; this uncovered a wrong answer for numbers near $2^{2^{63}}$, now repaired. We amend LRT by operations as constants, sharing and limits; soundness, coherence and completeness of the amended language are proved in Lean, for a model, as is that programs of LRT keep their values in it. Its constructs are now a part of
-  Edoxa itself. Its exact type `creal`, whose numbers can be kept, takes 0.12 to 1.2 times the time of iRRAM on twelve classic algorithms, and 0.60 times in the mean; compared with Arb it takes 0.17 to 3.0 times, and 0.83 times in the mean.
+  Edoxa itself, and a program can be run on a whole interval, which proves what holds of all numbers in it. Its exact type `creal`, whose numbers can be kept, takes 0.12 to 1.2 times the time of iRRAM on twelve classic algorithms, and 0.60 times in the mean; compared with Arb it takes 0.17 to 3.0 times, and 0.83 times in the mean.
 ---
 
 # Introduction
@@ -39,7 +39,7 @@ should look like [@MarcialRomeroEscardo2004; @MarcialRomero2004; @MarcialRomeroE
    fast enough to be used, and its programs are still written with the test of LRT (section 6).
 
 Section 7 says what is proved, and what is not. Section 8 compares with iRRAM and Arb, and the integers with GMP and FLINT. Section 9 shows how the real numbers
-and the grammar of LRT became a part of the language.
+and the grammar of LRT became a part of the language, and how a program can be asked about a whole interval.
 
 What is described in sections 4 to 6 is implemented and tested, unless the text says otherwise. The proofs of section 7 are checked by machine, except for those of section 7.3, which are
 sketches. 
@@ -753,6 +753,51 @@ Two things are assumed here of the ordered field: that $(\frac58)^n$ becomes as 
 
 **What is not caught.** The caller answers for the test, and for $f$. If $f$ rises and falls, the result is some number of the interval. If $y$ is not between the values of $f$ at the ends, there is an error, unless it lies outside by less than $\frac1{1024}$ of their distance: whether it is *exactly* at an end cannot be decided. The proof is about the plain program above, not about the guesses of the library.
 
+## What holds of a whole interval
+
+So far a program is asked about one number. Often the question is about all numbers from $A$ to $B$: does the arm of a robot keep clear of an obstacle on its *whole* way? Testing many points does not answer this. LRT offers a way, since its programs compute with intervals. Let $x$ be a number of which only $x\in[A,B]$ is known, and run $F\,x$. If the answer is an interval $J$, then $F\,x\in J$ for every $x\in[A,B]$, and one run has proved something about all of them.
+
+**The question has to be redundant too.** Whether $F\,x>D$ for all $x\in[A,B]$ cannot be decided, for the same reason as $x>0$. So we ask, for a $T>0$:
+$$\mathrm{above}_{D,T}(F)=\begin{cases}\mathtt{everywhere} & \text{may come if } F\,x>D \text{ for all } x\in[A,B],\\ \mathtt{except\_at}\ t & \text{may come if } t\in[A,B] \text{ and } F\,t<D+T.\end{cases}$$
+If the least value of $F$ lies between $D$ and $D+T$, both may come. This is $\mathrm{rtest}_{D,D+T}$ applied to the least value of $F$, which does not have to be known. Decisions up to a $\delta$ have been studied for formulas over the real numbers in general [@GaoAvigadClarke2012].
+
+```prolog
+above_on [0, 1] (t\ 3 * cos t - 2 * t) (~ 1 / 2) (1 / 1000) E  -- everywhere
+below_on [0, 1] (x\ x * (1 - x)) (249 / 1000) (1 / 10000) E
+                                       -- except_at (479/1024)
+```
+
+**The search.** $F$ is run on $[A,B]$. If that shows $F\,x>D$, this piece is done. If it shows $F\,x<D+T$, one of its numbers is the answer. Else the piece is cut in two. $F$ is an ordinary program, and nothing in it has to be changed; only its argument is new. Plain intervals are too wide near a least value. So each number $y$ in the run has a *slope* as well [@KrawczykNeumaier1985]: an interval $S$ with $y(x)-y(m)\in S\,(x-m)$ for all $x$ of the piece, where $m$ is its middle. Unlike derivatives, slopes exist for `abs`, `min` and `max`.
+
+**One answer is not enough.** With a test in $F$, the reasoning above fails, and we fell for it. Take
+$$F\,x=\mathtt{if}\ \mathrm{rtest}_{0,1/10}(x)\ \mathtt{then}\ {-1}\ \mathtt{else}\ 1.$$
+On $[\frac1{20},\frac15]$ it is certain that $x>0$, so `false` is a right answer for the whole piece, and with it $F\,x=1$. Yet for $x=\frac1{20}$ the answer `true` is right as well, and then $F\,x=-1$. Our first version, which had passed all its tests, said `everywhere` for $F\,x>0$.
+
+The model of LRT explains why. It uses the Hoare powerdomain, in which more knowledge never takes an answer away, but may *add* one. A run on a piece therefore shows what $F\,x$ *may* be, and `everywhere` is a claim about all that it may be. So an answer may be left out only if it is wrong for every $x$ of the piece; else $F$ is run with both. Conversely, a value below $D+T$ counts only if the answers that lead to it are right at the place that is named.
+
+The mistake was found by the attempt to prove the program right. In a test made afterwards with 120 random functions that test their argument, 9 answers were wrong; with the repair none was.
+
+**Proved in Lean** (`Box.lean`), for a model of the search, with any number of bits and any number of arguments:
+
+- If the answer is `everywhere`, then $F\,x$ has a value for each $x$ of the piece, and all its values, whichever right answers its tests get, are above $D$.
+- If it is `except_at t`, then $t$ lies in the piece, and some right answers give a value of $F\,t$ below $D+T$.
+- Each rule for intervals and slopes holds. No mean value theorem is used: an ordered field such as $\mathbb Q$ has none, and each function has an argument of its own.
+
+Assumed are that the ends are rounded outwards, that the function values at single places are right, and that $F$ takes no root of a negative number. It is not proved that the search ends. The arithmetic on the ends is tested, not proved.
+
+**The least value** of $F$ on $[A,B]$ is a number of the language. In each step the pieces that cannot hold it are dropped, and the others cut in two. This yields bounds as close as one likes, and `limit` makes a `creal` of them, for an $F$ that has one value for each $x$:
+
+```prolog
+digits (greatest [0, 3] (x\ x * cos x)) 30
+                                       -- 0.561096338191045067540403753161
+```
+
+That the bounds are right is proved as well. 30 places take 4 ms and 1,000 places 1.5 s, as whole programs.
+
+**Several numbers.** $F$ may take a list of numbers, each with its interval. Every number in the run then has one slope for each of them, and the interval that makes $F$ most uncertain is cut. An example is a robot arm with two links that turns past a round obstacle. For one way that is clear, this is proved in 0.2 ms. That it stays clear if each joint is off by up to $\frac1{10}$ degree at any moment is a statement about three numbers, and takes 0.8 ms. The cost grows quickly with the number of arguments, so two or three are realistic.
+
+**What it does not do.** $F$ may test its argument with `rtest` only, and may not use it inside of `limit`, `rcons` or `rtail`. So not every program of LRT can be asked. And where $F$ is almost constant around its least value, the intervals do not show it, and the search for that value gives up.
+
 # Related work
 
 Exact real arithmetic has been programmed in several styles. Numbers as functions from a precision to an approximation go back to Boehm, Cartwright, Riggle and O'Donnell [-@Boehm1986]; Lester's
@@ -760,9 +805,12 @@ program is a short descendant whose algorithms were validated in PVS [@Lester201
 PCF [@DiGianantonio1999]. Bauer and Kavkler derive an implementation from a specification with RZ [@BauerKavkler2008]. iRRAM made the restarting of a whole computation practical in C++ [@Mueller2001], and has multi-valued tests as well. Arb shows how fast balls can be, but leaves the choice of precision to
 its caller [@Johansson2017]. 
 
-Three younger languages have the real numbers built in. *Marshall* describes a number by two predicates, as section 9.4 shows, and has quantifiers over intervals besides, which we have not [@Marshall]. It says what a number is and leaves the way to it to the system; we took the idea of the cut and gave up the second predicate, so the
+Three younger languages have the real numbers built in. *Marshall* describes a number by two predicates, as section 9.4 shows, and has quantifiers over intervals besides [@Marshall]; ours, in section 9.5, need a tolerance, as the cut needs a test. Marshall says what a number is and leaves the way to it to the system; we took the idea of the cut and gave up the second predicate, so the
 programmer has to supply a test that ends. *ERC* is imperative, with multi-valued tests, a semantics by powerdomains and a Hoare logic [@Park2024]. *Clerical* is imperative too, with limits and a guarded case [@BauerParkSimpson2024]: of several guards, each of which may run for ever, one that holds is chosen. That is more general than `rtest`, but the guards have to run
-side by side. ERC and Clerical come with a logic for proving programs right. LRT in Edoxa has none: our proofs in Lean are about the language, and about single programs such as the cut.
+side by side. ERC and Clerical come with a logic for proving programs right. LRT in Edoxa has none: our proofs in Lean are about the language, and about single programs such as the cut and the search of section 9.5.
+
+Computing on a whole interval is the subject of interval analysis [@Moore1966], and slopes are taken from there. In exact real arithmetic, Edalat and Escardó add a primitive for the greatest value of a function to Real PCF, which has the parallel conditional, and define integration with it [@EdalatEscardo2000]. Simpson gives sequential programs for both, on numbers as streams [@Simpson1998]. They take any computable function;
+ours takes those made of the operations and of tests, and uses slopes instead. CoqInterval proves bounds of expressions in one variable inside of Coq, so each single answer has a proof there [@MartinDorelMelquiond2016]; we prove the search once, for a model. We know of none of these that deals with a test that has two right answers.
 
 What we have not found elsewhere, without having searched systematically, is the combination of the redundant test as a relation in a logic programming language with a compiler that refuses equality and effects.
 
@@ -770,6 +818,8 @@ What we have not found elsewhere, without having searched systematically, is the
 
 LRT was designed to be sequential and to have a clear meaning. In Edoxa its test becomes what it is in the model, a relation, and takes one line. The effort went elsewhere: into finding the precision, into separating "unknown" from "false", and into a compiler that
 refuses programs without a meaning. With `precise` the result can be used for real computations, though it is up to 3 times slower than iRRAM on the standard example with few steps, where 10,000 steps are faster, and at most about 3 times on the constants we tried; for $e$, $\log 2$ and $\sin 1$ it is faster (section 8.1). `creal`, whose numbers can be kept, takes 0.12 to 1.2 times the time of iRRAM on twelve classic algorithms, 0.60 times in the geometric mean, about as long as Arb, and more memory (section 8.2).
+
+A program can also be asked about all numbers of an interval, and its answer is a proof (section 9.5). That tests with two right answers need care there was shown by the proof in Lean, not by our tests.
 
 The weak points are plain. Soundness, coherence, completeness and conservativity over LRT are proved for a model of the amended language, not for the library, and a powerdomain semantics of the new constructs is missing. The correctness of `precise` is proved for a model of its four operations, square root, comparisons, `limit`, the loop of `approximate`, the graphs of `creal`, `exp`, `log`, `sin`, `cos`, `arctan`, $\pi$ and `from_exact`, not for the C++ code itself. The transcendental functions exist for `precise` and `creal`, and so for the constructs of LRT in the language, but not for the older module `lrt`. And the speed of its integers on processors of the x86-64 family has not been measured.
 
@@ -795,6 +845,6 @@ For the constants, the functions of the same name are called once, with an absol
 
 The race of section 8.2 is in `edoxac/examples/race`: `race.py 7 --tex FILE` builds the programs, runs them, compares the answers, and writes the two tables and the points of the figure to `FILE`. It needs GMP, iRRAM and FLINT 3.
 
-The programs of section 9.4 are in `edoxac/tests/creals_cut_test.edoxa`, and the prototype of the cut in `dokumentation/prototypes/cut`.
+The programs of section 9.4 are in `edoxac/tests/creals_cut_test.edoxa`, and the prototype of the cut in `dokumentation/prototypes/cut`. Those of section 9.5 are in `edoxac/tests`: `whole_intervals_test.edoxa`, `least_test.edoxa` and `several_numbers_test.edoxa`; the arm is `edoxac/examples/robot_arm.edoxa`. For the times of the arm, one way was proved 1,000 times in one program, and with the errors 100 times.
 
 # References {-}
