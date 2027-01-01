@@ -35,3 +35,4 @@ import EdoxaProofs.LrtComplete
 import EdoxaProofs.LrtCut
 import EdoxaProofs.LrtTails
 import EdoxaProofs.LrtOld
+import EdoxaProofs.Box

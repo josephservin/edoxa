@@ -16,6 +16,11 @@ test inside: everywhere
 both answers, one bad: except_at (1/32)
 both answers, other bad: except_at (5/256)
 two tests: everywhere
+right at one end only: except_at (1/20)
+right at the other end only: except_at (1/20)
+right in a corner, good: everywhere
+right only at the end itself, excluded: everywhere
+the same on the left: everywhere
 limit inside: error: above_on: the argument may not be used in limit, number, cut, inverse, rcons or rtail
 constant limit: everywhere
 digits inside: error: above_on: the function may test its argument with rtest only

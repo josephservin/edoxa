@@ -3039,7 +3039,7 @@ A, B, D, Tol, Eps, Lo, Hi and T are `rational`, A =< B, Tol > 0 and Eps > 0. F i
 
 - **F is a function from `creal` to `creal` that only computes**, with `+ - * / ^`, `abs`, `min`, `max`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`. It may test its argument with `rtest`; `digits`, `approximation` and `compare_within` of it are errors, and so is
   the argument inside of `limit`, `number`, `cut`, `inverse`, `rcons` or `rtail`. All of these may be used for other numbers.
-- **Where both answers of a test are right, both are tried**, and `everywhere` holds for both. This is so for tests on the argument. A test on another number is taken as it is answered there: make such tests before, outside of F.
+- **Each answer of a test that may be right is tried**, and `everywhere` holds for all of them. So at the bound of a test the other number has to be above D too, a little beyond that bound: `if rtest 0 (1/10) x then ~ 1 else 1` is only above 0 from 1/10 on. This is so for tests on the argument. A test on another number is taken as it is answered there: make such tests before, outside of F.
 - **T is the first place from the left that was found**, not the worst one. If F x lies between D and D + Tol somewhere, either answer may come.
 - **An error names a place** where nothing is decided after very many cuts: F has no value there, as 1/x at 0 or the root of a negative number, or Tol is too small. As in §14.17, `sqrt` takes a number that may be a hair below 0 for 0.
 - **How long it takes** depends on how close F comes to D. Far from it a few pieces do, in some microseconds. Where F only just stays above D inside of the interval, each digit less in between takes about the same number of pieces again. The intervals have 64 bits, and more where that is not enough.
@@ -3047,7 +3047,7 @@ A, B, D, Tol, Eps, Lo, Hi and T are `rational`, A =< B, Tol > 0 and Eps > 0. F i
 - **Not for every F.** If F is almost constant around its least value, too many pieces may be needed, and there is an error after 100,000 of them: as for `sin x ^ 2 + cos x ^ 2`, or x^2 - x^2, which are constant, but the intervals do not show it. There `least_on` with a larger Eps may help. That T is a
   place where F is nearly least does not say that the least value is taken near T, if it is nearly taken in two places.
 - F itself may contain `least` of another function, but not with the argument of F in it.
-- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle. The rules for intervals are tested, but not yet proved in Lean.
+- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle. That the answers of `above_on`, `least_on` and `least` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards; that the search ends is not.
 
 ### 14.20 Polynomials and their real roots
 

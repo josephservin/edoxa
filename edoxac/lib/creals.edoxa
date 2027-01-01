@@ -278,6 +278,8 @@ extern runtime {
     -- box_tells N V A B L R M Bits Code K: for all numbers V from A to B: 1 N < R, 2 N > L, 3 both, 0 neither, 4 nothing; or 5: K has to be computed before.
     -- M: a place between for the slopes
     private type box_tells  creal_node -> creal_node -> rational -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_tells".
+    -- box_answers: the same for rtest L R N. 1, 2: only this answer is right, for all V; 3 both are, for all; 6 the 1 is for all, the 2 perhaps for some; 7 the other way round
+    private type box_answers  creal_node -> creal_node -> rational -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_answers".
     -- box_ends N V A B M Bits Code Lo Hi W S K: N >= Lo for all V from A to B; for V = M it is =< Hi, and known up to W. S = 1: nowhere
     -- smaller on the right of M than in M; ~1: on the left; 0: not known. Code 0, or 4 or 5 as above
     private type box_ends  creal_node -> creal_node -> rational -> rational -> rational -> int -> int -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_ends".
@@ -294,14 +296,17 @@ private func no_value  string.
 no_value = "the argument has no value here".
 private func too_wide  string.
 too_wide = "the piece is too wide for a test".
-private func choice  string.
-choice = "both answers of a test are right".
--- The piece that a test in F is asked about: V stands for all numbers from P to Q. Where both answers are right, F may get either, so both have to
--- be tried: the channel holds those to be taken in this run, in the order of the tests
+-- Certain: 1 if left is right for all numbers of the piece, 2 if right is, 3 both
+private func choice  int -> string.
+choice Certain = "both answers of a test may be right: " ^ int_to_string Certain.
+-- The piece that a test in F is asked about: V stands for all numbers from P to Q. An answer that is right for some of them F may get there. So unless
+-- it is proved that one is wrong everywhere on the piece, both are tried: the channel holds those to be taken in this run, in the order of the tests
 private type piece  creal_node -> rational -> rational -> channel (list int) -> o.
 
+private type member_of  list int -> int -> o.
+member_of [X | Xs] Y :- ( Y = X ; member_of Xs Y ).
 -- The graph of F V: the same for all pieces; or none, if F tests its argument. Then it is made for each piece
-private kind graph ::= graph creal_node | none | wide | both.
+private kind graph ::= graph creal_node | none | wide | both int.
 private type applied  (creal -> creal) -> creal_node -> graph -> o.
 applied F V G :- outcome (y\ y = F (made V)) R, ( R = value (made N) -> G = graph N ; G = none ).
 private kind outcome ::= value creal | stopped string.
@@ -313,7 +318,7 @@ private type graph_on  string -> (creal -> creal) -> creal_node -> rational -> r
 graph_on Name F V P Q As G :-
     outcome (y\ (buffered 1 C, C ! As, (piece V P Q C => y = F (made V)))) R,
     ( R = value (made N) -> G = graph N
-    ; R = stopped Why, Why = choice -> G = both
+    ; R = stopped Why, member_of [1, 2, 3] Certain, Why = choice Certain -> G = both Certain
     ; R = stopped Why, Why = too_wide -> G = wide
     ; R = stopped Why, Why = no_value -> error (Name ^ ": the function may test its argument with rtest only")
     ; R = stopped Why, error Why ).
@@ -330,16 +335,28 @@ computed Name M Bits Again :-
     once (Again K M1), ( K = 5, M1 = M -> error (Name ^ ": a number in the function cannot be computed") ; true ).
 private type told_on  rational -> rational -> creal_node -> creal_node -> rational -> rational -> channel (list int) -> int -> o.
 told_on L R N V P Q C A :-
-    tells_on "rtest" N V P Q L R 64 K0, ( K0 = 0, Q - P < ratio 1 (2 ^ 30) -> tells_on "rtest" N V P Q L R 256 K ; K = K0 ),
-    ( K = 3 -> C ? As, ( As = [A0 | Rest] -> A = A0, C ! Rest ; error choice ) ; K >= 1, K =< 2 -> A = K ; error too_wide ).
+    answers_on N V P Q L R 64 K0, ( ( K0 = 0 ; K0 > 5 ), Q - P < ratio 1 (2 ^ 30) -> answers_on N V P Q L R 256 K ; K = K0 ),
+    ( K >= 1, K =< 2 -> A = K
+    ; ( K = 3, Certain = 3 ; K = 6, Certain = 1 ; K = 7, Certain = 2 ) -> C ? As, ( As = [A0 | Rest] -> A = A0, C ! Rest ; error (choice Certain) )
+    ; error too_wide ).
+private type answers_on  creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> int -> o.
+answers_on N V P Q L R Bits Code :-
+    ( N = V -> Code = answers_between P Q L R ; box_answers N V P Q L R ((P + Q) / 2) Bits K M, answered N V P Q L R Bits K M Code ).
+-- The argument itself is tested: then nothing is rounded, as a piece may begin or end just where an answer stops being right
+private func answers_between  rational -> rational -> rational -> rational -> int.
+answers_between P Q L R = ( if Q < R then ( if P > L then 3 else if Q =< L then 1 else 6 ) else if P > L then ( if P >= R then 2 else 7 ) else 0 ).
+private type answered  creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> int -> o.
+answered N V P Q L R Bits K M Code :-
+    ( K = 5 -> computed "rtest" M Bits (k\ m\ box_answers N V P Q L R P Bits k m), answers_on N V P Q L R Bits Code ; Code = K ).
 
 -- L = D, R = D + Tol. The first place from the left where F is below R is found
 private type pieces  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> int -> extent -> o.
 repeats pieces.
 pieces Name F V G L R A B Depth Most E :-
-    K = code_on Name F V G L R A B (bits_at Depth), M = (A + B) / 2,
+    Bits = bits_at Depth, K = code_on Name F V G L R A B Bits, M = (A + B) / 2,
     ( ( K = 2 ; K = 3 ) -> E = everywhere
     ; K = 1 -> E = except_at A
+    ; K = 6, ( code_on Name F V G L R A A Bits = 1 -> T = A ; code_on Name F V G L R B B Bits = 1, T = B ) -> E = except_at T
     ; Depth >= Most -> undecided_near Name M
     ; pieces Name F V G L R A M (Depth + 1) Most E1, ( E1 = everywhere -> pieces Name F V G L R M B (Depth + 1) Most E ; E = E1 ) ).
 private type undecided_near  string -> rational -> o.
@@ -349,14 +366,20 @@ private func code_on  string -> (creal -> creal) -> creal_node -> graph -> ratio
 repeats code_on.
 code_on Name F V G L R A B Bits = K :-
     ( G = graph N -> tells_on Name N V A B L R Bits K ; K = code_of_all Name F V L R A B Bits [] ).
--- After the answers As. With both answers of the next test: 1 if one of them says so, 2 if both do
+-- After the answers As. With both answers of the next test: 1 if one that is right everywhere says so, 2 if both do;
+-- and 6 if one says so that is right for some numbers at most: then the ends are tried by themselves
 private func code_of_all  string -> (creal -> creal) -> creal_node -> rational -> rational -> rational -> rational -> int -> list int -> int.
 repeats code_of_all.
 code_of_all Name F V L R A B Bits As = K :-
     graph_on Name F V A B As G,
     ( G = graph N -> tells_on Name N V A B L R Bits K
-    ; G = both -> K1 = code_of_all Name F V L R A B Bits (followed As 1),
-        ( K1 = 1 -> K = 1 ; K2 = code_of_all Name F V L R A B Bits (followed As 2), ( K2 = 1 -> K = 1 ; K1 >= 2, K1 =< 3, K2 >= 2, K2 =< 3 -> K = 2 ; K = 0 ) )
+    ; G = both Certain -> K1 = code_of_all Name F V L R A B Bits (followed As 1),
+        ( K1 = 1, Certain mod 2 = 1 -> K = 1
+        ; K2 = code_of_all Name F V L R A B Bits (followed As 2),
+          ( K2 = 1, Certain >= 2 -> K = 1
+          ; ( K1 = 1 ; K1 = 6 ; K2 = 1 ; K2 = 6 ) -> K = 6
+          ; K1 >= 2, K1 =< 3, K2 >= 2, K2 =< 3 -> K = 2
+          ; K = 0 ) )
     ; K = 4 ).
 private func followed  list int -> int -> list int.
 followed [] A = [A].
@@ -446,7 +469,7 @@ repeats ends_of_all.
 ends_of_all Name F V (part A B M) Bits As = E :-
     graph_on Name F V A B As G,
     ( G = graph N -> E = ends_of_graph Name N V (part A B M) Bits
-    ; G = both, ends_of_all Name F V (part A B M) Bits (followed As 1) = ends Lo Hi W _, ends_of_all Name F V (part A B M) Bits (followed As 2) = ends Lo1 Hi1 W1 _ ->
+    ; G = both _, ends_of_all Name F V (part A B M) Bits (followed As 1) = ends Lo Hi W _, ends_of_all Name F V (part A B M) Bits (followed As 2) = ends Lo1 Hi1 W1 _ ->
         E = ends (min Lo Lo1) (max Hi Hi1) (max W W1) 0
     ; E = no_ends ).
 -- The halves of the parts that may hold a value below that of U by more than Eps. Where F is nowhere smaller on one side of M than in M, the

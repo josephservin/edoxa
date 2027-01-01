@@ -271,7 +271,7 @@ template <class E> bool slopeOf(char op, bool same, const Slope<E> &x, const Slo
     s = compare(a.v.hi, b.v.lo) <= 0 ? x.s : compare(b.v.hi, a.v.lo) <= 0 ? y.s : both(x.s, y.s);
     return true;
   }
-  case 'v': return divide(x.s, add(z.v, z.c), s);
+  case 'v': return sign(x.v.lo) >= 0 && divide(x.s, add(z.v, z.c), s); // below 0 the root counts as 0, and the quotient would be another one
   case 'e': s = multiply(z.v, x.s); return true;
   case 'l': return divide(x.s, x.v, s);
   case 's': case 'c':

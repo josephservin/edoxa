@@ -25,6 +25,12 @@ main :-
   t "both answers, one bad" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then creal 1 else x * 10)) (1 / 2) (1 / 1000) e),
   t "both answers, other bad" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then ~ x else creal 1)) (~ 1 / 50) (1 / 1000) e),
   t "two tests" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then creal 0 else creal 1) + (if rtest (1 / 20) (1 / 5) (x * x) then creal 0 else creal 2)) (~ 1 / 50) (1 / 1000) e),
+  -- an answer that is right for only some numbers of a piece has to be tried as well
+  t "right at one end only" (e\ above_on [1 / 20, 1 / 5] (x\ (if rtest 0 (1 / 10) x then ~ 1 else creal 1)) 0 (1 / 10) e),
+  t "right at the other end only" (e\ above_on [~ 1, 1 / 20] (x\ (if rtest 0 (1 / 10) x then creal 1 else ~ 1)) 0 (1 / 10) e),
+  t "right in a corner, good" (e\ above_on [1 / 20, 1 / 5] (x\ (if rtest 0 (1 / 10) x then x else creal 1)) 0 (1 / 100) e),
+  t "right only at the end itself, excluded" (e\ above_on [1 / 10, 1 / 5] (x\ (if rtest 0 (1 / 10) x then ~ 1 else creal 1)) 0 (1 / 10) e),
+  t "the same on the left" (e\ above_on [~ 1, 0] (x\ (if rtest 0 (1 / 10) x then creal 1 else ~ 1)) 0 (1 / 10) e),
   t "limit inside" (e\ above_on [~ 1, 2] (x\ limit (n\ x)) (~ 2) 1 e),
   t "constant limit" (e\ above_on [~ 1, 2] (x\ x + limit (n\ creal 2)) (1 / 2) (1 / 10) e),
   t "digits inside" (e\ above_on [~ 1, 2] (x\ ( if digits x 2 = "1" then x else x )) (~ 2) 1 e),

@@ -272,6 +272,35 @@ open Edoxa
 #print axioms Tests.makeAbs_sound
 #print axioms Tests.tells_right
 #print axioms Tests.creal_one
+#print axioms Box.add_sound
+#print axioms Box.neg_sound
+#print axioms Box.mul_sound
+#print axioms Box.square_sound
+#print axioms Box.div_sound
+#print axioms Box.common_sound
+#print axioms Box.absolute_sound
+#print axioms Box.exp_steep
+#print axioms Box.log_steep
+#print axioms Box.arctan_steep
+#print axioms Box.sin_steep
+#print axioms Box.cos_steep
+#print axioms Box.cos_sound
+#print axioms Box.wave_sound
+#print axioms Box.function_sound
+#print axioms Box.slopeFn_sound
+#print axioms Box.walk_sound
+#print axioms Box.narrow_sound
+#print axioms Box.value_sound
+#print axioms Box.says_sound
+#print axioms Box.answers_sound
+#print axioms Box.code_sound
+#print axioms Box.pieces_sound
+#print axioms Box.ends_sound
+#print axioms Box.tried_sound
+#print axioms Box.halve_sound
+#print axioms Box.level_sound
+#print axioms Box.least_on_right
+#print axioms Box.least_right
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

@@ -943,15 +943,35 @@ template <class E> struct BoxWalk {
   }
 };
 
-// As box_tells below, with the place m if C is not null
-template <class E> int64_t boxTells(edoxaTerm **a, edoxaTerm *C, Node *&missing) {
+// Sets the number of bits of the long ends. True if they are needed
+bool isLong(edoxaTerm *bits) {
+  const int64_t p = edoxa_int_value(deref(bits));
+  box::LongBits = p;
+  return p > 64;
+}
+// As box_tells below, with the place m if C is not null; or as box_answers
+template <class E> int64_t boxTells(edoxaTerm **a, edoxaTerm *C, Node *&missing, bool answers) {
   BoxWalk<E> W(nodeArg(a[1]), a[2], a[3], C);
   box::Slope<E> z;
   if (!W.run(nodeArg(a[0]), z)) {
     missing = W.missing;
     return missing ? 5 : 4;
   }
-  return (box::compare(z.v.hi, boxOf(a[5], E{}).lo) < 0 ? 1 : 0) + (box::compare(z.v.lo, boxOf(a[4], E{}).hi) > 0 ? 2 : 0);
+  const box::BoxOf<E> L = boxOf(a[4], E{}), R = boxOf(a[5], E{});
+  const int64_t code = (box::compare(z.v.hi, R.lo) < 0 ? 1 : 0) + (box::compare(z.v.lo, L.hi) > 0 ? 2 : 0);
+  return !answers || code == 0 || code == 3            ? code
+         : code == 1 && box::compare(z.v.hi, L.lo) > 0 ? 6
+         : code == 2 && box::compare(z.v.lo, R.hi) < 0 ? 7
+                                                       : code;
+}
+int32_t tellsWith(edoxaTerm **a, bool answers) {
+  const bool far = isLong(a[7]);
+  Node *missing = nullptr;
+  int64_t code = far ? boxTells<box::LongEnd>(a, nullptr, missing, answers) : boxTells<box::End>(a, nullptr, missing, answers);
+  if (code == 0 || code > 5) {
+    code = far ? boxTells<box::LongEnd>(a, a[6], missing, answers) : boxTells<box::End>(a, a[6], missing, answers);
+  }
+  return edoxa_unify(a[8], edoxa_int(code)) && edoxa_unify(a[9], (missing ? missing : nodeArg(a[0]))->term());
 }
 template <class E> edoxaTerm *rationalEnd(const E &x) {
   if constexpr (std::is_same_v<E, box::End>) {
@@ -984,25 +1004,14 @@ template <class E> bool boxEnds(edoxaTerm **a) {
          edoxa_unify(a[9], std::abs(width.e) > MostRational ? fractionTerm(width.e < 0 ? 0 : ShortEnd - 1, 1) : rationalEnd(width)) &&
          edoxa_unify(a[10], edoxa_int(slope)) && edoxa_unify(a[11], Root->term());
 }
-// Sets the number of bits of the long ends. True if they are needed
-bool isLong(edoxaTerm *bits) {
-  const int64_t p = edoxa_int_value(deref(bits));
-  box::LongBits = p;
-  return p > 64;
-}
 } // namespace
 // box_tells Root Var A B L R M Bits Code N: what is known of Root for all numbers Var in [A, B]: 1 Root < R, 2 Root > L, 3 both, 0 neither, 4 an
 // operation says nothing there. Or 5: first the number N, in which Var does not occur, or not so that it can be seen, has to be
 // asked for with 2^-Bits. M is a place in [A, B] for the slopes, which are only tried if the values alone do not tell
-EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) {
-  const bool far = isLong(a[7]);
-  Node *missing = nullptr;
-  int64_t code = far ? boxTells<box::LongEnd>(a, nullptr, missing) : boxTells<box::End>(a, nullptr, missing);
-  if (!code) {
-    code = far ? boxTells<box::LongEnd>(a, a[6], missing) : boxTells<box::End>(a, a[6], missing);
-  }
-  return edoxa_unify(a[8], edoxa_int(code)) && edoxa_unify(a[9], (missing ? missing : nodeArg(a[0]))->term());
-}
+EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) { return tellsWith(a, false); }
+// box_answers: the same for rtest L R Root. 1 and 2: this answer is right for all Var, and the other one for none. 3: both are right for all. 6: 1 is right for
+// all, and the other one may be for some; 7: the same with 2. 0, 4 and 5 as above
+EDOXA_FN edoxa_node_box_answers(edoxaTerm **a) { return tellsWith(a, true); }
 // box_ends Root Var A B M Bits Code Lo Hi W S N: Code 0: Root >= Lo for all Var in [A, B], and Root =< Hi for Var = M; W is how far Lo and Hi would be
 // apart for M alone; S is 1 if Root is nowhere smaller right of M than in M, -1 if nowhere smaller left of it, else 0. Or 4 or 5 as above
 EDOXA_FN edoxa_node_box_ends(edoxaTerm **a) { return isLong(a[5]) ? boxEnds<box::LongEnd>(a) : boxEnds<box::End>(a); }
