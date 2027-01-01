@@ -30,7 +30,7 @@ for f in tests/*.k tests/*.edoxa examples/*.k examples/*.edoxa; do
   n=$(basename "$f"); n=${n%.k}; n=${n%.edoxa}
   case $n in tls | ffi) continue ;; esac # below; ffi.sh
   # the program Singular is not needed for Edoxa
-  case $n in singular_test | real_solutions_test) ! command -v Singular > /dev/null && { echo "skipped $n: Singular is not installed"; continue; } ;; esac
+  case $n in singular_test | real_solutions_test | robot_arm) ! command -v Singular > /dev/null && { echo "skipped $n: Singular is not installed"; continue; } ;; esac
   [ "$n" = functions_test ] && f=$(sh tests/opened.sh "$OUT/functions.d")
   if $EDOXAC "$f" -o "$OUT/$n" > "$OUT/$n.out" 2>&1; then
     case $n in

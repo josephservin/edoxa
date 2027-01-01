@@ -1,0 +1,106 @@
+-- A robot arm with two links in the plane, and a round obstacle, with real numbers that are right.
+-- Where can the elbow be if the hand is to be at a given place? Do the links stay clear of the obstacle there, and on the
+-- whole way to the next place? "Clear" is proved; what is not proved is refused. Needs the program Singular.
+module robot_arm.
+accumulate real_solutions, lists.
+
+kind point   ::= point creal creal.
+kind circle  ::= circle point creal.
+-- The angle of the first link to the x axis, and of the second link to the first
+kind posture ::= posture creal creal.
+
+-- The arm stands at (0, 0)
+func upper  rational.
+upper = 3.
+func lower  rational.
+lower = 2.
+func obstacle  circle.
+obstacle = circle (point 1 2.8) 0.5.
+func safety  rational.                               -- a distance that is enough; it need not be recognized below it
+safety = 1 / 1000.
+
+-- Where the elbow can be if the hand is at (Px, Py): on two circles
+func elbows  rational -> rational -> list point.
+elbows Px Py = Es :-
+    X = variable "x", Y = variable "y",
+    Ss = real_solutions ["x", "y"]
+           [X^2 + Y^2 - constant (upper * upper), (X - constant Px)^2 + (Y - constant Py)^2 - constant (lower * lower)],
+    map (s\ e\ sigma x\ sigma y\ (s = [x, y], e = point x y)) Ss Es.
+
+-- The angle of (C, S), which lies on the unit circle. There is no continuous way to choose it all around, so two formulas
+-- share the circle, and rtest picks one that is good here: from -120 to 120 degrees, or from 60 to 300
+func angle  creal -> creal -> creal.
+angle C S = A :-
+    ( rtest (~ 1 / 2) (1 / 2) C right -> A = 2 * arctan (S / (1 + C)) ; A = creal_pi - 2 * arctan (S / (1 - C)) ).
+
+func posture_of  point -> rational -> rational -> posture.
+posture_of (point X Y) Px Py = posture A B :-
+    U = creal_ratio upper, L = creal_ratio lower, Dx = creal_ratio Px - X, Dy = creal_ratio Py - Y,
+    A = angle (X / U) (Y / U), B = angle ((X * Dx + Y * Dy) / (U * L)) ((X * Dy - Y * Dx) / (U * L)).
+
+func elbow_of  posture -> point.
+elbow_of (posture A _) = point (creal_ratio upper * cos A) (creal_ratio upper * sin A).
+func hand_of  posture -> point.
+hand_of (posture A B) = point (X + creal_ratio lower * cos (A + B)) (Y + creal_ratio lower * sin (A + B)) :-
+    elbow_of (posture A B) = point X Y.
+
+-- From the centre of the circle to the nearest point of the link from P to Q, less the radius
+func gap  point -> point -> circle -> creal.
+gap (point Px Py) (point Qx Qy) (circle (point Cx Cy) R) = sqrt ((Px + T * Dx - Cx)^2 + (Py + T * Dy - Cy)^2) - R :-
+    Dx = Qx - Px, Dy = Qy - Py,
+    T = max 0 (min 1 (((Cx - Px) * Dx + (Cy - Py) * Dy) / (Dx^2 + Dy^2))).
+func clearance  posture -> creal.
+clearance P = min (gap (point 0 0) E obstacle) (gap E (hand_of P) obstacle) :- E = elbow_of P.
+
+-- It is proved that the clearance is more than D. If this fails, it is less than D + safety
+type clear_by  rational -> posture -> o.
+clear_by D P :- once (rtest D (D + safety) (clearance P) S), S = right.
+
+-- The whole way, both joints turning evenly. No point of the arm goes further than (upper + lower) |dA| + lower |dB|, so if there
+-- is more room than that in the middle of a piece, for half of the piece, all of it is clear. Else the piece is cut in two
+kind way ::=
+      clear int                                      -- proved, with so many pieces
+    | blocked rational.                              -- here, as a part of the way, there is less than twice the safety
+func way_between  posture -> posture -> way.
+way_between (posture A0 B0) (posture A1 B1) = W :-
+    Dx = A1 - A0, Dy = B1 - B0,
+    approximation (creal_ratio (upper + lower) * abs Dx + creal_ratio lower * abs Dy) (1 / 1000) = between _ Length,
+    pieces (t\ posture (A0 + creal_ratio t * Dx) (B0 + creal_ratio t * Dy)) Length 0 1 W.
+type pieces  (rational -> posture) -> rational -> rational -> rational -> way -> o.
+pieces At Length T0 T1 W :-
+    T = (T0 + T1) / 2, Room = Length * (T1 - T0) / 2,
+    ( clear_by Room (At T) -> W = clear 1
+    ; Room < safety -> W = blocked T
+    ; pieces At Length T0 T W0,
+      ( W0 = clear N0 -> pieces At Length T T1 W1, ( W1 = clear N1 -> N = N0 + N1, W = clear N ; W = W1 ) ; W = W0 ) ).
+
+-- Printing
+func degrees  creal -> string.
+degrees A = digits (A * 180 / creal_pi) 12.
+type report  rational -> rational -> point -> o.
+report Px Py E :-
+    P = posture_of E Px Py, P = posture A B,
+    printf "  joints %s and %s degrees, clearance %s: %s\n"
+      [s (degrees A), s (degrees B), s (digits (clearance P) 12), s (if clear_by 0 P then "clear" else "not clear")].
+type target  string -> rational -> rational -> o.
+target Name Px Py :-
+    Es = elbows Px Py, length Es N, printf "%s: %d\n" [s Name, i N], forall (member E Es) (report Px Py E).
+
+type show_way  way -> o.
+show_way (clear N)   :- printf "clear, proved with %d pieces\n" [i N].
+show_way (blocked T) :- printf "blocked after %s of the way\n" [s (rational_to_decimal T 4)].
+
+-- The first joint can turn to its new angle either way round
+func once_round  posture -> posture.
+once_round (posture A B) = posture (A - 2 * creal_pi) B.
+
+type main  o.
+main :-
+    target "postures with the hand at (3, 2)" 3 2,
+    target "at (3, 4), as far as the arm reaches" 3 4,
+    target "10^-30 further" (3 + 1 / 10 ^ 30) 4,
+    target "10^-30 nearer" (3 - 1 / 10 ^ 30) 4,
+    target "at (-2, 3)" (~ 2) 3,
+    print "from the postures at (3, 2) that are clear to those at (-2, 3)", nl,
+    forall (member E (elbows 3 2), P = posture_of E 3 2, clear_by 0 P, member F (elbows (~ 2) 3), Q = posture_of F (~ 2) 3)
+      (print "  one way round: ", show_way (way_between P Q), print "  the other way: ", show_way (way_between P (once_round Q))).

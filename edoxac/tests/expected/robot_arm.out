@@ -1,0 +1,17 @@
+postures with the hand at (3, 2): 2
+  joints 0.000000000000 and 90.000000000000 degrees, clearance 1.654065922854: clear
+  joints 67.380135051960 and -90.000000000000 degrees, clearance -0.346153846154: not clear
+at (3, 4), as far as the arm reaches: 1
+  joints 53.130102354156 and 0.000000000000 degrees, clearance 0.380000000000: clear
+10^-30 further: 0
+10^-30 nearer: 2
+  joints 53.130102354156 and 0.000000000000 degrees, clearance 0.380000000000: clear
+  joints 53.130102354156 and 0.000000000000 degrees, clearance 0.380000000000: clear
+at (-2, 3): 2
+  joints 157.380135051960 and -90.000000000000 degrees, clearance 2.469230769231: clear
+  joints 90.000000000000 and 90.000000000000 degrees, clearance 0.500000000000: clear
+from the postures at (3, 2) that are clear to those at (-2, 3)
+  one way round: blocked after 0.3843 of the way
+  the other way: clear, proved with 8 pieces
+  one way round: blocked after 0.4169 of the way
+  the other way: clear, proved with 9 pieces
