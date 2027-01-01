@@ -1,6 +1,6 @@
 // Boxes: intervals [lo, hi] that hold the values of an expression for all numbers of a piece at once (PLAN.md, "Whole intervals"). A ball
-// (ball64.h) stands for one number that is not known better; a box is as wide as it is. Its ends have 64 bits, the lower one rounded
-// down and the upper one up. So a square does not go below 0, as it would with a middle and a radius.
+// (ball64.h) stands for one number that is not known better; a box is as wide as it is. Its ends have 64 bits, or more as in
+// box_long.h, the lower one rounded down and the upper one up. So a square does not go below 0, as it would with a middle and a radius.
 // An operation is false where it says nothing: the divisor may be 0, or a number is too large.
 #pragma once
 
@@ -20,13 +20,14 @@ struct End {
   int64_t e = 0;
   bool neg = false;
 };
-struct Box {
-  End lo, hi;
+template <class E> struct BoxOf {
+  E lo, hi;
 };
+using Box = BoxOf<End>;
 
 constexpr int64_t MostExponent = (int64_t)1 << 30;
 inline bool fits(const End &a) { return a.e < MostExponent && a.e > -MostExponent; }
-inline bool fits(const Box &b) { return fits(b.lo) && fits(b.hi); }
+template <class E> bool fits(const BoxOf<E> &b) { return fits(b.lo) && fits(b.hi); }
 
 // The magnitude m, and a part of a unit more if rest, times 2^e
 inline End rounded(Wide m, bool rest, bool neg, int64_t e, bool up) {
@@ -69,8 +70,6 @@ inline int compare(const End &a, const End &b) {
   const int s = sign(a), t = sign(b);
   return s != t ? (s < t ? -1 : 1) : s < 0 ? compareMagnitudes(b, a) : compareMagnitudes(a, b);
 }
-inline const End &least(const End &a, const End &b) { return compare(a, b) <= 0 ? a : b; }
-inline const End &greatest(const End &a, const End &b) { return compare(a, b) >= 0 ? a : b; }
 
 inline End add(End a, End b, bool up) {
   if (!a.m || !b.m) {
@@ -98,37 +97,6 @@ inline End divide(const End &a, const End &b, bool up) { // b is not 0
   return rounded(q, rest, a.neg != b.neg, a.e - 64 - b.e, up);
 }
 
-inline Box add(const Box &x, const Box &y) { return {add(x.lo, y.lo, false), add(x.hi, y.hi, true)}; }
-inline Box minus(const Box &x) { return {minus(x.hi), minus(x.lo)}; }
-inline Box smaller(const Box &x, const Box &y) { return {least(x.lo, y.lo), least(x.hi, y.hi)}; }
-inline Box larger(const Box &x, const Box &y) { return {greatest(x.lo, y.lo), greatest(x.hi, y.hi)}; }
-inline Box absolute(const Box &x) { return sign(x.lo) >= 0 ? x : sign(x.hi) <= 0 ? minus(x) : Box{{}, greatest(minus(x.lo), x.hi)}; }
-inline Box multiply(const Box &x, const Box &y) {
-  const End *p[4][2] = {{&x.lo, &y.lo}, {&x.lo, &y.hi}, {&x.hi, &y.lo}, {&x.hi, &y.hi}};
-  Box z{multiply(x.lo, y.lo, false), multiply(x.lo, y.lo, true)};
-  for (int i = 1; i < 4; ++i) {
-    z.lo = least(z.lo, multiply(*p[i][0], *p[i][1], false));
-    z.hi = greatest(z.hi, multiply(*p[i][0], *p[i][1], true));
-  }
-  return z;
-}
-inline Box square(const Box &x) { // the same number twice: never below 0
-  const Box a = absolute(x);
-  return {multiply(a.lo, a.lo, false), multiply(a.hi, a.hi, true)};
-}
-inline bool divide(const Box &x, const Box &y, Box &z) {
-  if (sign(y.lo) <= 0 && sign(y.hi) >= 0) {
-    return false;
-  }
-  const End *p[4][2] = {{&x.lo, &y.lo}, {&x.lo, &y.hi}, {&x.hi, &y.lo}, {&x.hi, &y.hi}};
-  z = {divide(x.lo, y.lo, false), divide(x.lo, y.lo, true)};
-  for (int i = 1; i < 4; ++i) {
-    z.lo = least(z.lo, divide(*p[i][0], *p[i][1], false));
-    z.hi = greatest(z.hi, divide(*p[i][0], *p[i][1], true));
-  }
-  return true;
-}
-
 inline Box ofBall(const Ball64 &b) {
   const Wide m = b.m;
   if (b.r > m) { // on both sides of 0
@@ -148,26 +116,6 @@ inline bool at(char f, const End &a, Box &z) {
   z = ofBall(y);
   return true;
 }
-inline bool rising(char f, const Box &x, Box &z) {
-  Box a, b;
-  if (!at(f, x.lo, a) || !at(f, x.hi, b)) {
-    return false;
-  }
-  z = {a.lo, b.hi};
-  return true;
-}
-// A number that is 0 may come out a little below. So an end that is that near to 0 counts as 0, as in sqrt of lib/precise_reals.edoxa
-inline bool root(Box x, Box &z) {
-  if (x.lo.neg) {
-    End limit = x.hi;
-    limit.e -= 50;
-    if (sign(x.hi) <= 0 || compareMagnitudes(x.lo, limit) > 0) {
-      return false;
-    }
-    x.lo = {};
-  }
-  return rising('v', x, z);
-}
 
 // The greatest whole number =< a, if it is short
 inline bool floorOf(const End &a, int64_t &n) {
@@ -183,22 +131,89 @@ inline bool floorOf(const End &a, int64_t &n) {
   n = a.neg ? -(int64_t)w - rest : (int64_t)w;
   return true;
 }
+inline End power(int64_t e, const End &) { return {(uint64_t)1 << 63, e - 63, false}; } // 2^e, in the kind of the second
+inline Box pi(const End &) { return {{0xC90FDAA22168C234u, -62, false}, {0xC90FDAA22168C235u, -62, false}}; }
+inline bool tiny(const End &a, const End &b) { // is |a| so small next to |b| that it is no more than a rounding?
+  End limit = b;
+  limit.e -= 50;
+  return compareMagnitudes(a, limit) <= 0;
+}
+
+// ---- boxes of ends of any kind E, which has minus, compare, sign, add, multiply, divide, at, floorOf, and numbers as below ----
+
+template <class E> const E &least(const E &a, const E &b) { return compare(a, b) <= 0 ? a : b; }
+template <class E> const E &greatest(const E &a, const E &b) { return compare(a, b) >= 0 ? a : b; }
+
+template <class E> BoxOf<E> add(const BoxOf<E> &x, const BoxOf<E> &y) { return {add(x.lo, y.lo, false), add(x.hi, y.hi, true)}; }
+template <class E> BoxOf<E> minus(const BoxOf<E> &x) { return {minus(x.hi), minus(x.lo)}; }
+template <class E> BoxOf<E> smaller(const BoxOf<E> &x, const BoxOf<E> &y) { return {least(x.lo, y.lo), least(x.hi, y.hi)}; }
+template <class E> BoxOf<E> larger(const BoxOf<E> &x, const BoxOf<E> &y) { return {greatest(x.lo, y.lo), greatest(x.hi, y.hi)}; }
+template <class E> BoxOf<E> both(const BoxOf<E> &x, const BoxOf<E> &y) { return {least(x.lo, y.lo), greatest(x.hi, y.hi)}; } // what is in x or in y
+template <class E> BoxOf<E> common(const BoxOf<E> &x, const BoxOf<E> &y) { return {greatest(x.lo, y.lo), least(x.hi, y.hi)}; } // what is in both
+template <class E> BoxOf<E> absolute(const BoxOf<E> &x) {
+  return sign(x.lo) >= 0 ? x : sign(x.hi) <= 0 ? minus(x) : BoxOf<E>{{}, greatest(minus(x.lo), x.hi)};
+}
+template <class E> BoxOf<E> multiply(const BoxOf<E> &x, const BoxOf<E> &y) {
+  if (sign(x.lo) >= 0) {
+    return {multiply(sign(y.lo) >= 0 ? x.lo : x.hi, y.lo, false), multiply(sign(y.hi) >= 0 ? x.hi : x.lo, y.hi, true)};
+  }
+  if (sign(x.hi) <= 0) {
+    return minus(multiply(minus(x), y));
+  }
+  if (sign(y.lo) >= 0 || sign(y.hi) <= 0) {
+    return multiply(y, x);
+  }
+  return {least(multiply(x.lo, y.hi, false), multiply(x.hi, y.lo, false)), greatest(multiply(x.lo, y.lo, true), multiply(x.hi, y.hi, true))};
+}
+template <class E> BoxOf<E> square(const BoxOf<E> &x) { // the same number twice: never below 0
+  const BoxOf<E> a = absolute(x);
+  return {multiply(a.lo, a.lo, false), multiply(a.hi, a.hi, true)};
+}
+template <class E> bool divide(const BoxOf<E> &x, const BoxOf<E> &y, BoxOf<E> &z) {
+  if (sign(y.lo) <= 0 && sign(y.hi) >= 0) {
+    return false;
+  }
+  if (sign(y.lo) < 0) {
+    return divide(minus(x), minus(y), z);
+  }
+  z = {divide(x.lo, sign(x.lo) >= 0 ? y.hi : y.lo, false), divide(x.hi, sign(x.hi) >= 0 ? y.lo : y.hi, true)};
+  return true;
+}
+
+template <class E> bool rising(char f, const BoxOf<E> &x, BoxOf<E> &z) {
+  BoxOf<E> a, b;
+  if (!at(f, x.lo, a) || !at(f, x.hi, b)) {
+    return false;
+  }
+  z = {a.lo, b.hi};
+  return true;
+}
+// A number that is 0 may come out a little below. So an end that is that near to 0 counts as 0, as in sqrt of lib/precise_reals.edoxa
+template <class E> bool root(BoxOf<E> x, BoxOf<E> &z) {
+  if (sign(x.lo) < 0) {
+    if (sign(x.hi) <= 0 || !tiny(x.lo, x.hi)) {
+      return false;
+    }
+    x.lo = {};
+  }
+  return rising('v', x, z);
+}
+
 // sin and cos: the ends, and 1 or -1 if a multiple of pi, plus a quarter turn for sin, lies between
-inline bool wave(char f, const Box &x, Box &z) {
-  constexpr Box Pi{{0xC90FDAA22168C234u, -62, false}, {0xC90FDAA22168C235u, -62, false}}, Half{{(uint64_t)1 << 63, -64, true}, {(uint64_t)1 << 63, -64, true}};
-  Box turns, a, b;
+template <class E> bool wave(char f, const BoxOf<E> &x, BoxOf<E> &z) {
+  const E one = power(0, x.lo), half = minus(power(-1, x.lo));
+  BoxOf<E> turns, a, b;
   int64_t from, to;
-  if (!divide(x, Pi, turns)) {
+  if (!divide(x, pi(x.lo), turns)) {
     return false;
   }
   if (f == 's') {
-    turns = add(turns, Half);
+    turns = add(turns, BoxOf<E>{half, half});
   }
   if (!floorOf(minus(turns.lo), from) || !floorOf(turns.hi, to)) {
     return false;
   }
   from = -from; // the whole numbers from .. to lie in turns
-  const End one{(uint64_t)1 << 63, -63, false};
   if (to > from) {
     z = {minus(one), one};
     return true;
@@ -213,7 +228,7 @@ inline bool wave(char f, const Box &x, Box &z) {
   z = {greatest(z.lo, minus(one)), least(z.hi, one)};
   return true;
 }
-inline bool function(char f, const Box &x, Box &z) {
+template <class E> bool function(char f, const BoxOf<E> &x, BoxOf<E> &z) {
   switch (f) {
   case 'v': return root(x, z);
   case 's': case 'c': return wave(f, x, z);
@@ -221,6 +236,59 @@ inline bool function(char f, const Box &x, Box &z) {
   case 'e': case 'a': return rising(f, x, z);
   }
   return false;
+}
+
+// ---- slopes ----
+//
+// What is known of a number that depends on the argument x, for all x of a piece: its value v; its value c in one place m of the piece; and
+// its slope s, a box that holds (F x - F m) / (x - m) for all x of the piece but m. So F x is in c + s (x - m) too, which is
+// narrower than v on a short piece. The rules are algebra and hold for min, max and abs, which have no derivative
+template <class E> struct Slope {
+  BoxOf<E> v, c, s;
+  bool fixed = true;  // the same number for all x: c is v, and s is 0
+  bool known = true;  // is there an s?
+};
+template <class E> Slope<E> fixedAt(const BoxOf<E> &b) { return {b, b, {}}; }
+
+// s of the operation op, for operands with slopes and the result z with its v and c. y is x if there is only one
+template <class E> bool slopeOf(char op, bool same, const Slope<E> &x, const Slope<E> &y, const Slope<E> &z, BoxOf<E> &s) {
+  const E one = power(0, x.v.lo);
+  BoxOf<E> t;
+  switch (op) {
+  case '+': s = add(x.s, y.s); return true;
+  case '-': s = add(x.s, minus(y.s)); return true;
+  case '*': // x y - c d = (x - c) y + c (y - d)
+    s = same ? multiply(x.s, add(x.v, x.c)) : add(multiply(x.s, y.v), multiply(x.c, y.s));
+    return true;
+  case '/': // x / y - c / d = ((x - c) - (c / d) (y - d)) / y
+    return divide(add(x.s, minus(multiply(z.c, y.s))), y.v, s);
+  case '~': s = minus(x.s); return true;
+  case '|':
+    s = sign(x.v.lo) >= 0 ? x.s : sign(x.v.hi) <= 0 ? minus(x.s) : both(x.s, minus(x.s));
+    return true;
+  case '<': case '>': { // the slope of the one that it is for all x; else one of both, or between them
+    const Slope<E> &a = op == '<' ? x : y, &b = op == '<' ? y : x;
+    s = compare(a.v.hi, b.v.lo) <= 0 ? x.s : compare(b.v.hi, a.v.lo) <= 0 ? y.s : both(x.s, y.s);
+    return true;
+  }
+  case 'v': return divide(x.s, add(z.v, z.c), s);
+  case 'e': s = multiply(z.v, x.s); return true;
+  case 'l': return divide(x.s, x.v, s);
+  case 's': case 'c':
+    if (!function(op == 's' ? 'c' : 's', x.v, t)) {
+      return false;
+    }
+    s = multiply(op == 's' ? t : minus(t), x.s);
+    return true;
+  case 'a': return divide(x.s, add(BoxOf<E>{one, one}, square(x.v)), s);
+  }
+  return false;
+}
+// Makes v narrower with s. x is the argument itself: its v is the piece, and its c the place m
+template <class E> void narrow(Slope<E> &z, const Slope<E> &x) {
+  if (!z.fixed && z.known) {
+    z.v = common(z.v, add(z.c, multiply(z.s, add(x.v, minus(x.c)))));
+  }
 }
 
 } // namespace box

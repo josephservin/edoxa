@@ -271,13 +271,25 @@ surely_below_on Ab F D Tol :- on_all "surely_below_on" Ab (x\ ~ (F x)) (~ D) Tol
 private type on_all  string -> list rational -> (creal -> creal) -> rational -> rational -> extent -> o.
 repeats on_all.
 on_all Name Ab F D Tol E :-
-    ( Ab = [A, B], A =< B -> true ; error (Name ^ ": an interval is [A, B] with A =< B") ), surely_order Name Tol,
-    V = new_argument argument, applied F V G, pieces Name F V G D (D + Tol) A B 0 E0, E = E0.
+    ( Ab = [A, B], A =< B -> true ; error (Name ^ no_interval) ), surely_order Name Tol,
+    V = new_argument argument, applied F V G, pieces Name F V G D (D + Tol) A B 0 (60 + 2 * places_of Tol) E0, E = E0.
 extern runtime {
     private func new_argument  formula -> creal_node = "edoxa_node_argument".
-    -- box_tells N V A B L R Code M: for all numbers V from A to B: 1 N < R, 2 N > L, 3 both, 0 neither, 4 nothing; or 5: M has to be computed before
-    private type box_tells  creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_tells".
+    -- box_tells N V A B L R M Bits Code K: for all numbers V from A to B: 1 N < R, 2 N > L, 3 both, 0 neither, 4 nothing; or 5: K has to be computed before.
+    -- M: a place between for the slopes
+    private type box_tells  creal_node -> creal_node -> rational -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_tells".
+    -- box_ends N V A B M Bits Code Lo Hi W S K: N >= Lo for all V from A to B; for V = M it is =< Hi, and known up to W. S = 1: nowhere
+    -- smaller on the right of M than in M; ~1: on the left; 0: not known. Code 0, or 4 or 5 as above
+    private type box_ends  creal_node -> creal_node -> rational -> rational -> rational -> int -> int -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_ends".
 }
+private func no_interval  string.
+no_interval = ": an interval is [A, B] with A =< B".
+-- 2^-places_of Tol is about Tol, or 0 if it is above 1
+private func places_of  rational -> int.
+places_of Tol = bit_length (floor (1 / Tol)).
+-- The bits for a piece of which [A, B] has 2^Depth: rounding must not be what is in the way
+private func bits_at  int -> int.
+bits_at Depth = ( if Depth < 30 then 64 else 2 * bits_at (Depth div 2) ).
 private func no_value  string.
 no_value = "the argument has no value here".
 private func too_wide  string.
@@ -306,44 +318,148 @@ graph_on Name F V P Q As G :-
     ; R = stopped Why, Why = no_value -> error (Name ^ ": the function may test its argument with rtest only")
     ; R = stopped Why, error Why ).
 
-private type tells_on  string -> creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> o.
-tells_on Name N V P Q L R Code :-
-    box_tells N V P Q L R K M,
-    ( K = 5 ->
-        outcome (y\ (_ = approximation (made M) (ratio 1 2 ^ 64), y = made M)) O,
-        ( O = stopped Why -> ( Why = no_value -> error (Name ^ ": the argument may not be used in limit, number, cut, inverse, rcons or rtail") ; error Why ) ; true ),
-        box_tells N V P Q L R K1 M1, ( K1 = 5, M1 = M -> error (Name ^ ": a number in the function cannot be computed") ; tells_on Name N V P Q L R Code )
-    ; Code = K ).
+private type tells_on  string -> creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> int -> o.
+tells_on Name N V P Q L R Bits Code :-
+    box_tells N V P Q L R ((P + Q) / 2) Bits K M,
+    ( K = 5 -> computed Name M Bits (k\ m\ box_tells N V P Q L R P Bits k m), tells_on Name N V P Q L R Bits Code ; Code = K ).
+-- M is computed for a walk with so many bits. Again is the same walk: it must not ask for M once more
+private type computed  string -> creal_node -> int -> (int -> creal_node -> o) -> o.
+computed Name M Bits Again :-
+    outcome (y\ (_ = approximation (made M) (ratio 1 2 ^ Bits), y = made M)) O,
+    ( O = stopped Why -> ( Why = no_value -> error (Name ^ ": the argument may not be used in limit, number, cut, inverse, rcons or rtail") ; error Why ) ; true ),
+    once (Again K M1), ( K = 5, M1 = M -> error (Name ^ ": a number in the function cannot be computed") ; true ).
 private type told_on  rational -> rational -> creal_node -> creal_node -> rational -> rational -> channel (list int) -> int -> o.
 told_on L R N V P Q C A :-
-    tells_on "rtest" N V P Q L R K,
+    tells_on "rtest" N V P Q L R 64 K0, ( K0 = 0, Q - P < ratio 1 (2 ^ 30) -> tells_on "rtest" N V P Q L R 256 K ; K = K0 ),
     ( K = 3 -> C ? As, ( As = [A0 | Rest] -> A = A0, C ! Rest ; error choice ) ; K >= 1, K =< 2 -> A = K ; error too_wide ).
 
 -- L = D, R = D + Tol. The first place from the left where F is below R is found
-private type pieces  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> extent -> o.
+private type pieces  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> int -> extent -> o.
 repeats pieces.
-pieces Name F V G L R A B Depth E :-
-    K = code_on Name F V G L R A B, M = (A + B) / 2,
+pieces Name F V G L R A B Depth Most E :-
+    K = code_on Name F V G L R A B (bits_at Depth), M = (A + B) / 2,
     ( ( K = 2 ; K = 3 ) -> E = everywhere
     ; K = 1 -> E = except_at A
-    ; Depth >= 60 -> error (Name ^ ": not decided near " ^ rational_to_decimal M 12 ^ ": the function has no value there, or the tolerance is too small")
-    ; pieces Name F V G L R A M (Depth + 1) E1, ( E1 = everywhere -> pieces Name F V G L R M B (Depth + 1) E ; E = E1 ) ).
-private func code_on  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int.
+    ; Depth >= Most -> undecided_near Name M
+    ; pieces Name F V G L R A M (Depth + 1) Most E1, ( E1 = everywhere -> pieces Name F V G L R M B (Depth + 1) Most E ; E = E1 ) ).
+private type undecided_near  string -> rational -> o.
+undecided_near Name M :-
+    error (Name ^ ": not decided near " ^ rational_to_decimal M 12 ^ ": the function has no value there, or the tolerance is too small").
+private func code_on  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> int.
 repeats code_on.
-code_on Name F V G L R A B = K :-
-    ( G = graph N -> tells_on Name N V A B L R K ; K = code_of_all Name F V L R A B [] ).
+code_on Name F V G L R A B Bits = K :-
+    ( G = graph N -> tells_on Name N V A B L R Bits K ; K = code_of_all Name F V L R A B Bits [] ).
 -- After the answers As. With both answers of the next test: 1 if one of them says so, 2 if both do
-private func code_of_all  string -> (creal -> creal) -> creal_node -> rational -> rational -> rational -> rational -> list int -> int.
+private func code_of_all  string -> (creal -> creal) -> creal_node -> rational -> rational -> rational -> rational -> int -> list int -> int.
 repeats code_of_all.
-code_of_all Name F V L R A B As = K :-
+code_of_all Name F V L R A B Bits As = K :-
     graph_on Name F V A B As G,
-    ( G = graph N -> tells_on Name N V A B L R K
-    ; G = both -> K1 = code_of_all Name F V L R A B (followed As 1),
-        ( K1 = 1 -> K = 1 ; K2 = code_of_all Name F V L R A B (followed As 2), ( K2 = 1 -> K = 1 ; K1 >= 2, K1 =< 3, K2 >= 2, K2 =< 3 -> K = 2 ; K = 0 ) )
+    ( G = graph N -> tells_on Name N V A B L R Bits K
+    ; G = both -> K1 = code_of_all Name F V L R A B Bits (followed As 1),
+        ( K1 = 1 -> K = 1 ; K2 = code_of_all Name F V L R A B Bits (followed As 2), ( K2 = 1 -> K = 1 ; K1 >= 2, K1 =< 3, K2 >= 2, K2 =< 3 -> K = 2 ; K = 0 ) )
     ; K = 4 ).
 private func followed  list int -> int -> list int.
 followed [] A = [A].
 followed [B | As] A = [B | followed As A].
+
+-- least_on [A, B] F Eps Lo T: F x >= Lo for all x from A to B, and F T =< Lo + Eps. So the least value lies in [Lo, Lo + Eps]. Level by level: all
+-- pieces that may hold it are cut in two. Hi is the least value found so far, in T, and a piece that is nowhere below Hi - Eps may go
+type least_on  list rational -> (creal -> creal) -> rational -> rational -> rational -> o.
+repeats least_on.
+least_on Ab F Eps Lo T :- on_one "least_on" Ab F Eps V G, least_of "least_on" F V G Ab Eps Lo T.
+-- greatest_on [A, B] F Eps Hi T: F x =< Hi for all x, and F T >= Hi - Eps
+type greatest_on  list rational -> (creal -> creal) -> rational -> rational -> rational -> o.
+repeats greatest_on.
+greatest_on Ab F Eps Hi T :- on_one "greatest_on" Ab (x\ ~ (F x)) Eps V G, least_of "greatest_on" (x\ ~ (F x)) V G Ab Eps Lo T, Hi = ~ Lo.
+-- least [A, B] F: the least value of F there, if F gives one number for each x, whichever answers its tests get
+func least  list rational -> (creal -> creal) -> creal.
+repeats least.
+least Ab F = least_named "least" Ab F.
+func greatest  list rational -> (creal -> creal) -> creal.
+repeats greatest.
+greatest Ab F = ~ (least_named "greatest" Ab (x\ ~ (F x))).
+private func least_named  string -> list rational -> (creal -> creal) -> creal.
+repeats least_named.
+least_named Name Ab F = X :-
+    on_one Name Ab F one V G,
+    X = limit (n\ least_within Name F V G Ab (ratio 1 2 ^ n)).
+private func least_within  string -> (creal -> creal) -> creal_node -> graph -> list rational -> rational -> creal.
+repeats least_within.
+least_within Name F V G Ab Eps = creal_ratio (Lo + Eps / 2) :- least_of Name F V G Ab Eps Lo _.
+-- The argument V and the graph G
+private type on_one  string -> list rational -> (creal -> creal) -> rational -> creal_node -> graph -> o.
+repeats on_one.
+on_one Name Ab F Tol V G :-
+    ( Ab = [A, B], A =< B -> true ; error (Name ^ no_interval) ), surely_order Name Tol, V = new_argument argument, applied F V G.
+
+-- The piece from A to B, and the place M in it that is tried
+private kind part ::= part rational rational rational.
+private kind best ::= best rational rational | no_best.
+-- What is known of a part: as box_ends; or nothing, as its value may be anything
+private kind ends ::= ends rational rational rational int | no_ends.
+private type least_of  string -> (creal -> creal) -> creal_node -> graph -> list rational -> rational -> rational -> rational -> o.
+repeats least_of.
+least_of Name F V G [A, B] Eps Lo T :-
+    level Name F V G Eps [part A B ((A + B) / 2)] no_best 64 (100 + 4 * places_of Eps) (best Hi T0), Lo = Hi - Eps, T = T0.
+private type level  string -> (creal -> creal) -> creal_node -> graph -> rational -> list part -> best -> int -> int -> best -> o.
+repeats level.
+level Name F V G Eps Ps U Bits Most U1 :-
+    ( Ps = [] -> U1 = U
+    ; Ps = [part A B _ | _], Most =< 0 -> undecided_near Name ((A + B) / 2)
+    ; Ps = [part A _ _ | _], count Ps 0 > 100000 -> error (Name ^ ": more than 100000 pieces near " ^ rational_to_decimal A 12 ^ ": the function is too flat there for this tolerance")
+    ; tried Name F V G Eps Ps U Bits U2 Bits2 Tried, halves Eps U2 Tried Next, level Name F V G Eps Next U2 Bits2 (Most - 1) U1 ).
+private func count  list part -> int -> int.
+count [] N = N.
+count [_ | Ps] N = count Ps (N + 1).
+-- All parts, with what is known of them, the best value and the bits that it took
+private kind known_part ::= known_part part ends.
+private type tried  string -> (creal -> creal) -> creal_node -> graph -> rational -> list part -> best -> int -> best -> int -> list known_part -> o.
+repeats tried.
+tried Name F V G Eps Ps U Bits U1 Bits1 Es :-
+    ( Ps = [P | Qs] ->
+        P = part _ _ M, enough Name F V G Eps P U Bits E Bits2,
+        ( E = ends _ Hi _ _, ( U = best Hi0 _ -> Hi < Hi0 ; true ) -> U2 = best Hi M ; U2 = U ),
+        Es = [known_part P E | Fs], tried Name F V G Eps Qs U2 Bits2 U1 Bits1 Fs
+    ; U1 = U, Bits1 = Bits, Es = [] ).
+-- With more bits if the value at M is known less well than it takes now: a quarter of Eps, or a 16th of what is still open. And if 64 say
+-- nothing: the quick functions have no answer for numbers very close to 0
+private type enough  string -> (creal -> creal) -> creal_node -> graph -> rational -> part -> best -> int -> ends -> int -> o.
+repeats enough.
+enough Name F V G Eps P U Bits E Bits1 :-
+    E0 = ends_on Name F V G P Bits,
+    ( E0 = ends Lo Hi W _, W * 4 > Eps, Hi1 = ( if U = best Hi0 _ then min Hi Hi0 else Hi ), Lo < Hi1 - Eps, W * 16 > Hi1 - Lo, Bits < 1000000 ->
+        enough Name F V G Eps P U (2 * Bits) E Bits1
+    ; E0 = no_ends, Bits = 64, ends_on Name F V G P 128 = ends _ _ _ _ -> enough Name F V G Eps P U 128 E Bits1
+    ; E = E0, Bits1 = Bits ).
+private func ends_on  string -> (creal -> creal) -> creal_node -> graph -> part -> int -> ends.
+repeats ends_on.
+ends_on Name F V G P Bits = ( if G = graph N then ends_of_graph Name N V P Bits else ends_of_all Name F V P Bits [] ).
+private func ends_of_graph  string -> creal_node -> creal_node -> part -> int -> ends.
+ends_of_graph Name N V (part A B M) Bits = E :-
+    box_ends N V A B M Bits K Lo Hi W S X,
+    ( K = 0 -> E = ends Lo Hi W S
+    ; K = 5 -> computed Name X Bits (k\ x\ box_ends N V A B M Bits k _ _ _ _ x), E = ends_of_graph Name N V (part A B M) Bits
+    ; E = no_ends ).
+-- As code_of_all: with both answers of a test F is no lower than the lower one, and at M no higher than the higher one
+private func ends_of_all  string -> (creal -> creal) -> creal_node -> part -> int -> list int -> ends.
+repeats ends_of_all.
+ends_of_all Name F V (part A B M) Bits As = E :-
+    graph_on Name F V A B As G,
+    ( G = graph N -> E = ends_of_graph Name N V (part A B M) Bits
+    ; G = both, ends_of_all Name F V (part A B M) Bits (followed As 1) = ends Lo Hi W _, ends_of_all Name F V (part A B M) Bits (followed As 2) = ends Lo1 Hi1 W1 _ ->
+        E = ends (min Lo Lo1) (max Hi Hi1) (max W W1) 0
+    ; E = no_ends ).
+-- The halves of the parts that may hold a value below that of U by more than Eps. Where F is nowhere smaller on one side of M than in M, the
+-- other side is enough, if there is something on this one; M, its end now, is tried next: if the slope from there says the same, only that place is left
+private type halves  rational -> best -> list known_part -> list part -> o.
+halves Eps U Ks Ps :- ( Ks = [K | Es] -> halved Eps U K Ps Ps1, halves Eps U Es Ps1 ; Ps = [] ). -- so there is plainly one solution
+private type halved  rational -> best -> known_part -> list part -> list part -> o.
+halved Eps U (known_part (part A B M) E) Ps Ps1 :-
+    ( E = ends Lo _ _ _, U = best Hi _, Lo >= Hi - Eps -> Ps = Ps1
+    ; A = B -> Ps = [part A B M | Ps1]
+    ; E = ends _ _ _ S, S > 0, M < B -> Ps = [part A M A | Ps1]
+    ; E = ends _ _ _ S, S < 0, A < M -> Ps = [part M B B | Ps1]
+    ; C = ( if A < M, M < B then M else (A + B) / 2 ), Ps = [part A C ((A + C) / 2), part C B ((C + B) / 2) | Ps1] ).
 
 -- limit under its name among these
 func rlimit  (int -> creal) -> creal.

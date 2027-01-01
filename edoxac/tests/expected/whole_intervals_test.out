@@ -4,9 +4,9 @@ x(1-x) < .249: except_at (479/1024)
 sin > -1.1: everywhere
 sin > -.9: except_at (2175/512)
 exp > 1 + x - .01: everywhere
-the same at 0: except_at (-111/4096)
+the same at 0: except_at (-3/128)
 x^3 - x: everywhere
-x^3 - x, too much: except_at (1067/2048)
+x^3 - x, too much: except_at (133/256)
 abs, min, max: everywhere
 a large number: everywhere
 the function has none: error: the function has no value

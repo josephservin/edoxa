@@ -11,6 +11,7 @@
 // are (View) and write into the new string (roomOf, finish). The other operations work on
 // copies outside the heap (get, termOf).
 #include "ball128.h"
+#include "box_long.h"
 #include "fixed.h"
 #include "mag.h"
 #include "quick.h"
@@ -1050,6 +1051,52 @@ int32_t ret(edoxaTerm *out, Rat r) {
   r.d.neg = false;
   return retLowest(out, r);
 }
+
+edoxaTerm *termOfLowest(const Rat &r) {
+  edoxaTerm *a[2];
+  a[0] = termOf(r.n);
+  a[1] = termOf(r.d);
+  return structOf(EDOXA_CTOR("$rat", 0), 2, a);
+}
+// The ends of a ball (box_long.h)
+box::LongBox longBox(const Ball &b) {
+  auto end = [&](bool up) {
+    const Big x = add(b.m, {false, b.r}, !up);
+    return box::rounded(x.m, false, x.neg, b.e, up);
+  };
+  return {end(false), end(true)};
+}
+} // namespace
+namespace box {
+bool at(char f, const LongEnd &a, LongBox &z) {
+  if (!fits(a) || (f == 'e' && top(a) > 20)) {
+    return false;
+  }
+  z = a.m.empty() && f == 'v' ? LongBox{} : longBox(functions::compute(f, {{a.neg, a.m}, {}, a.e}, LongBits + 8));
+  return true;
+}
+LongBox pi(const LongEnd &) {
+  thread_local int64_t bits = 0;
+  thread_local LongBox known;
+  if (bits != LongBits) {
+    known = longBox(functions::pi(LongBits + 8));
+    bits = LongBits;
+  }
+  return known;
+}
+LongBox longBoxOf(edoxaTerm *t) { return longBox(isRat(deref(t)) ? ballOfRat(t, LongBits + 8) : getBall(t)); }
+LongBox longFraction(int64_t n, int64_t d) { return longBox(d == 1 ? Ball{ofInt(n), {}, 0} : divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, LongBits + 8)); }
+edoxaTerm *rationalOf(const LongEnd &a) {
+  size_t z = 0; // a whole number, or an odd one over a power of 2
+  while (!a.m.empty() && !mag::anyBelow(a.m, z + 1)) {
+    ++z;
+  }
+  const int64_t e = a.e + (int64_t)z;
+  const Mag m = shiftRight(a.m, z);
+  return termOfLowest(e >= 0 ? Rat{{a.neg, shiftLeft(m, (size_t)e)}, ofInt(1)} : Rat{{a.neg, m}, {false, shiftLeft({1}, (size_t)-e)}});
+}
+} // namespace box
+namespace {
 
 // ---- Most fractions are short, and most of those that LRT uses have a power of 2 below: those need no gcd and no Mag ----
 struct Short {

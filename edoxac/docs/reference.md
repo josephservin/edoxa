@@ -3025,16 +3025,27 @@ below_on [0, 1] (x\ x * (1 - x)) (249 / 1000) (1 / 10000) E1,  print E1, nl     
 | `above_on [A, B] F D Tol E` | E is `everywhere`: it is proved that F x > D for all x from A to B; or `except_at T`, where F T < D + Tol |
 | `below_on [A, B] F D Tol E` | the same for F x < D, and F T > D - Tol |
 | `surely_above_on [A, B] F D Tol`, `surely_below_on` | the same as conditions: they hold if E is `everywhere` |
+| `least [A, B] F`, `greatest [A, B] F` | a `creal`: the least or the greatest value of F from A to B, to as many places as are asked for |
+| `least_on [A, B] F Eps Lo T` | F x >= Lo for all x from A to B, and F T =< Lo + Eps |
+| `greatest_on [A, B] F Eps Hi T` | F x =< Hi for all x, and F T >= Hi - Eps |
 
-A, B, D, Tol and T are `rational`, A =< B and Tol > 0. F is run with intervals that hold all its values for a whole piece of [A, B]. Where that does not tell enough, the piece is cut in two.
+```edoxa
+print (digits (greatest [0, 3] (x\ x * cos x)) 30), nl,                            -- 0.561096338191045067540403753161
+least_on [~ 1, 1] (x\ x ^ 3 - x) (1 / 10 ^ 9) Lo T, print (rational_to_decimal T 4), nl   -- 0.5773
+```
+
+A, B, D, Tol, Eps, Lo, Hi and T are `rational`, A =< B, Tol > 0 and Eps > 0. F is run with intervals that hold all its values for a whole piece of [A, B]. Where that does not tell enough, the piece is cut in two.
 
 - **F is a function from `creal` to `creal` that only computes**, with `+ - * / ^`, `abs`, `min`, `max`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`. It may test its argument with `rtest`; `digits`, `approximation` and `compare_within` of it are errors, and so is
   the argument inside of `limit`, `number`, `cut`, `inverse`, `rcons` or `rtail`. All of these may be used for other numbers.
 - **Where both answers of a test are right, both are tried**, and `everywhere` holds for both. This is so for tests on the argument. A test on another number is taken as it is answered there: make such tests before, outside of F.
 - **T is the first place from the left that was found**, not the worst one. If F x lies between D and D + Tol somewhere, either answer may come.
-- **An error names a place** where nothing is decided after 60 cuts: F has no value there, as 1/x at 0 or the root of a negative number, or Tol is too small. The intervals have 64 bits, so Tol should not be below some 10^-15 of the numbers in F. As in §14.17, `sqrt` takes a number that
-  may be a hair below 0 for 0.
-- **How long it takes** depends on how close F comes to D. Far from it a few pieces do, in some microseconds. Where F only just stays above D inside of the interval, each digit less in between takes about three times as many pieces.
+- **An error names a place** where nothing is decided after very many cuts: F has no value there, as 1/x at 0 or the root of a negative number, or Tol is too small. As in §14.17, `sqrt` takes a number that may be a hair below 0 for 0.
+- **How long it takes** depends on how close F comes to D. Far from it a few pieces do, in some microseconds. Where F only just stays above D inside of the interval, each digit less in between takes about the same number of pieces again. The intervals have 64 bits, and more where that is not enough.
+- **`least` and `greatest` need an F that gives one number for each x**, whichever answers its tests get. 30 places of the value above take some milliseconds, 1,000 places a second or two.
+- **Not for every F.** If F is almost constant around its least value, too many pieces may be needed, and there is an error after 100,000 of them: as for `sin x ^ 2 + cos x ^ 2`, or x^2 - x^2, which are constant, but the intervals do not show it. There `least_on` with a larger Eps may help. That T is a
+  place where F is nearly least does not say that the least value is taken near T, if it is nearly taken in two places.
+- F itself may contain `least` of another function, but not with the argument of F in it.
 - `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle. The rules for intervals are tested, but not yet proved in Lean.
 
 ### 14.20 Polynomials and their real roots

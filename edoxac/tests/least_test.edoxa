@@ -1,0 +1,50 @@
+-- The least and the greatest value of a function on an interval, and above_on with slopes (reference §14.19, PLAN.md "Whole intervals")
+module least_test.
+accumulate creals, processes, lists.
+-- the number, or the error
+type t  string -> (creal -> o) -> o.
+t Name G :- start (sigma x\ (G x, S = digits x 25, print Name, print ": ", print S, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+-- the place, and whether the value is as near as it has to be
+type on  string -> rational -> (rational -> rational -> o) -> rational -> o.
+on Name Eps G Known :-
+    G V T, print Name, print ": ", ( abs (V - Known) =< Eps -> print "right" ; print "WRONG" ), print ", at ", print (rational_to_decimal T 3), nl.
+type e  string -> (extent -> o) -> o.
+e Name G :- start (sigma x\ (G x, print Name, print ": ", print x, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+func tent  creal -> creal.
+tent X = ( if rtest (1 / 4) (3 / 4) X then min X (1 - X) else min (1 - X) X ).
+type main  o.
+main :-
+  on "x(1-x)" (1 / 10 ^ 9) (v\ t\ greatest_on [0, 1] (x\ x * (1 - x)) (1 / 10 ^ 9) v t) (1 / 4),
+  on "x cos x" (1 / 10 ^ 9) (v\ t\ greatest_on [0, 3] (x\ x * cos x) (1 / 10 ^ 9) v t) 0.56109633819,
+  on "(x - 1/3)^2" (1 / 10 ^ 40) (v\ t\ least_on [0, 1] (x\ (x - 1 / 3) ^ 2) (1 / 10 ^ 40) v t) 0,
+  on "a point" (1 / 10 ^ 9) (v\ t\ least_on [1 / 2, 1 / 2] (x\ x * x) (1 / 10 ^ 9) v t) (1 / 4),
+  on "large numbers" (1 / 10 ^ 30) (v\ t\ least_on [~ 1, 1] (x\ x * x + 10 ^ 30) (1 / 10 ^ 30) v t) (10 ^ 30),
+  t "1/4" (x\ x = greatest [0, 1] (x\ x * (1 - x))),
+  t "x cos x" (x\ x = greatest [0, 3] (x\ x * cos x)),
+  t "sin x + sin 3x / 2" (x\ x = greatest [0, 6] (x\ sin x + sin (3 * x) / 2)),
+  t "x^x" (x\ x = least [1 / 10, 1] (x\ exp (x * log x))),
+  t "x^3 - x" (x\ x = least [~ 1, 1] (x\ x ^ 3 - x)),
+  t "x / (1 + x^2)" (x\ x = greatest [~ 5, 5] (x\ x / (1 + x ^ 2))),
+  t "arctan, sqrt" (x\ x = least [0, 4] (x\ sqrt (1 + x) - arctan x)),
+  t "at the left end" (x\ x = least [1 / 3, 1] (x\ x)),
+  t "at the right end" (x\ x = least [1 / 3, 1] (x\ ~ x)),
+  t "at the end of a root" (x\ x = least [0, 1] (x\ sqrt x)),
+  t "at a corner" (x\ x = least [~ 1, 1] (x\ abs (x - 1 / 3) + 1)),
+  t "min and max" (x\ x = greatest [0, 1] (x\ min x (1 - x))),
+  t "the lower of two" (x\ x = least [~ 3, 3] (x\ min ((x + 1) ^ 2 + 1 / 7) ((x - 2) ^ 2 + 1 / 3))),
+  t "x^4" (x\ x = least [~ 1, 2] (x\ (x - 1 / 3) ^ 4)),
+  t "sin near 0" (x\ x = least [~ 1 / 2, 2] (x\ min (exp (sin x)) (abs ((x * (~ 9 / 6)) ^ 2)))),
+  t "constant" (x\ x = least [0, 1] (x\ sqrt 2)),
+  t "x - x" (x\ x = least [0, 1] (x\ x - x)),
+  t "with a limit" (x\ x = least [0, 1] (x\ x * x + x * limit (n\ ~ (sqrt 2)))),
+  t "with a test" (x\ x = greatest [0, 1] (x\ tent x)),
+  t "least in least" (x\ x = least [0, 1] (x\ (x - greatest [0, 1] (y\ y * (1 - y))) ^ 2 + 1)),
+  t "1/x" (x\ x = least [~ 1, 1] (x\ 1 / x)),
+  t "log" (x\ x = least [0, 1] (x\ log x)),
+  t "the argument in a limit" (x\ x = least [0, 1] (x\ limit (n\ x))),
+  t "the argument in another least" (x\ x = least [0, 1] (x\ least [0, 1] (y\ x * y))),
+  t "an interval" (x\ x = greatest [1, 0] (x\ x)),
+  e "close below 1/4" (e\ below_on [0, 1] (x\ x * (1 - x)) (1 / 4 + 1 / 10 ^ 12) (1 / 10 ^ 13) e),
+  e "very close below 1/4" (e\ below_on [0, 1] (x\ x * (1 - x)) (1 / 4 + 1 / 10 ^ 30) (1 / 10 ^ 31) e),
+  e "not below 1/4" (e\ below_on [0, 1] (x\ x * (1 - x)) (1 / 4 - 1 / 10 ^ 9) (1 / 10 ^ 10) e),
+  e "close with a number" (e\ above_on [0, 1] (x\ x * x - x * sqrt 2 + 1 / 2) (~ 1 / 10 ^ 25) (1 / 10 ^ 26) e).

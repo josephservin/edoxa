@@ -1618,6 +1618,12 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - Where both answers of an `rtest` on the argument are right, F is run with each. The design said that choices do no harm. That was wrong: a piece proves only the branch that it took, and F may take the other one.
    - `except_at T` is an end of a piece on which all of F is below D + Tol; the middle is not tried by itself.
 2. Slopes, `least` and `greatest`. Measured against the prototype: as many runs of F.
+   *Done* (reference §14.19): `box::Slope` and `box::slopeOf` in `edoxac/runtime/box.h`, ends of any length in `edoxac/runtime/box_long.h`, `BoxWalk` and `edoxa_node_box_ends` in `edoxac/runtime/nodes.cc`, `least_on`, `greatest_on`, `least`, `greatest` in `edoxac/lib/creals.edoxa`; `edoxac/tests/least_test.edoxa`, `edoxac/tests/slope_test.cc`.
+   - Runs of F to 10^-9, before with the prototype: x (1 - x) 5 (59), x cos x on [0, 3] 42 (85), sin x + sin 3x / 2 on [0, 6] 93 (151). Fewer, because a slope that is never below 0 says that F is nowhere smaller to the right of the middle, so half of the piece goes; and then the end is tried as the place m, which ends the search if the least value is there.
+   - `least` is a `limit`, and that asks for 2^-50 even for few places, so 64 bits are not enough. The ends get more bits when rounding is what is in the way: 128, 256 and so on. 1,000 places of the greatest x cos x take 1.5 s, 4,141 runs.
+   - Each request begins anew and keeps no pieces from the one before, other than designed. `limit` makes few requests, so it is not worth a store of its own yet.
+   - `above_on` tries the values alone first and the slopes only where these do not tell.
+   - Where the least value is so flat that intervals do not see it (fourth order with much that cancels, or a constant in disguise), it ends with an error after 100,000 pieces. Second slopes would help; not planned.
 3. Lean: each rule holds for all x of the piece. The intervals have ends of their own instead of balls (step 1), so their few rules are new, as are those for slopes, and that the answer `proved` is right for the whole procedure. That it ends for a continuous F comes after that, and is harder.
 4. Several variables: `surely_above_on` with a list of intervals and F on a list. Then the arm can be proved clear though each joint is off by up to a tenth of a degree, which is what an engineer asks. The number of pieces grows quickly with the number of variables; two or three are realistic.
 

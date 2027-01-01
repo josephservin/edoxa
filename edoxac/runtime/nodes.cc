@@ -19,7 +19,7 @@
 // has to mean what it says, whichever module it is from.
 #include "ball128.h"
 #include "ball64.h"
-#include "box.h"
+#include "box_long.h"
 #include "rt.h"
 
 #include <algorithm>
@@ -801,64 +801,113 @@ EDOXA_FN edoxa_node_tells(edoxaTerm **a) {
 
 // ---- a function on all numbers of a piece ------------------------------------
 //
-// Var is a node with the formula argument, which has no value: the argument of a function that has been applied to it. box_tells Root Var A B
-// L R Code N: what the boxes (box.h) tell of Root for all numbers Var in [A, B]: 1 Root < R, 2 Root > L, 3 both, 0 neither, 4 an
-// operation says nothing there. Or 5: first the number N, in which Var does not occur, or not so that it can be seen, has to be asked for
+// Var is a node with the formula argument, which has no value: the argument of a function that has been applied to it. A walk computes what
+// all nodes are for all numbers Var of a piece (box.h)
 namespace {
-struct BoxWalk {
-  Node *var, *missing = nullptr;
-  std::unordered_map<Node *, box::Box> known;
+// What depends on the kind of the ends. Less than 128 bits: 64
+box::Box boxOf(edoxaTerm *t, const box::End &) { return box::ofBall(shortBallOf(t)); } // of a rational or a ball
+box::LongBox boxOf(edoxaTerm *t, const box::LongEnd &) { return box::longBoxOf(t); }
+box::Box fractionBox(int64_t n, int64_t d, const box::End &) {
+  Ball64 b;
+  ball64::fraction(n, d, b);
+  return box::ofBall(b);
+}
+box::LongBox fractionBox(int64_t n, int64_t d, const box::LongEnd &) { return box::longFraction(n, d); }
+bool firstBox(Node *N, box::Box &z) {
+  Ball64 b;
+  if (!N->first(b)) {
+    return false;
+  }
+  z = box::ofBall(b);
+  return true;
+}
+bool firstBox(Node *N, box::LongBox &z) { // only if it is exact
+  Ball64 b;
+  if (N->arity() == Node::CONSTANT) {
+    z = box::longFraction(N->n, N->d);
+    return true;
+  }
+  if (!N->first(b) || b.r) {
+    return false;
+  }
+  const box::LongEnd x{mag::ofLimb(b.m), b.m ? b.e : 0, b.neg};
+  z = {x, x};
+  return true;
+}
+bool isNear(edoxaTerm *, const box::End &) { return true; }
+bool isNear(edoxaTerm *ball, const box::LongEnd &) { return ballErrorBits(ball) <= -box::LongBits; }
 
-  // The box of a number without Var. Sets missing if it has none
-  box::Box number(Node *N) {
-    Ball64 b;
-    if (N->first(b)) {
-      return box::ofBall(b);
+template <class E> struct BoxWalk {
+  using Box = box::BoxOf<E>;
+  using Slope = box::Slope<E>;
+  Node *var, *missing = nullptr; // missing: a number that has to be computed first
+  bool slopes;                   // also those, and the values in the place m
+  std::unordered_map<Node *, Slope> known;
+
+  // The argument is in [A, B], and m is C
+  BoxWalk(Node *V, edoxaTerm *A, edoxaTerm *B, edoxaTerm *C) : var(V), slopes(C) {
+    known.reserve(128);
+    const E one = box::power(0, E{});
+    known[V] = {{boxOf(A, E{}).lo, boxOf(B, E{}).hi}, C ? boxOf(C, E{}) : Box{}, {one, one}, false, slopes};
+  }
+  // The box of a number without Var
+  bool number(Node *N, Box &z) {
+    if (firstBox(N, z)) {
+      return true;
     }
-    if (Known *K = N->proven()) {
-      return box::ofBall(shortBallOf(K->ball()));
+    if (Known *K = N->proven(); K && isNear(K->ball(), E{})) {
+      z = boxOf(K->ball(), E{});
+      return true;
     }
     missing = N;
-    return {};
+    return false;
   }
-  static bool isWalked(Node *N) { // computed here from its operands
+  static bool isWalked(Node *N) { // computed here from its operands. What has a first ball does not depend on Var
     const Operation &O = N->operation();
-    return O.arity > 0 && !N->lrt() && O.simple != 'i' && O.simple != 'q';
+    Ball64 b;
+    return O.arity > 0 && !N->lrt() && O.simple != 'i' && O.simple != 'q' && !N->first(b);
   }
-  box::Box operand(Node *N, int32_t i) {
-    if (N->isPacked(i)) {
-      Ball64 b;
-      ball64::fraction(N->packedN(i), N->packedD(i), b);
-      return box::ofBall(b);
-    }
-    return known.find(nodeArg(N->at(i)))->second;
+  Slope operand(Node *N, int32_t i) {
+    return N->isPacked(i) ? box::fixedAt(fractionBox(N->packedN(i), N->packedD(i), E{})) : known.find(nodeArg(N->at(i)))->second;
   }
-  bool compute(Node *N, box::Box &z) {
-    const Operation &O = N->operation();
-    const char op = O.simple ? O.simple : O.first;
-    const box::Box x = operand(N, 0);
+  static bool value(char op, bool same, const Box &x, const Box &y, Box &z) {
     switch (op) {
     case '~': z = box::minus(x); return true;
     case '|': z = box::absolute(x); return true;
     case 'v': case 'e': case 'l': case 's': case 'c': case 'a': return box::function(op, x, z);
-    }
-    if (op == '*' && !N->isPacked(0) && !N->isPacked(1) && N->at(0) == N->at(1)) {
-      z = box::square(x);
-      return true;
-    }
-    const box::Box y = operand(N, 1);
-    switch (op) {
     case '+': z = box::add(x, y); return true;
     case '-': z = box::add(x, box::minus(y)); return true;
-    case '*': z = box::multiply(x, y); return true;
+    case '*': z = same ? box::square(x) : box::multiply(x, y); return true;
     case '/': return box::divide(x, y, z);
     case '<': z = box::smaller(x, y); return true;
     case '>': z = box::larger(x, y); return true;
     }
     edoxa_fatal("no operation of boxes");
   }
+  bool compute(Node *N, Slope &z) {
+    const Operation &O = N->operation();
+    const char op = O.simple ? O.simple : O.first;
+    const bool two = O.arity > 1, same = two && !N->isPacked(0) && !N->isPacked(1) && N->at(0) == N->at(1);
+    const Slope x = operand(N, 0), y = two && !same ? operand(N, 1) : x;
+    if (!value(op, same, x.v, y.v, z.v) || !box::fits(z.v)) {
+      return false;
+    }
+    z.fixed = x.fixed && y.fixed;
+    z.known = slopes;
+    if (slopes) {
+      if (z.fixed) {
+        z.c = z.v;
+      } else {
+        if (!value(op, same, x.c, y.c, z.c) || !box::fits(z.c)) {
+          z.c = z.v; // m is a number of the piece too
+        }
+        z.known = x.known && y.known && box::slopeOf(op, same, x, y, z, z.s) && box::fits(z.s);
+      }
+    }
+    return true;
+  }
   // False if an operation says nothing, or if a number is missing
-  bool run(Node *Root, box::Box &z) {
+  bool run(Node *Root, Slope &z) {
     std::vector<Node *> stack{Root};
     while (!stack.empty()) {
       Node *N = stack.back();
@@ -866,13 +915,12 @@ struct BoxWalk {
         stack.pop_back();
         continue;
       }
-      Ball64 b;
-      if (N->first(b) || !isWalked(N)) { // what has a first ball does not depend on Var
-        const box::Box y = number(N);
-        if (missing) {
+      if (!isWalked(N)) {
+        Box y;
+        if (!number(N, y)) {
           return false;
         }
-        known[N] = y;
+        known[N] = box::fixedAt(y);
         continue;
       }
       const size_t before = stack.size();
@@ -882,33 +930,82 @@ struct BoxWalk {
         }
       });
       if (stack.size() == before) {
-        box::Box y;
-        if (!compute(N, y) || !box::fits(y)) {
+        Slope y;
+        if (!compute(N, y)) {
           return false;
         }
-        known[N] = y;
+        known[N] = std::move(y);
       }
     }
     z = known[Root];
+    box::narrow(z, known[var]);
     return true;
   }
 };
-} // namespace
-EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) {
-  BoxWalk W{nodeArg(a[1])};
-  W.known.reserve(128);
-  W.known[W.var] = {box::ofBall(shortBallOf(a[2])).lo, box::ofBall(shortBallOf(a[3])).hi};
-  box::Box z;
-  Node *const Root = nodeArg(a[0]);
-  int64_t code = 4;
-  if (W.run(Root, z)) {
-    const box::End right = box::ofBall(shortBallOf(a[5])).lo, left = box::ofBall(shortBallOf(a[4])).hi;
-    code = (box::compare(z.hi, right) < 0 ? 1 : 0) + (box::compare(z.lo, left) > 0 ? 2 : 0);
-  } else if (W.missing) {
-    code = 5;
+
+// As box_tells below, with the place m if C is not null
+template <class E> int64_t boxTells(edoxaTerm **a, edoxaTerm *C, Node *&missing) {
+  BoxWalk<E> W(nodeArg(a[1]), a[2], a[3], C);
+  box::Slope<E> z;
+  if (!W.run(nodeArg(a[0]), z)) {
+    missing = W.missing;
+    return missing ? 5 : 4;
   }
-  return edoxa_unify(a[6], edoxa_int(code)) && edoxa_unify(a[7], (W.missing ? W.missing : Root)->term());
+  return (box::compare(z.v.hi, boxOf(a[5], E{}).lo) < 0 ? 1 : 0) + (box::compare(z.v.lo, boxOf(a[4], E{}).hi) > 0 ? 2 : 0);
 }
+template <class E> edoxaTerm *rationalEnd(const E &x) {
+  if constexpr (std::is_same_v<E, box::End>) {
+    return box::rationalOf({mag::ofLimb(x.m), x.e, x.neg});
+  } else {
+    return box::rationalOf(x);
+  }
+}
+constexpr int64_t MostRational = 1 << 20; // the exponent of an end that is given as a rational
+template <class E> bool boxEnds(edoxaTerm **a) {
+  BoxWalk<E> W(nodeArg(a[1]), a[2], a[3], a[4]);
+  box::Slope<E> z;
+  int64_t code = 0;
+  Node *const Root = nodeArg(a[0]);
+  if (!W.run(Root, z)) {
+    code = W.missing ? 5 : 4;
+  } else {
+    for (const E &x : {z.v.lo, z.c.hi}) {
+      code = std::abs(x.e) > MostRational ? 4 : code;
+    }
+  }
+  if (code) {
+    edoxaTerm *const zero = fractionTerm(0, 1);
+    return edoxa_unify(a[6], edoxa_int(code)) && edoxa_unify(a[7], zero) && edoxa_unify(a[8], zero) && edoxa_unify(a[9], zero) &&
+           edoxa_unify(a[10], edoxa_int(0)) && edoxa_unify(a[11], (W.missing ? W.missing : Root)->term());
+  }
+  const E width = box::add(z.c.hi, box::minus(z.c.lo), true);
+  const int64_t slope = z.fixed || !z.known ? 0 : box::sign(z.s.lo) >= 0 ? 1 : box::sign(z.s.hi) <= 0 ? -1 : 0;
+  return edoxa_unify(a[6], edoxa_int(0)) && edoxa_unify(a[7], rationalEnd(z.v.lo)) && edoxa_unify(a[8], rationalEnd(z.c.hi)) &&
+         edoxa_unify(a[9], std::abs(width.e) > MostRational ? fractionTerm(width.e < 0 ? 0 : ShortEnd - 1, 1) : rationalEnd(width)) &&
+         edoxa_unify(a[10], edoxa_int(slope)) && edoxa_unify(a[11], Root->term());
+}
+// Sets the number of bits of the long ends. True if they are needed
+bool isLong(edoxaTerm *bits) {
+  const int64_t p = edoxa_int_value(deref(bits));
+  box::LongBits = p;
+  return p > 64;
+}
+} // namespace
+// box_tells Root Var A B L R M Bits Code N: what is known of Root for all numbers Var in [A, B]: 1 Root < R, 2 Root > L, 3 both, 0 neither, 4 an
+// operation says nothing there. Or 5: first the number N, in which Var does not occur, or not so that it can be seen, has to be
+// asked for with 2^-Bits. M is a place in [A, B] for the slopes, which are only tried if the values alone do not tell
+EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) {
+  const bool far = isLong(a[7]);
+  Node *missing = nullptr;
+  int64_t code = far ? boxTells<box::LongEnd>(a, nullptr, missing) : boxTells<box::End>(a, nullptr, missing);
+  if (!code) {
+    code = far ? boxTells<box::LongEnd>(a, a[6], missing) : boxTells<box::End>(a, a[6], missing);
+  }
+  return edoxa_unify(a[8], edoxa_int(code)) && edoxa_unify(a[9], (missing ? missing : nodeArg(a[0]))->term());
+}
+// box_ends Root Var A B M Bits Code Lo Hi W S N: Code 0: Root >= Lo for all Var in [A, B], and Root =< Hi for Var = M; W is how far Lo and Hi would be
+// apart for M alone; S is 1 if Root is nowhere smaller right of M than in M, -1 if nowhere smaller left of it, else 0. Or 4 or 5 as above
+EDOXA_FN edoxa_node_box_ends(edoxaTerm **a) { return isLong(a[5]) ? boxEnds<box::LongEnd>(a) : boxEnds<box::End>(a); }
 
 // ball was computed for N with so many bits, and contains no variable, bound or not. One with more bits stays
 static void keep(Node *N, int64_t bits, edoxaTerm *ball) {

@@ -1,0 +1,7 @@
+-- least of a function that is too flat: by itself, as its 100000 pieces take too long with --gc-stress, which least_test gets
+module least_flat_test.
+accumulate creals, processes.
+type main  o.
+main :-
+  start (sigma x\ sigma s\ (x = least [~ 1, 2] (x\ sin x ^ 2 + cos x ^ 2), s = digits x 25, print s, nl)) H, await H Z,
+  ( Z = failed Why -> print Why, nl ; print "no error", nl ).
