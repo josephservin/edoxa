@@ -10,7 +10,8 @@ Proved, for every ordered field with such functions and every program of operati
 - for one argument, `least_on`: no value of F is below Lo, and one in T is at most Lo + Eps (`least_on_right`); `least` keeps the bound that `limit` asks for (`least_right`).
 Assumed: ends are rounded outwards, the function at a single place is in its box (`Tools.Right`; Quick.lean and the others prove that for balls), and no root of
 a number below 0 is taken, for which the library says 0 (`Roots`).
-Not shown: that the search ends, and the digits of the arithmetic on ends; `tests/box_test.cc` and `tests/slope_test.cc` of edoxac try these.
+BoxEnds.lean shows that the search of `above_on` and `above_in` ends. Not shown: that the one of `least_on` ends, and the digits of the arithmetic on ends;
+`tests/box_test.cc` and `tests/slope_test.cc` of edoxac try these.
 -/
 import EdoxaProofs.PrecisePi
 import EdoxaProofs.LrtComplete
@@ -1682,41 +1683,41 @@ theorem corners_within {A B : ι → K} (o : ∀ i, A i ≤ B i) (I : List ι) :
 /-- The tools may be others on each piece, as the library takes more bits for short ones; and `which` may choose the argument whose interval is cut
 as it likes. `none` is the error that nothing is decided. -/
 noncomputable def pieces (w : (ι → K) → (ι → K) → Nat → Tools K) (which : (ι → K) → (ι → K) → Nat → ι) (I : List ι) (L R : K) (F : Prog ι K) :
-    Nat → (ι → K) → (ι → K) → Option (Option (ι → K))
-  | n, A, B =>
-    let c := code (w A B n) I A B (middle A B) L R F
+    Nat → Nat → (ι → K) → (ι → K) → Option (Option (ι → K))
+  | n, d, A, B =>
+    let c := code (w A B d) I A B (middle A B) L R F
     if c = 2 ∨ c = 3 then some none
     else if c = 1 then some (some A)
-    else match (if c = 6 then (corners A B I).find? fun T => code (w A B n) I T T (middle T T) L R F = 1 else none) with
+    else match (if c = 6 then (corners A B I).find? fun T => code (w A B d) I T T (middle T T) L R F = 1 else none) with
       | some T => some (some T)
       | none => match n with
         | 0 => none
         | n + 1 =>
-          let i := which A B n
-          match pieces w which I L R F n A (set B i ((A i + B i) / 2)) with
-          | some none => pieces w which I L R F n (set A i ((A i + B i) / 2)) B
+          let i := which A B d
+          match pieces w which I L R F n (d + 1) A (set B i ((A i + B i) / 2)) with
+          | some none => pieces w which I L R F n (d + 1) (set A i ((A i + B i) / 2)) B
           | e => e
 
 /-- above_in with R = L + Tol: `everywhere` is right for every x, and in T there is a value below R. above_on is the case of one argument. -/
 theorem pieces_sound {f : Functions K} (r : f.Right) {w : (ι → K) → (ι → K) → Nat → Tools K} (hw : ∀ A B n, (w A B n).Right f) {which : (ι → K) → (ι → K) → Nat → ι}
     {I : List ι} (hI : Whole I) {L R : K} {F : Prog ι K} (n : Nat) :
-    ∀ {A B : ι → K}, (∀ i, A i ≤ B i) → (∀ x, Within A B x → F.Roots f x) → ∀ {e : Option (ι → K)}, pieces w which I L R F n A B = some e →
+    ∀ {d : Nat} {A B : ι → K}, (∀ i, A i ≤ B i) → (∀ x, Within A B x → F.Roots f x) → ∀ {e : Option (ι → K)}, pieces w which I L R F n d A B = some e →
       match e with
       | none => ∀ x, Within A B x → Above f F L x
       | some T => Within A B T ∧ ∃ y, F.Gives f T y ∧ y < R := by
   have mid : ∀ {A B : ι → K}, (∀ i, A i ≤ B i) → Within A B (middle A B) := by
     intro A B o i; have := o i; unfold middle; constructor <;> grind
-  have start : ∀ (n : Nat) {A B : ι → K}, (∀ i, A i ≤ B i) → (∀ x, Within A B x → F.Roots f x) → ∀ {e : Option (ι → K)} {rest : Option (Option (ι → K))},
-      (if code (w A B n) I A B (middle A B) L R F = 2 ∨ code (w A B n) I A B (middle A B) L R F = 3 then some none
-        else if code (w A B n) I A B (middle A B) L R F = 1 then some (some A)
-        else match (if code (w A B n) I A B (middle A B) L R F = 6 then (corners A B I).find? fun T => code (w A B n) I T T (middle T T) L R F = 1 else none) with
+  have start : ∀ (d : Nat) {A B : ι → K}, (∀ i, A i ≤ B i) → (∀ x, Within A B x → F.Roots f x) → ∀ {e : Option (ι → K)} {rest : Option (Option (ι → K))},
+      (if code (w A B d) I A B (middle A B) L R F = 2 ∨ code (w A B d) I A B (middle A B) L R F = 3 then some none
+        else if code (w A B d) I A B (middle A B) L R F = 1 then some (some A)
+        else match (if code (w A B d) I A B (middle A B) L R F = 6 then (corners A B I).find? fun T => code (w A B d) I T T (middle T T) L R F = 1 else none) with
           | some T => some (some T)
           | none => rest) = some e →
       (match e with
         | none => ∀ x, Within A B x → Above f F L x
         | some T => Within A B T ∧ ∃ y, F.Gives f T y ∧ y < R) ∨ rest = some e := by
-    intro n A B o ro e rest h
-    have s := fun {x} (hx : Within A B x) => code_sound r (hw A B n) hI (A := A) (B := B) (M := middle A B) (L := L) (R := R) (mid o) hx F (ro x hx)
+    intro d A B o ro e rest h
+    have s := fun {x} (hx : Within A B x) => code_sound r (hw A B d) hI (A := A) (B := B) (M := middle A B) (L := L) (R := R) (mid o) hx F (ro x hx)
     have hA : Within A B A := fun i => by have := o i; constructor <;> grind
     split at h
     next c => cases h; exact .inl fun x hx => (s hx).1 c
@@ -1729,31 +1730,31 @@ theorem pieces_sound {f : Functions K} (r : f.Right) {w : (ι → K) → (ι →
       · have hT := corners_within o I T (List.mem_of_find?_eq_some q)
         have c := List.find?_some q
         simp only [decide_eq_true_eq] at c
-        exact .inl ⟨hT, (code_sound r (hw A B n) hI (A := T) (B := T) (M := middle T T) (L := L) (R := R) (mid fun i => by grind) (x := T)
+        exact .inl ⟨hT, (code_sound r (hw A B d) hI (A := T) (B := T) (M := middle T T) (L := L) (R := R) (mid fun i => by grind) (x := T)
           (fun i => by constructor <;> grind) F (ro T hT)).2 (.inl c)⟩
       · cases q
     · exact .inr h
   induction n with
   | zero =>
-    intro A B o ro e h
+    intro d A B o ro e h
     unfold pieces at h
-    rcases start 0 o ro h with g | g
+    rcases start d o ro h with g | g
     · exact g
     · cases g
   | succ n ih =>
-    intro A B o ro e h
+    intro d A B o ro e h
     unfold pieces at h
-    rcases start (n + 1) o ro h with g | h
+    rcases start d o ro h with g | h
     · exact g
     dsimp only at h
-    generalize which A B n = i at h
+    generalize which A B d = i at h
     have oi := o i
     have inl : ∀ {x}, Within A (set B i ((A i + B i) / 2)) x → Within A B x := by
       intro x hx j; have := hx j; have := o j; unfold set at *; split at * <;> constructor <;> grind
     have inr : ∀ {x}, Within (set A i ((A i + B i) / 2)) B x → Within A B x := by
       intro x hx j; have := hx j; have := o j; unfold set at *; split at * <;> constructor <;> grind
-    have left := fun {e} => ih (A := A) (B := set B i ((A i + B i) / 2)) (fun j => by have := o j; unfold set; split <;> grind) (fun x hx => ro x (inl hx)) (e := e)
-    have right := fun {e} => ih (A := set A i ((A i + B i) / 2)) (B := B) (fun j => by have := o j; unfold set; split <;> grind) (fun x hx => ro x (inr hx)) (e := e)
+    have left := fun {e} => ih (d := d + 1) (A := A) (B := set B i ((A i + B i) / 2)) (fun j => by have := o j; unfold set; split <;> grind) (fun x hx => ro x (inl hx)) (e := e)
+    have right := fun {e} => ih (d := d + 1) (A := set A i ((A i + B i) / 2)) (B := B) (fun j => by have := o j; unfold set; split <;> grind) (fun x hx => ro x (inr hx)) (e := e)
     split at h
     next q =>
       have l := left q

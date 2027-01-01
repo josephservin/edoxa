@@ -783,7 +783,15 @@ The mistake was found by the attempt to prove the program right. In a test made 
 - If it is `except_at t`, then $t$ lies in the piece, and some right answers give a value of $F\,t$ below $D+T$.
 - Each rule for intervals and slopes holds. No mean value theorem is used: an ordered field such as $\mathbb Q$ has none, and each function has an argument of its own.
 
-Assumed are that the ends are rounded outwards, that the function values at single places are right, and that $F$ takes no root of a negative number. It is not proved that the search ends. The arithmetic on the ends is tested, not proved.
+Assumed are that the ends are rounded outwards, that the function values at single places are right, and that $F$ takes no root of a negative number. The arithmetic on the ends is tested, not proved.
+
+**The search ends.** This is proved as well (`BoxEnds.lean`), for real numbers. Call the question *settled* at $x$ if all values of $F\,x$ are above $D$, or a right one is not; here also an answer counts for the first part whose bound is met exactly.
+
+> If $F$ has a value at each $x$ of the piece, whichever answers come, and the question is settled at each $x$, then `above_on` and `above_in` come to an answer.
+
+The reason is the old one for the compactness of an interval. If the search did not end, it would not end on one half, nor on one half of this, and so on. These pieces shrink to a number $x$. There the intervals become as exact as one likes, since each piece is given more bits than the one before. So every test, and the comparison with $D$ and $D+T$, is decided for a small enough piece around $x$, and the search would have stopped there.
+
+Without tests the question is settled everywhere, so it is enough that $F$ has a value everywhere. With a test, the exception is a number that is exactly at a bound of the test, say $\frac1{10}$ in the example above, where the value is above $D$ with one answer and not with the other. Nothing shows this by intervals, as equality of real numbers is not decidable. Two conditions are on the program and not on $F$. The pieces must shrink in every direction, and for this every eighth cut is now through the longest interval, whatever the slopes say; the proof asked for it, and it costs nothing that we could measure. And the program has limits, on the depth and on the number of pieces, where it gives up with an error; the theorem speaks of the search without them.
 
 **The least value** of $F$ on $[A,B]$ is a number of the language. In each step the pieces that cannot hold it are dropped, and the others cut in two. This yields bounds as close as one likes, and `limit` makes a `creal` of them, for an $F$ that has one value for each $x$:
 

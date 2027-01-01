@@ -1,7 +1,7 @@
 bowl: everywhere
 bowl at 0: except_in [-27/256, -13/128]
 saddle: everywhere
-saddle too much: except_in [-1, -9/32, 2015/2048]
+saddle too much: except_in [-1, -27/32, 8101/8192]
 tested: except_in [1/16, 1]
 sure: everywhere
 below: except_in [0, 675/256]

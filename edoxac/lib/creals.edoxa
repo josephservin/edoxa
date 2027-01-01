@@ -390,7 +390,8 @@ answered N Ss L R Bits K M Code :-
     ( K = 5 -> computed "rtest" M Bits (k\ m\ box_answers N Ss L R Bits k m), answers_on N Ss L R Bits Code ; Code = K ).
 
 -- L = D, R = D + Tol. The first place from the left where F is below R is found, or []. The cuts are counted in Depth, for all Many arguments
--- together, and the pieces in C
+-- together, and the pieces in C. Every eighth cut is through the widest interval, whatever the slopes say: so all become short, and the search ends
+-- (proofs/EdoxaProofs/BoxEnds.lean)
 private type pieces  string -> (list creal -> creal) -> graph -> rational -> rational -> list span -> int -> int -> int -> int -> int -> list rational -> o.
 repeats pieces.
 pieces Name F G L R Ss Depth Many Most C C1 Ts :-
@@ -400,7 +401,7 @@ pieces Name F G L R Ss Depth Many Most C C1 Ts :-
     ; K = 6, once (corner Ss Cs, code_on Name F G L R Cs Bits 1 _) -> Ts = lefts Cs, C1 = C + 1
     ; Depth >= Most -> undecided_near Name (middles Ss)
     ; C > 1000000 -> error (Name ^ ": more than 1000000 pieces near " ^ shown (middles Ss) ^ ": there are too many arguments, or the tolerance is too small")
-    ; cut_in Ss ( if W < 0 then widest Ss 0 0 0 else W ) Ss1 Ss2, pieces Name F G L R Ss1 (Depth + 1) Many Most C C2 Ts1,
+    ; cut_in Ss ( if (W < 0 ; Depth mod 8 = 7) then widest Ss 0 0 0 else W ) Ss1 Ss2, pieces Name F G L R Ss1 (Depth + 1) Many Most C C2 Ts1,
       ( Ts1 = [] -> pieces Name F G L R Ss2 (Depth + 1) Many Most C2 C1 Ts ; Ts = Ts1, C1 = C2 ) ).
 -- The corners of a piece, as pieces that are a point: an answer of a test that is right for some of its numbers mostly is so in a corner
 private type corner  list span -> list span -> o.
