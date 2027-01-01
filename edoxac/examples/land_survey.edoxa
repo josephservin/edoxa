@@ -1,0 +1,116 @@
+-- Land surveying with exact numbers: on which side of a line is a point, how large is a parcel, is a point in it, and by how much do two
+-- parcels overlap? The coordinates are decimal numbers in metres, as they stand in the register, and nothing is ever rounded.
+-- With numbers of type real the same formulas put points on the wrong side and get a small parcel wrong: see the last lines.
+module land_survey.
+accumulate creals, lists.
+
+kind point  ::= point rational rational.
+-- A parcel is the list of its corners in order, either way round; its boundary must not cross itself
+kind side   ::= left | right | on.
+kind place  ::= inside | outside | on_boundary.
+
+-- Twice the area of the triangle A B C: above 0 if C is on the left of the line from A to B
+func turn  point -> point -> point -> rational.
+turn (point Ax Ay) (point Bx By) (point Cx Cy) = (Bx - Ax) * (Cy - Ay) - (By - Ay) * (Cx - Ax).
+func side_of  point -> point -> point -> side.
+side_of A B C = ( if turn A B C > 0 then left else ( if turn A B C < 0 then right else on ) ).
+
+-- The sides of a parcel, as pairs of corners
+kind edge  ::= edge point point.
+func edges  list point -> list edge.
+edges [] = [].
+edges [P | Ps] = edges_from P [P | Ps].
+func edges_from  point -> list point -> list edge.
+edges_from _ [] = [].
+edges_from First [P] = [edge P First].
+edges_from First [P, Q | Ps] = [edge P Q | edges_from First [Q | Ps]].
+
+-- The area: the triangles from the first corner to each side, added with their signs
+func signed_area  list point -> rational.
+signed_area [] = 0.
+signed_area [P | Ps] = sum_turns P (edges [P | Ps]) 0 / 2.
+func sum_turns  point -> list edge -> rational -> rational.
+sum_turns _ [] S = S.
+sum_turns P [edge A B | Es] S = sum_turns P Es (S + turn P A B).
+func area  list point -> rational.
+area Ps = abs (signed_area Ps).
+
+-- A point is inside if a ray from it to the right crosses the boundary an odd number of times. An end of a side counts only as the upper one
+func where_is  point -> list point -> place.
+where_is P Ps = ( if (member E (edges Ps), touches P E) then on_boundary else ( if odd_crossings P (edges Ps) 0 = 1 then inside else outside ) ).
+type touches  point -> edge -> o.
+touches P (edge A B) :-
+    side_of A B P = on, P = point X Y, A = point Ax Ay, B = point Bx By,
+    X >= min Ax Bx, X =< max Ax Bx, Y >= min Ay By, Y =< max Ay By.
+func odd_crossings  point -> list edge -> int -> int.
+odd_crossings _ [] N = N.
+odd_crossings P [edge A B | Es] N = odd_crossings P Es ( if crosses P A B then 1 - N else N ).
+type crosses  point -> point -> point -> o.
+crosses P A B :-
+    P = point _ Y, A = point _ Ay, B = point _ By,
+    ( Ay =< Y -> By > Y, side_of A B P = left ; By =< Y, side_of A B P = right ).
+
+-- The overlap of two parcels of any shape. Each is a sum of triangles with signs, so the overlap is the sum over all pairs of them; and two
+-- triangles overlap in what is left of one after it has been cut along the sides of the other
+func overlap  list point -> list point -> rational.
+overlap Ps Qs = abs (sum_pairs (triangles Ps) (triangles Qs) 0).
+func triangles  list point -> list (list point).
+triangles [] = [].
+triangles [P | Ps] = fan P Ps.
+func fan  point -> list point -> list (list point).
+fan _ [] = [].
+fan _ [_] = [].
+fan P [A, B | Ps] = [[P, A, B] | fan P [B | Ps]].
+func sum_pairs  list (list point) -> list (list point) -> rational -> rational.
+sum_pairs [] _ S = S.
+sum_pairs [T | Ts] Us S = sum_pairs Ts Us (sum_with T Us S).
+func sum_with  list point -> list (list point) -> rational -> rational.
+sum_with _ [] S = S.
+sum_with T [U | Us] S = sum_with T Us (S + common T U).
+func common  list point -> list point -> rational.
+common T U = ( if signed_area T = 0 then 0 else ( if signed_area U > 0 then cut_area T U else ( if signed_area U < 0 then ~ (cut_area T (turned U)) else 0 ) ) ).
+func turned  list point -> list point.         -- the other way round
+turned Ps = Qs :- rev Ps Qs.
+func cut_area  list point -> list point -> rational.
+cut_area T U = signed_area (cut_along (edges U) T).
+func cut_along  list edge -> list point -> list point.
+cut_along [] Ps = Ps.
+cut_along [E | Es] Ps = ( if Ps = [] then [] else cut_along Es (left_part E (edges Ps)) ).
+-- What is on the left of the line A B
+func left_part  edge -> list edge -> list point.
+left_part _ [] = [].
+left_part (edge A B) [edge P Q | Es] = Rs :-
+    S = turn A B P, T = turn A B Q, Rs1 = left_part (edge A B) Es,
+    ( ( S > 0, T < 0 ; S < 0, T > 0 ) -> Cut = [between P Q (S / (S - T)) | Rs1] ; Cut = Rs1 ),
+    ( S >= 0 -> Rs = [P | Cut] ; Rs = Cut ).
+func between  point -> point -> rational -> point.
+between (point Ax Ay) (point Bx By) T = point (Ax + T * (Bx - Ax)) (Ay + T * (By - Ay)).
+
+-- A length is a root, and so a creal: as many places as are asked for
+func boundary_length  list point -> creal.
+boundary_length Ps = sum_lengths (edges Ps) 0.
+func sum_lengths  list edge -> creal -> creal.
+sum_lengths [] S = S.
+sum_lengths [edge (point Ax Ay) (point Bx By) | Es] S = sum_lengths Es (S + sqrt (creal_ratio ((Bx - Ax) ^ 2 + (By - Ay) ^ 2))).
+
+-- The same in floating point, to compare
+func real_turn  real -> real -> real -> real -> real -> real -> real.
+real_turn Ax Ay Bx By Cx Cy = (Bx - Ax) * (Cy - Ay) - (By - Ay) * (Cx - Ax).
+
+func field  list point.                        -- with a corner that goes inwards
+field = [point 500000.10 2150000.10, point 500040.35 2150003.20, point 500038.00 2150031.75, point 500021.15 2150012.40, point 500002.60 2150029.90].
+func meadow  list point.
+meadow = [point 500030.00 2149995.00, point 500070.50 2149999.25, point 500064.20 2150040.00, point 500018.75 2150034.10].
+func tile  list point.
+tile = [point 500000.10 2150000.10, point 500000.40 2150000.10, point 500000.40 2150000.30, point 500000.10 2150000.30].
+
+type show  string -> rational -> o.
+show Name A :- print Name, print ": ", print (rational_to_decimal A 6), print " m2", nl.
+type main  o.
+main :-
+    print "(0.3, 0.9) and the line from (0.1, 0.3) to (0.2, 0.6): ", print (side_of (point 0.1 0.3) (point 0.2 0.6) (point 0.3 0.9)), nl,
+    show "field" (area field), show "meadow" (area meadow), show "overlap" (overlap field meadow), show "tile" (area tile),
+    print "boundary of the field: ", print (digits (boundary_length field) 20), print " m", nl,
+    forall (member P [point 500010 2150010, point 500021.15 2150012.41, point 500021.15 2150012.40, point 500020.225 2150001.65, point 500050 2150010])
+      (print P, print ": ", print (where_is P field), nl),
+    print "in floating point the first point is off the line by ", print (real_turn 0.1 0.3 0.2 0.6 0.3 0.9), nl.

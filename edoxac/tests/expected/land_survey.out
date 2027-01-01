@@ -1,0 +1,12 @@
+(0.3, 0.9) and the line from (0.1, 0.3) to (0.2, 0.6): on
+field: 776.450000 m2
+meadow: 1760.310000 m2
+overlap: 303.761887 m2
+tile: 0.060000 m2
+boundary of the field: 150.08068156945775579028 m
+point 500010 2150010: inside
+point (10000423/20) (215001241/100): outside
+point (10000423/20) (10750062/5): on_boundary
+point (20000809/40) (43000033/20): on_boundary
+point 500050 2150010: outside
+in floating point the first point is off the line by 2.0816681711721685e-17

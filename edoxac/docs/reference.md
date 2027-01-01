@@ -2636,6 +2636,7 @@ main :- X = ratio 1 3 + 1 / 6, print X, nl.          -- 1/2
   `X = 1 / 3` it is an error. An `int` in a variable is not turned into a `rational` by itself: write `X + ratio N 1`, not `X + N`.
 - The numbers above and below the line can grow with every operation: for exact results, not for
   long numerical work.
+- `examples/land_survey.edoxa` shows where they matter: on which side of a line a point is, whether it is in a parcel, and by how much two parcels overlap.
 
 ### 14.15 Real numbers without rounding
 
