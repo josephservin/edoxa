@@ -370,30 +370,33 @@ theorem turns_tends {fl : Nat → K → Int} (hf : ∀ k, Floor (fl k)) {t : Nat
     exact ⟨by omega, fun q => by omega⟩
 
 include ex in
-theorem conv_function (r : f.Right) (hw : ∀ k, (w k).Right f) {g : Fn} (ha : Conv a x) (has : ∀ k, (a k).Has x) (on : g.On x) :
-    ∃ v, (Ev fun k => function (w k) g (a k) = some (v k)) ∧ Conv v (f.of g x) := by
+/-- For a box that is about to be a place below 0, the root says nothing. -/
+theorem conv_function (r : f.Right) (hw : ∀ k, (w k).Right f) {g : Fn} (ha : Conv a x) (on : g.On x) :
+    ∃ v, (Ev fun k => function (w k) g (a k) = some (v k) ∨ function (w k) g (a k) = none ∧ ¬(a k).Has x) ∧ Conv v (f.of g x) := by
   have rise : ∀ {g : Fn} {a : Nat → Box K}, Conv a x → (∀ {u : Nat → K}, Tends u x → (Ev fun k => g.On (u k)) → Tends (fun k => f.of g (u k)) (f.of g x)) →
       (Ev fun k => g.On (a k).lo) → (Ev fun k => g.On (a k).hi) → Conv (fun k => rising ((w k).enc g) (a k)) (f.of g x) :=
     fun ha c o1 o2 => ⟨(ex.enc _ ha.1 (c ha.1 o1) o1).1, (ex.enc _ ha.2 (c ha.2 o2) o2).2⟩
   have p0 : f.pi ≠ 0 := by have := r.isPi.low; grind
   cases g <;> simp only [function, Fn.On] at *
   case sqrt =>
-    have h1 : Ev fun k => ¬ (a k).hi < 0 := .of fun k => by have := (has k).2; grind
-    have c : Conv (fun k => (⟨if (a k).lo < 0 then 0 else (a k).lo, (a k).hi⟩ : Box K)) x := by
-      refine ⟨fun ε h => (show Ev _ from ha.1 ε h).imp fun k h => ?_, ha.2⟩
+    have cut : ∀ {u : Nat → K}, Tends u x → Tends (fun k => if u k < 0 then 0 else u k) x := fun h ε e0 => (show Ev _ from h ε e0).imp fun k h => by
       unfold Close at *; dsimp only; split <;> constructor <;> grind
-    refine ⟨_, h1.imp fun k h => by rw [ite_eq_right h], rise (g := .sqrt) c (fun hu o => sqrt_tends r hu on o) (.of fun k => ?_) (.of fun k => ?_)⟩
-    · simp only [Fn.On]; split <;> grind
-    · simp only [Fn.On]; have := (has k).2; grind
+    have c : Conv (fun k => (⟨if (a k).lo < 0 then 0 else (a k).lo, if (a k).hi < 0 then 0 else (a k).hi⟩ : Box K)) x := ⟨cut ha.1, cut ha.2⟩
+    refine ⟨_, .of fun k => ?_, rise (g := .sqrt) c (fun hu o => sqrt_tends r hu on o) (.of fun k => ?_) (.of fun k => ?_)⟩
+    · by_cases h : (a k).hi < 0
+      · exact .inr ⟨by rw [ite_eq_left h], fun q => by have := q.2; grind⟩
+      · left; rw [ite_eq_right h, ite_eq_right h]
+    · simp only; split <;> grind
+    · simp only; split <;> grind
   case log =>
-    refine ⟨_, (ev_gt ha.1 on).imp fun k h => by rw [ite_eq_left h], rise (g := .log) ha (fun hu _ => log_tends r.exp r.ar r.log hu on) (ev_gt ha.1 on) (ev_gt ha.2 on)⟩
-  case exp => exact ⟨_, .of fun k => rfl, rise (g := .exp) ha (fun hu _ => exp_tends r.exp r.ar hu) (.of fun _ => trivial) (.of fun _ => trivial)⟩
-  case arctan => exact ⟨_, .of fun k => rfl, rise (g := .arctan) ha (fun hu _ => arctan_tends r hu) (.of fun _ => trivial) (.of fun _ => trivial)⟩
+    refine ⟨_, (ev_gt ha.1 on).imp fun k h => .inl (by rw [ite_eq_left h]), rise (g := .log) ha (fun hu _ => log_tends r.exp r.ar r.log hu on) (ev_gt ha.1 on) (ev_gt ha.2 on)⟩
+  case exp => exact ⟨_, .of fun k => .inl rfl, rise (g := .exp) ha (fun hu _ => exp_tends r.exp r.ar hu) (.of fun _ => trivial) (.of fun _ => trivial)⟩
+  case arctan => exact ⟨_, .of fun k => .inl rfl, rise (g := .arctan) ha (fun hu _ => arctan_tends r hu) (.of fun _ => trivial) (.of fun _ => trivial)⟩
   case sin =>
     obtain ⟨t, ht, ct⟩ := conv_div ex ha ex.pi p0
     have hh : Conv (fun _ : Nat => (⟨-(1 / 2), -(1 / 2)⟩ : Box K)) (-(1 / 2)) := ⟨tends_const _, tends_const _⟩
     have q := turns_tends (fun k => (hw k).fl) (conv_add ex ct hh)
-    refine ⟨_, ht.imp fun k h => by simp only [turns, h, Option.map, ite_true],
+    refine ⟨_, ht.imp fun k h => .inl (by simp only [turns, h, Option.map, ite_true]),
       conv_wave (ex.enc .sin ha.1 (wave_tends r ha.1).1 (.of fun _ => trivial)) (ex.enc .sin ha.2 (wave_tends r ha.2).1 (.of fun _ => trivial)) (trig_unit r.trig x).1 (q.imp fun k h => ⟨h.1, fun e => ?_⟩)⟩
     have h := h.2 e
     generalize (w k).fl _ = m at h ⊢
@@ -403,7 +406,7 @@ theorem conv_function (r : f.Right) (hw : ∀ k, (w k).Right f) {g : Fn} (ha : C
   case cos =>
     obtain ⟨t, ht, ct⟩ := conv_div ex ha ex.pi p0
     have q := turns_tends (fun k => (hw k).fl) ct
-    refine ⟨_, ht.imp fun k h => by simp only [turns, h, Option.map, Bool.false_eq_true, ite_false],
+    refine ⟨_, ht.imp fun k h => .inl (by simp only [turns, h, Option.map, Bool.false_eq_true, ite_false]),
       conv_wave (ex.enc .cos ha.1 (wave_tends r ha.1).2 (.of fun _ => trivial)) (ex.enc .cos ha.2 (wave_tends r ha.2).2 (.of fun _ => trivial)) (trig_unit r.trig x).2 (q.imp fun k h => ⟨h.1, fun e => ?_⟩)⟩
     have h := h.2 e
     generalize (w k).fl _ = m at h ⊢
@@ -418,69 +421,80 @@ section
 variable {ι : Type} [Inhabited ι] {f : Functions K} (r : f.Right) {w : Nat → Tools K} (ex : Exact w f) (hw : ∀ k, (w k).Right f)
 
 include r ex hw in
-theorem walk_tends {arg : Nat → ι → Slope ι K} {x : ι → K} (ha : ∀ i, Conv (fun k => (arg k i).v) (x i)) (hh : ∀ k i, (arg k i).v.Has (x i)) (e : Expr ι K) :
-    e.Defined f x → ∃ v, (Ev fun k => ∃ z, walk (w k) (arg k) e = some z ∧ z.v = v k) ∧ Conv v (e.value f x) := by
+/-- The box for the piece and the one for its middle. -/
+theorem walk_tends {arg : Nat → ι → Slope ι K} {x : ι → K} (ha : ∀ i, Conv (fun k => (arg k i).v) (x i)) (hc : ∀ i, Conv (fun k => (arg k i).c) (x i))
+    (hh : ∀ k i, (arg k i).v.Has (x i)) (e : Expr ι K) :
+    e.Defined f x → ∃ v c, (Ev fun k => ∃ z, walk (w k) (arg k) e = some z ∧ z.v = v k ∧ z.c = c k) ∧ Conv v (e.value f x) ∧ Conv c (e.value f x) := by
   induction e with
-  | arg i => exact fun _ => ⟨_, .of fun k => ⟨_, rfl, rfl⟩, ha i⟩
-  | num y => exact fun _ => ⟨_, .of fun k => ⟨_, rfl, rfl⟩, ex.num (tends_const y)⟩
+  | arg i => exact fun _ => ⟨_, _, .of fun k => ⟨_, rfl, rfl, rfl⟩, ha i, hc i⟩
+  | num y => exact fun _ => ⟨_, _, .of fun k => ⟨_, rfl, rfl, rfl⟩, ex.num (tends_const y), ex.num (tends_const y)⟩
   | neg a ih =>
     intro d
-    obtain ⟨v, h, c⟩ := ih d
-    exact ⟨_, h.imp fun k ⟨z, h, e⟩ => by rw [← e]; exact ⟨_, by simp only [walk, h, Option.map_some]; rfl, rfl⟩, conv_neg c⟩
+    obtain ⟨v, c, h, cv, cc⟩ := ih d
+    exact ⟨_, _, h.imp fun k ⟨z, h, e, e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, Option.map_some]; rfl, rfl, rfl⟩, conv_neg cv, conv_neg cc⟩
   | abs a ih =>
     intro d
-    obtain ⟨v, h, c⟩ := ih d
-    exact ⟨_, h.imp fun k ⟨z, h, e⟩ => by rw [← e]; exact ⟨_, by simp only [walk, h, Option.map_some]; rfl, rfl⟩, conv_absolute c⟩
+    obtain ⟨v, c, h, cv, cc⟩ := ih d
+    exact ⟨_, _, h.imp fun k ⟨z, h, e, e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, Option.map_some]; rfl, rfl, rfl⟩, conv_absolute cv, conv_absolute cc⟩
   | square a ih =>
     intro d
-    obtain ⟨v, h, c⟩ := ih d
-    exact ⟨_, h.imp fun k ⟨z, h, e⟩ => by rw [← e]; exact ⟨_, by simp only [walk, h, Option.map_some]; rfl, rfl⟩, conv_square ex c⟩
+    obtain ⟨v, c, h, cv, cc⟩ := ih d
+    exact ⟨_, _, h.imp fun k ⟨z, h, e, e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, Option.map_some]; rfl, rfl, rfl⟩, conv_square ex cv, conv_square ex cc⟩
   | add a b iha ihb =>
     intro d
-    obtain ⟨v, h, c⟩ := iha d.1
-    obtain ⟨v', h', c'⟩ := ihb d.2
-    exact ⟨_, (h.and h').imp fun k ⟨⟨z, h, e⟩, z', h', e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl⟩, conv_add ex c c'⟩
+    obtain ⟨v, c, h, cv, cc⟩ := iha d.1
+    obtain ⟨v', c', h', cv', cc'⟩ := ihb d.2
+    exact ⟨_, _, (h.and h').imp fun k ⟨⟨z, h, e, e1⟩, z', h', e', e1'⟩ => by
+      rw [← e, ← e', ← e1, ← e1']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl, rfl⟩, conv_add ex cv cv', conv_add ex cc cc'⟩
   | sub a b iha ihb =>
     intro d
-    obtain ⟨v, h, c⟩ := iha d.1
-    obtain ⟨v', h', c'⟩ := ihb d.2
+    obtain ⟨v, c, h, cv, cc⟩ := iha d.1
+    obtain ⟨v', c', h', cv', cc'⟩ := ihb d.2
     rw [show (Expr.sub a b).value f x = a.value f x + -b.value f x by simp only [Expr.value]; grind]
-    exact ⟨_, (h.and h').imp fun k ⟨⟨z, h, e⟩, z', h', e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl⟩, conv_add ex c (conv_neg c')⟩
+    exact ⟨_, _, (h.and h').imp fun k ⟨⟨z, h, e, e1⟩, z', h', e', e1'⟩ => by
+      rw [← e, ← e', ← e1, ← e1']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl, rfl⟩, conv_add ex cv (conv_neg cv'), conv_add ex cc (conv_neg cc')⟩
   | mul a b iha ihb =>
     intro d
-    obtain ⟨v, h, c⟩ := iha d.1
-    obtain ⟨v', h', c'⟩ := ihb d.2
-    exact ⟨_, (h.and h').imp fun k ⟨⟨z, h, e⟩, z', h', e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl⟩, conv_mul ex c c'⟩
+    obtain ⟨v, c, h, cv, cc⟩ := iha d.1
+    obtain ⟨v', c', h', cv', cc'⟩ := ihb d.2
+    exact ⟨_, _, (h.and h').imp fun k ⟨⟨z, h, e, e1⟩, z', h', e', e1'⟩ => by
+      rw [← e, ← e', ← e1, ← e1']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl, rfl⟩, conv_mul ex cv cv', conv_mul ex cc cc'⟩
   | min a b iha ihb =>
     intro d
-    obtain ⟨v, h, c⟩ := iha d.1
-    obtain ⟨v', h', c'⟩ := ihb d.2
-    exact ⟨_, (h.and h').imp fun k ⟨⟨z, h, e⟩, z', h', e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl⟩, conv_smaller c c'⟩
+    obtain ⟨v, c, h, cv, cc⟩ := iha d.1
+    obtain ⟨v', c', h', cv', cc'⟩ := ihb d.2
+    exact ⟨_, _, (h.and h').imp fun k ⟨⟨z, h, e, e1⟩, z', h', e', e1'⟩ => by
+      rw [← e, ← e', ← e1, ← e1']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl, rfl⟩, conv_smaller cv cv', conv_smaller cc cc'⟩
   | max a b iha ihb =>
     intro d
-    obtain ⟨v, h, c⟩ := iha d.1
-    obtain ⟨v', h', c'⟩ := ihb d.2
-    exact ⟨_, (h.and h').imp fun k ⟨⟨z, h, e⟩, z', h', e'⟩ => by rw [← e, ← e']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl⟩, conv_larger c c'⟩
+    obtain ⟨v, c, h, cv, cc⟩ := iha d.1
+    obtain ⟨v', c', h', cv', cc'⟩ := ihb d.2
+    exact ⟨_, _, (h.and h').imp fun k ⟨⟨z, h, e, e1⟩, z', h', e', e1'⟩ => by
+      rw [← e, ← e', ← e1, ← e1']; exact ⟨_, by simp only [walk, h, h', Option.map_some, Option.bind_some]; rfl, rfl, rfl⟩, conv_larger cv cv', conv_larger cc cc'⟩
   | div a b iha ihb =>
     intro d
-    obtain ⟨v, h, c⟩ := iha d.1
-    obtain ⟨v', h', c'⟩ := ihb d.2.1
-    obtain ⟨u, hu, cu⟩ := conv_div ex c c' d.2.2
-    exact ⟨u, ((h.and h').and hu).imp fun k ⟨⟨⟨z, h, e⟩, z', h', e'⟩, q⟩ => by rw [← e, ← e'] at q; exact ⟨_, by simp only [walk, h, h', q, Option.map_some, Option.bind_some]; rfl, rfl⟩, cu⟩
+    obtain ⟨v, c, h, cv, cc⟩ := iha d.1
+    obtain ⟨v', c', h', cv', cc'⟩ := ihb d.2.1
+    obtain ⟨u, hu, cu⟩ := conv_div ex cv cv' d.2.2
+    obtain ⟨u', hu', cu'⟩ := conv_div ex cc cc' d.2.2
+    exact ⟨u, u', ((h.and h').and (hu.and hu')).imp fun k ⟨⟨⟨z, h, e, e1⟩, z', h', e', e1'⟩, q, q'⟩ => by
+      rw [← e, ← e'] at q; rw [← e1, ← e1'] at q'
+      exact ⟨_, by simp only [walk, h, h', q, q', Option.map_some, Option.bind_some, Option.getD_some]; rfl, rfl, rfl⟩, cu, cu'⟩
   | fn g a ih =>
     intro d
-    obtain ⟨v, h, c⟩ := ih d.1
-    -- v holds the value from some k on; before that it may be anything
-    have H : Ev fun k => (v k).Has (a.value f x) := h.imp fun k ⟨z, h, e⟩ => by
-      rw [← e]; exact (value_sound r (hw k) (hh k) a (defined_roots a d.1) h).2
-    have c1 : Conv (fun k => if (v k).Has (a.value f x) then v k else ⟨a.value f x, a.value f x⟩) (a.value f x) := conv_if c ⟨tends_const _, tends_const _⟩ _
-    have H1 : ∀ k, (if (v k).Has (a.value f x) then v k else ⟨a.value f x, a.value f x⟩).Has (a.value f x) := by
-      intro k
-      split
-      · assumption
-      · exact ⟨Std.le_refl _, Std.le_refl _⟩
-    obtain ⟨u, hu, cu⟩ := conv_function ex r hw (g := g) c1 H1 d.2
-    exact ⟨u, ((h.and hu).and H).imp fun k ⟨⟨⟨z, h, e⟩, q⟩, l⟩ => by rw [ite_eq_left l, ← e] at q; exact ⟨_, by simp only [walk, h, q, Option.map_some, Option.bind_some]; rfl, rfl⟩, cu⟩
+    obtain ⟨v, c, h, cv, cc⟩ := ih d.1
+    obtain ⟨u, hu, cu⟩ := conv_function ex r hw (g := g) cv d.2
+    obtain ⟨u', hu', cu'⟩ := conv_function ex r hw (g := g) cc d.2
+    refine ⟨u, _, ((h.and hu).and hu').imp fun k ⟨⟨⟨z, h, e, e1⟩, q⟩, q'⟩ => ?_, cu, conv_if cu cu' fun k => function (w k) g (c k) = none⟩
+    have has := (value_sound r (hw k) (hh k) a (defined_roots a d.1) h).2
+    rw [e] at has
+    have q := q.resolve_right fun n => n.2 has
+    rw [← e] at q; rw [← e1] at q' ⊢
+    refine ⟨_, by simp only [walk, h, q, Option.map_some, Option.bind_some]; rfl, rfl, ?_⟩
+    dsimp only
+    rcases q' with q' | q'
+    · rw [q', ite_eq_right (by simp)]; rfl
+    · rw [q'.1, ite_eq_left rfl]; rfl
 
 theorem narrow_within (w : Tools K) (I : List ι) (z : Slope ι K) (arg : ι → Slope ι K) : z.v.lo ≤ (narrow w I z arg).lo ∧ (narrow w I z arg).hi ≤ z.v.hi := by
   unfold narrow
@@ -504,11 +518,18 @@ structure Shrinks (A B M : Nat → ι → K) (x : ι → K) : Prop where
 
 variable {A B M : Nat → ι → K} {x : ι → K} (sh : Shrinks A B M x)
 
+include sh in
+theorem Shrinks.m (i : ι) : Tends (fun k => M k i) (x i) := by
+  intro ε h
+  refine ((show Ev _ from sh.a i ε h).and (sh.b i ε h)).imp fun k h => ?_
+  have := sh.mid k i
+  unfold Close at *; constructor <;> grind
+
 include r ex hw sh in
 theorem says_tends (I : List ι) {L R : K} {e : Expr ι K} (n : Say → Bool) (d : e.Defined f x) :
     Ev fun k => ∃ s, says (w k) I (A k) (B k) (M k) L R e n = some s ∧ s.Full L R (e.value f x) := by
-  obtain ⟨v, h, c⟩ := walk_tends r ex hw (arg := fun k => argument (w k) (A k) (B k) (M k)) (x := x)
-    (fun i => ⟨(ex.num (sh.a i)).1, (ex.num (sh.b i)).2⟩) (fun k i => argument_has (hw k) (sh.on k) i) e d
+  obtain ⟨v, _, h, c, _⟩ := walk_tends r ex hw (arg := fun k => argument (w k) (A k) (B k) (M k)) (x := x)
+    (fun i => ⟨(ex.num (sh.a i)).1, (ex.num (sh.b i)).2⟩) (fun i => ex.num (sh.m i)) (fun k i => argument_has (hw k) (sh.on k) i) e d
   have l := ex.num (tends_const L)
   have u := ex.num (tends_const R)
   generalize e.value f x = y at *
@@ -520,7 +541,7 @@ theorem says_tends (I : List ι) {L R : K} {e : Expr ι K} (n : Say → Bool) (d
       · exact (h c).imp fun k h _ => h
       · exact .of fun k h => absurd h c
     exact (imp fun h => ev_lt2 c.2 u.1 h).and ((imp fun h => ev_lt2 l.2 c.1 h).and ((imp fun h => ev_lt2 u.2 c.1 h).and (imp fun h => ev_lt2 c.2 l.1 h)))
-  refine (h.and H).imp fun k ⟨⟨z, h, e⟩, h1, h2, h3, h4⟩ => ?_
+  refine (h.and H).imp fun k ⟨⟨z, h, e, _⟩, h1, h2, h3, h4⟩ => ?_
   have full : ∀ b : Box K, (v k).lo ≤ b.lo → b.hi ≤ (v k).hi → (say (w k) L R b).Full L R y := by
     intro b p q
     constructor <;> intro o <;> simp only [say, decide_eq_true_eq, Bool.not_eq_false', decide_eq_true_eq]

@@ -37,4 +37,5 @@ import EdoxaProofs.LrtTails
 import EdoxaProofs.LrtOld
 import EdoxaProofs.Box
 import EdoxaProofs.BoxEnds
+import EdoxaProofs.LeastEnds
 import EdoxaProofs.Zeros

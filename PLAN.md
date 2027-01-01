@@ -1652,7 +1652,10 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
      least x is kept. These slopes are wider, so they are computed only if the ones from the middle have a sign.
    - 30 places: 0.02 to 0.04 s for functions of two numbers, 0.48 s for one of three. 1,000 places of the greatest x cos x take 2.0 s in place of 1.74 s, as the one version for all costs about 15 percent more.
    - 216 random functions of two and three numbers, a third of them with tests: 206 right, 10 errors, none wrong. The errors: functions whose least values lie all along the bound of a test, which takes too many pieces. Deliberate mistakes in the program gave wrong answers that were found.
-   - Proved in Lean: the section on the least value in `proofs/EdoxaProofs/Box.lean`, now for any number of arguments. That the search ends is not proved.
+   - Proved in Lean: the section on the least value in `proofs/EdoxaProofs/Box.lean`, now for any number of arguments.
+   - **That this search ends** is proved in `proofs/EdoxaProofs/LeastEnds.lean` (2027-01-01). Else some part, a half of it, a half of this, and so on, would all be kept. They shrink to a place x, where the bound for the part and the one for its middle come as close as one likes to values of F x. But no middle is better than the best value
+     found, so a part is dropped once its bounds are no more than Eps apart. Asked for: F has a value everywhere, and two values that it may have in one place, also by an answer whose bound is met exactly, are less than Eps apart. The limits on the depth and on the number of parts are not covered.
+   - The proof needs boxes that become exact. `least` took more bits only where the value in the middle asked for them, and nothing shows that this is enough. Now it takes more on deeper levels in any case, as `above_on` does: the same digits, and 0 to about 7 percent more time in four measurements.
 
 **Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), and the zeros of several functions of several numbers.
 

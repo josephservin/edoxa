@@ -11,7 +11,7 @@ Proved, for every ordered field with such functions and every program of operati
   falls when one argument grows, only the lower end of its interval is kept (`atSides_sound`); `least` and `least_over` keep the bound that `limit` asks for (`least_right`).
 Assumed: ends are rounded outwards, the function at a single place is in its box (`Tools.Right`; Quick.lean and the others prove that for balls), and no root of
 a number below 0 is taken, for which the library says 0 (`Roots`).
-BoxEnds.lean shows that the search of `above_on` and `above_in` ends. Not shown: that the one of `least_on` ends, and the digits of the arithmetic on ends;
+BoxEnds.lean shows that the search of `above_on` and `above_in` ends, LeastEnds.lean that the one of `least_in` does. Not shown: the digits of the arithmetic on ends;
 `tests/box_test.cc` and `tests/slope_test.cc` of edoxac try these.
 -/
 import EdoxaProofs.PrecisePi
@@ -2080,13 +2080,13 @@ noncomputable def tried (ask : Part ι K → Best ι K → Option (Ends ι K)) :
     let U' := pick P.mid E U
     ((tried ask Ps U').1, (P, E) :: (tried ask Ps U').2)
 
-/-- which may depend on the level too. -/
-noncomputable def level (ask : Part ι K → Best ι K → Option (Ends ι K)) (which : Nat → Part ι K → Option (Ends ι K) → ι) (Eps : K) : Nat → List (Part ι K) → Best ι K → Option (Best ι K)
-  | _, [], U => some U
-  | 0, _ :: _, _ => none
-  | n + 1, P :: Ps, U =>
-    let t := tried ask (P :: Ps) U
-    level ask which Eps n (t.2.flatMap fun (P, E) => halve (which n) Eps t.1 P E) t.1
+/-- All parts are on the level d, and n more are allowed. ask and which may depend on the level. -/
+noncomputable def level (ask : Nat → Part ι K → Best ι K → Option (Ends ι K)) (which : Nat → Part ι K → Option (Ends ι K) → ι) (Eps : K) : Nat → Nat → List (Part ι K) → Best ι K → Option (Best ι K)
+  | _, _, [], U => some U
+  | 0, _, _ :: _, _ => none
+  | n + 1, d, P :: Ps, U =>
+    let t := tried (ask d) (P :: Ps) U
+    level ask which Eps n (d + 1) (t.2.flatMap fun (P, E) => halve (which d) Eps t.1 P E) t.1
 
 section search
 variable (f : Functions K) (F : Prog ι K) (A B : ι → K) (Eps : K)
@@ -2258,9 +2258,9 @@ theorem halve_sound {I : List ι} (hI : Whole I) {which : Part ι K → Option (
         next e => subst e; exact ⟨s, this.2⟩
         · exact this
 
-theorem level_sound {I : List ι} (hI : Whole I) {ask : Part ι K → Best ι K → Option (Ends ι K)} (ha : Honest f F ask) {which : Nat → Part ι K → Option (Ends ι K) → ι}
+theorem level_sound {I : List ι} (hI : Whole I) {ask : Nat → Part ι K → Best ι K → Option (Ends ι K)} (ha : ∀ d, Honest f F (ask d)) {which : Nat → Part ι K → Option (Ends ι K) → ι}
     (ro : ∀ x, Within A B x → F.Roots f x) (n : Nat) :
-    ∀ (Ps : List (Part ι K)) (U V : Best ι K), (∀ P ∈ Ps, In A B P) → Found f F A B U → level ask which Eps n Ps U = some V →
+    ∀ (d : Nat) (Ps : List (Part ι K)) (U V : Best ι K), (∀ P ∈ Ps, In A B P) → Found f F A B U → level ask which Eps n d Ps U = some V →
       Found f F A B V ∧ Better U V ∧ ∀ P ∈ Ps, ∀ y, InPart f F P y → Near Eps V y := by
   have nil : ∀ {U V : Best ι K}, Found f F A B U → some U = some V →
       Found f F A B V ∧ Better U V ∧ ∀ P ∈ ([] : List (Part ι K)), ∀ y, InPart f F P y → Near Eps V y := by
@@ -2269,27 +2269,27 @@ theorem level_sound {I : List ι} (hI : Whole I) {ask : Part ι K → Best ι K 
     exact ⟨u, fun H T e => ⟨H, T, e, by grind⟩, by intro P hP; cases hP⟩
   induction n with
   | zero =>
-    intro Ps U V hp u h
+    intro d Ps U V hp u h
     cases Ps with
     | nil => unfold level at h; exact nil u h
     | cons P Ps => unfold level at h; cases h
   | succ n ih =>
-    intro Ps U V hp u h
+    intro d Ps U V hp u h
     cases Ps with
     | nil => unfold level at h; exact nil u h
     | cons P Ps =>
       unfold level at h
       dsimp only at h
-      have t := tried_sound ha ro (P :: Ps) U hp u
-      generalize tried ask (P :: Ps) U = r at *
+      have t := tried_sound (ha d) ro (P :: Ps) U hp u
+      generalize tried (ask d) (P :: Ps) U = r at *
       obtain ⟨U', Es⟩ := r
       dsimp only at t h
       obtain ⟨t1, t2, t3, t4⟩ := t
       have mem : ∀ q ∈ Es, In A B q.1 := by
         intro q hq
         apply hp; rw [← t3]; exact List.mem_map_of_mem hq
-      have half := fun q (hq : q ∈ Es) => halve_sound (Eps := Eps) (which := which n) (U := U') hI (mem q hq) ro (t4 q hq)
-      have i := ih _ U' V (by
+      have half := fun q (hq : q ∈ Es) => halve_sound (Eps := Eps) (which := which d) (U := U') hI (mem q hq) ro (t4 q hq)
+      have i := ih _ _ U' V (by
         intro Q hQ
         obtain ⟨q, hq, hQ⟩ := List.mem_flatMap.mp hQ
         exact (half q hq).1 Q hQ) t1 h
@@ -2302,10 +2302,10 @@ theorem level_sound {I : List ι} (hI : Whole I) {ask : Part ι K → Best ι K 
       · exact i.2.2 Q' (List.mem_flatMap.mpr ⟨q, hq, h1⟩) y h2
 
 /-- `least_in` and `least_on`, where Lo = H - Eps: Lo is not above any value of F in the box, and one in T is at most Lo + Eps. -/
-theorem least_on_right {I : List ι} (hI : Whole I) {ask : Part ι K → Best ι K → Option (Ends ι K)} (ha : Honest f F ask) {which : Nat → Part ι K → Option (Ends ι K) → ι}
-    (ro : ∀ x, Within A B x → F.Roots f x) {n : Nat} {H : K} {T : ι → K} (o : ∀ i, A i ≤ B i) (h : level ask which Eps n [⟨A, B⟩] none = some (some (H, T))) :
+theorem least_on_right {I : List ι} (hI : Whole I) {ask : Nat → Part ι K → Best ι K → Option (Ends ι K)} (ha : ∀ d, Honest f F (ask d)) {which : Nat → Part ι K → Option (Ends ι K) → ι}
+    (ro : ∀ x, Within A B x → F.Roots f x) {n : Nat} {H : K} {T : ι → K} (o : ∀ i, A i ≤ B i) (h : level ask which Eps n 0 [⟨A, B⟩] none = some (some (H, T))) :
     (∀ x, Within A B x → ∀ y, F.Gives f x y → H - Eps ≤ y) ∧ Within A B T ∧ ∃ y, F.Gives f T y ∧ y ≤ H := by
-  have s := level_sound hI ha ro n _ none _ (by
+  have s := level_sound hI ha ro n 0 _ none _ (by
     intro P hP i; rw [List.mem_singleton.1 hP]; exact ⟨Std.le_refl _, o i, Std.le_refl _⟩) trivial h
   refine ⟨?_, s.1⟩
   intro x hx y hy
@@ -2314,8 +2314,8 @@ theorem least_on_right {I : List ι} (hI : Whole I) {ask : Part ι K → Best ι
   exact l
 
 /-- So H - Eps / 2, which `least` and `least_over` give to `limit`, is no further than Eps / 2 from the least value v. -/
-theorem least_right {I : List ι} (hI : Whole I) {ask : Part ι K → Best ι K → Option (Ends ι K)} (ha : Honest f F ask) {which : Nat → Part ι K → Option (Ends ι K) → ι}
-    (ro : ∀ x, Within A B x → F.Roots f x) {n : Nat} {H : K} {T : ι → K} (o : ∀ i, A i ≤ B i) (h : level ask which Eps n [⟨A, B⟩] none = some (some (H, T)))
+theorem least_right {I : List ι} (hI : Whole I) {ask : Nat → Part ι K → Best ι K → Option (Ends ι K)} (ha : ∀ d, Honest f F (ask d)) {which : Nat → Part ι K → Option (Ends ι K) → ι}
+    (ro : ∀ x, Within A B x → F.Roots f x) {n : Nat} {H : K} {T : ι → K} (o : ∀ i, A i ≤ B i) (h : level ask which Eps n 0 [⟨A, B⟩] none = some (some (H, T)))
     {v : K} (taken : ∃ x, Within A B x ∧ F.Gives f x v) (below : ∀ x, Within A B x → ∀ y, F.Gives f x y → v ≤ y) :
     -(Eps / 2) ≤ v - (H - Eps + Eps / 2) ∧ v - (H - Eps + Eps / 2) ≤ Eps / 2 := by
   have s := least_on_right hI ha ro o h

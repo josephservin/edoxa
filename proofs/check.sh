@@ -314,6 +314,11 @@ open Edoxa
 #print axioms Box.exact_of_errors
 #print axioms Box.pieces_ends
 #print axioms Box.formula_ends
+#print axioms Box.deep_path
+#print axioms Box.ends_tends
+#print axioms Box.widths_least
+#print axioms Box.least_ends
+#print axioms Box.least_formula_ends
 #print axioms Box.steep_right
 #print axioms Box.goes_up
 #print axioms Box.goes_down

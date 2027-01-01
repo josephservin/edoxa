@@ -513,14 +513,14 @@ private type least_of  string -> (list creal -> creal) -> graph -> list span -> 
 repeats least_of.
 least_of Name F G Ss Eps Lo Ts :-
     level Name F G Eps [Ss] no_best 64 0 ((100 + 4 * places_of Eps) * count_of Ss 0) (best Hi Ts0), Lo = Hi - Eps, Ts = Ts0.
--- All parts are on the level Depth
+-- All parts are on the level Depth. The deeper, the more bits at least: so the boxes become as exact as one likes, and the search ends (proofs/EdoxaProofs/LeastEnds.lean)
 private type level  string -> (list creal -> creal) -> graph -> rational -> list (list span) -> best -> int -> int -> int -> best -> o.
 repeats level.
 level Name F G Eps Ps U Bits Depth Most U1 :-
     ( Ps = [] -> U1 = U
     ; Ps = [P | _], Depth >= Most -> undecided_near Name (middles P)
     ; Ps = [P | _], parts_in Ps 0 > 100000 -> error (Name ^ ": more than 100000 pieces near " ^ shown (middles P) ^ ": the function has no value there, or is too flat for this tolerance")
-    ; tried Name F G Eps Ps U Bits U2 Bits2 Tried, halves Eps U2 Depth Tried Next, level Name F G Eps Next U2 Bits2 (Depth + 1) Most U1 ).
+    ; Ps = [P | _], tried Name F G Eps Ps U (max Bits (bits_at (Depth div count_of P 0))) U2 Bits2 Tried, halves Eps U2 Depth Tried Next, level Name F G Eps Next U2 Bits2 (Depth + 1) Most U1 ).
 private func parts_in  list (list span) -> int -> int.
 parts_in Ps N = M :- ( Ps = [_ | Ps1] -> M = parts_in Ps1 (N + 1) ; M = N ).
 -- All parts, with what is known of them, the best value and the bits that it took
