@@ -290,6 +290,7 @@ edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like); 
 constexpr int64_t ShortEnd = (int64_t)1 << 56;
 bool shortFraction(edoxaTerm *t, int64_t &n, int64_t &d); // false if t is another one, or none
 edoxaTerm *fractionTerm(int64_t n, int64_t d);
+struct Ball64 shortBallOf(edoxaTerm *t); // a rational, or a ball of lib/precise_reals.edoxa, in machine numbers and a little wider
 // The same for the runs of nodes.cc, whose balls are words in the heap and no terms. room: where there is a ball already, to be overwritten if
 // it is large enough, or null. What they return is to be used from then on
 constexpr size_t RawHead = 5; // how many limbs there is room for, E, whether M is negative, the numbers of limbs of M and of R; then these

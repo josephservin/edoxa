@@ -1562,14 +1562,14 @@ A whole request to `creal` with a new argument, from the graph to the digits, no
 
 ### Whole intervals: a function on all numbers from A to B
 
-*Status: designed 2026-12-31, asked for by the user after the robot arm (item 5 above), with a prototype that counts pieces ([pieces.py](dokumentation/prototypes/whole_intervals/pieces.py)). Nothing is built.*
+*Status: designed 2026-12-31, asked for by the user after the robot arm (item 5 above), with a prototype that counts pieces ([pieces.py](dokumentation/prototypes/whole_intervals/pieces.py)). Step 1 is built.*
 
 **The aim.** To prove F x > D for *all* x from A to B, and to compute the least value of F there as a `creal`. So far a program can only ask about one number. The robot arm had to work out by hand how far it can move in a part of its way; for another function that is a new piece of mathematics each time, and a mistake in it is not noticed.
 
 ```edoxa
 surely_above_on [A, B] F D Tol          -- it is proved that F x > D for all x from A to B; if it fails, F x < D + Tol for some x there
 surely_below_on [A, B] F D Tol
-above_on [A, B] F D Tol Answer          -- the same with an answer: proved, or except T, a rational T with F T < D + Tol
+above_on [A, B] F D Tol Answer          -- the same with an answer: everywhere, or except_at T, a rational T with F T < D + Tol
 least    [A, B] F                       -- a creal: the least value; greatest is the other one
 ```
 
@@ -1603,7 +1603,7 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
 **The design.** F is applied once to a node of a new formula, the *variable*. That gives the graph of F x. A walk in C++ computes three balls for each node that depends on the variable: on the whole piece, in the middle, and the slope. All other nodes are ordinary numbers: one ball, slope 0, computed once for all pieces. The table of the walk is its own; nothing goes into the nodes.
 
 - *Operations:* `+ - * /`, `~`, `abs`, `min`, `max`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`, powers. An operation that says nothing on the piece (a divisor that may be 0, a `log` at 0) gives "nothing known", which is no error: the piece is cut.
-- *A test in F:* `rtest` on the variable is decided when the graph is made. So if F tests it, the graph is made anew for each piece, and the variable carries the bounds of the piece. If the test cannot tell, the piece is cut. An answer that is right for all numbers of a piece is right for each, so choices do no harm.
+- *A test in F:* `rtest` on the variable is decided when the graph is made. So if F tests it, the graph is made anew for each piece, and the variable carries the bounds of the piece. If the test cannot tell, the piece is cut. An answer that is right for all numbers of a piece is right for each, so choices do no harm. (Not so: see step 1.)
 - *`limit`, `number`, `rcons`, `rtail`, `cut`* with the variable inside: refused with an error at first. Without it they are numbers like others.
 - *Bits:* 64 to begin with; more only if the pieces get so short that rounding is what is in the way. `least` to N places uses as many bits as N takes.
 - *`least`* is a number given by a procedure that refines a list of pieces; it drops those that cannot hold the least value, and keeps the rest from one request to the next.
@@ -1612,9 +1612,13 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
 
 **Steps.**
 
-1. `above_on`, `surely_above_on`, `surely_below_on` with the walk, without slopes. The arm is rewritten with them. Aim: below 1 ms for its two ways; estimated from some 50 nodes and 20 to 50 ns for each ball, not measured.
+1. `above_on`, `below_on`, `surely_above_on`, `surely_below_on` with the walk, without slopes. The arm is rewritten with them. Aim: below 1 ms for its two ways; estimated from some 50 nodes and 20 to 50 ns for each ball, not measured.
+   *Done* (reference §14.19): `edoxac/runtime/box.h`, `edoxa_node_box_tells` in `edoxac/runtime/nodes.cc`, `edoxac/lib/creals.edoxa`; `edoxac/tests/whole_intervals_test.edoxa`, `edoxac/tests/box_test.cc`. The two ways of the arm take about 0.5 ms together. What differs from the design:
+   - An interval is kept by its two ends, with 64 bits each, and not as a ball: with a middle and a radius the square of a number near 0 may come out below 0, and then it has no root.
+   - Where both answers of an `rtest` on the argument are right, F is run with each. The design said that choices do no harm. That was wrong: a piece proves only the branch that it took, and F may take the other one.
+   - `except_at T` is an end of a piece on which all of F is below D + Tol; the middle is not tried by itself.
 2. Slopes, `least` and `greatest`. Measured against the prototype: as many runs of F.
-3. Lean: each rule holds for all x of the piece. For the balls this is the theorem that we have (`add_sound`, `mul_sound`, ... speak of any x in the ball). New are the rules for slopes, and that the answer `proved` is right for the whole procedure. That it ends for a continuous F comes after that, and is harder.
+3. Lean: each rule holds for all x of the piece. The intervals have ends of their own instead of balls (step 1), so their few rules are new, as are those for slopes, and that the answer `proved` is right for the whole procedure. That it ends for a continuous F comes after that, and is harder.
 4. Several variables: `surely_above_on` with a list of intervals and F on a list. Then the arm can be proved clear though each joint is off by up to a tenth of a degree, which is what an engineer asks. The number of pieces grows quickly with the number of variables; two or three are realistic.
 
 **Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), and finding all zeros of any function in an interval. The second is near: where the slope does not hold 0, F has at most one zero. It would make `inverse` prove what its caller answers for today.

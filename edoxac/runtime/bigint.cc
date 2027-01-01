@@ -894,6 +894,20 @@ static Ball ballOfRat(edoxaTerm *t, int64_t bits) {
   }
   return divBalls(n, d, bits);
 }
+Ball64 shortBallOf(edoxaTerm *t) {
+  t = deref(t);
+  Ball b;
+  if (isRat(t)) {
+    b = ballOfRat(t, 60);
+  } else {
+    b = {get(t->args()[0]), get(t->args()[1]).m, edoxa_int_value(deref(t->args()[2]))};
+    roundTo(b, 60);
+  }
+  if (b.e != (int32_t)b.e) {
+    edoxa_fatal("a number is too large or too close to 0");
+  }
+  return {b.m.m.empty() ? 0 : b.m.m[0], b.r.empty() ? 0 : (uint32_t)b.r[0], (int32_t)b.e, b.m.neg};
+}
 edoxaTerm *ballOfFraction(int64_t n, int64_t d, int64_t bits, edoxaTerm *like) {
   return d == 1 ? termOf(Ball{ofInt(n), {}, 0}, like) : divBalls({ofInt(n), {}, 0}, {ofInt(d), {}, 0}, bits, like);
 }

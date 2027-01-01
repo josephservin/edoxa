@@ -19,6 +19,7 @@
 // has to mean what it says, whichever module it is from.
 #include "ball128.h"
 #include "ball64.h"
+#include "box.h"
 #include "rt.h"
 
 #include <algorithm>
@@ -574,6 +575,9 @@ EDOXA_FN edoxa_node_new(edoxaTerm **a) {
   return edoxa_unify(a[1], N->term());
 }
 
+// The same, but never taken for a constant: each call gives an argument of its own (see edoxa_node_box_tells)
+EDOXA_FN edoxa_node_argument(edoxaTerm **a) { return edoxa_node_new(a); }
+
 // The operations of creal: as edoxa_node_new, without a formula. A creal is made N, for a node N
 static Node *crealArg(edoxaTerm *t) {
   t = deref(t);
@@ -793,6 +797,117 @@ EDOXA_FN edoxa_node_tells(edoxaTerm **a) {
   }
   const int A = tells(nodeArg(a[2]), n, d, m, c);
   return A && edoxa_unify(a[3], edoxa_int(A));
+}
+
+// ---- a function on all numbers of a piece ------------------------------------
+//
+// Var is a node with the formula argument, which has no value: the argument of a function that has been applied to it. box_tells Root Var A B
+// L R Code N: what the boxes (box.h) tell of Root for all numbers Var in [A, B]: 1 Root < R, 2 Root > L, 3 both, 0 neither, 4 an
+// operation says nothing there. Or 5: first the number N, in which Var does not occur, or not so that it can be seen, has to be asked for
+namespace {
+struct BoxWalk {
+  Node *var, *missing = nullptr;
+  std::unordered_map<Node *, box::Box> known;
+
+  // The box of a number without Var. Sets missing if it has none
+  box::Box number(Node *N) {
+    Ball64 b;
+    if (N->first(b)) {
+      return box::ofBall(b);
+    }
+    if (Known *K = N->proven()) {
+      return box::ofBall(shortBallOf(K->ball()));
+    }
+    missing = N;
+    return {};
+  }
+  static bool isWalked(Node *N) { // computed here from its operands
+    const Operation &O = N->operation();
+    return O.arity > 0 && !N->lrt() && O.simple != 'i' && O.simple != 'q';
+  }
+  box::Box operand(Node *N, int32_t i) {
+    if (N->isPacked(i)) {
+      Ball64 b;
+      ball64::fraction(N->packedN(i), N->packedD(i), b);
+      return box::ofBall(b);
+    }
+    return known.find(nodeArg(N->at(i)))->second;
+  }
+  bool compute(Node *N, box::Box &z) {
+    const Operation &O = N->operation();
+    const char op = O.simple ? O.simple : O.first;
+    const box::Box x = operand(N, 0);
+    switch (op) {
+    case '~': z = box::minus(x); return true;
+    case '|': z = box::absolute(x); return true;
+    case 'v': case 'e': case 'l': case 's': case 'c': case 'a': return box::function(op, x, z);
+    }
+    if (op == '*' && !N->isPacked(0) && !N->isPacked(1) && N->at(0) == N->at(1)) {
+      z = box::square(x);
+      return true;
+    }
+    const box::Box y = operand(N, 1);
+    switch (op) {
+    case '+': z = box::add(x, y); return true;
+    case '-': z = box::add(x, box::minus(y)); return true;
+    case '*': z = box::multiply(x, y); return true;
+    case '/': return box::divide(x, y, z);
+    case '<': z = box::smaller(x, y); return true;
+    case '>': z = box::larger(x, y); return true;
+    }
+    edoxa_fatal("no operation of boxes");
+  }
+  // False if an operation says nothing, or if a number is missing
+  bool run(Node *Root, box::Box &z) {
+    std::vector<Node *> stack{Root};
+    while (!stack.empty()) {
+      Node *N = stack.back();
+      if (known.count(N)) {
+        stack.pop_back();
+        continue;
+      }
+      Ball64 b;
+      if (N->first(b) || !isWalked(N)) { // what has a first ball does not depend on Var
+        const box::Box y = number(N);
+        if (missing) {
+          return false;
+        }
+        known[N] = y;
+        continue;
+      }
+      const size_t before = stack.size();
+      operands(N, [&](edoxaTerm *x) {
+        if (!known.count(nodeArg(x))) {
+          stack.push_back(nodeArg(x));
+        }
+      });
+      if (stack.size() == before) {
+        box::Box y;
+        if (!compute(N, y) || !box::fits(y)) {
+          return false;
+        }
+        known[N] = y;
+      }
+    }
+    z = known[Root];
+    return true;
+  }
+};
+} // namespace
+EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) {
+  BoxWalk W{nodeArg(a[1])};
+  W.known.reserve(128);
+  W.known[W.var] = {box::ofBall(shortBallOf(a[2])).lo, box::ofBall(shortBallOf(a[3])).hi};
+  box::Box z;
+  Node *const Root = nodeArg(a[0]);
+  int64_t code = 4;
+  if (W.run(Root, z)) {
+    const box::End right = box::ofBall(shortBallOf(a[5])).lo, left = box::ofBall(shortBallOf(a[4])).hi;
+    code = (box::compare(z.hi, right) < 0 ? 1 : 0) + (box::compare(z.lo, left) > 0 ? 2 : 0);
+  } else if (W.missing) {
+    code = 5;
+  }
+  return edoxa_unify(a[6], edoxa_int(code)) && edoxa_unify(a[7], (W.missing ? W.missing : Root)->term());
 }
 
 // ball was computed for N with so many bits, and contains no variable, bound or not. One with more bits stays

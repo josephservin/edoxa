@@ -1,0 +1,37 @@
+-- A function on all numbers of an interval: above_on and the like (reference §14.19, PLAN.md "Whole intervals")
+module whole_intervals_test.
+accumulate creals, processes, lists.
+type t  string -> (extent -> o) -> o.
+t Name G :- start (sigma e\ (G e, print Name, print ": ", print e, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+func none  creal -> creal.
+none _ = 1 :- fail.
+type main  o.
+main :-
+  t "square" (e\ above_on [~ 1, 1] (x\ x ^ 2) (~ 1 / 10) (1 / 100) e),
+  t "x(1-x) < 1/4 + .001" (e\ below_on [0, 1] (x\ x * (1 - x)) (251 / 1000) (1 / 10000) e),
+  t "x(1-x) < .249" (e\ below_on [0, 1] (x\ x * (1 - x)) (249 / 1000) (1 / 10000) e),
+  t "sin > -1.1" (e\ above_on [0, 100] (x\ sin x) (~ 11 / 10) (1 / 100) e),
+  t "sin > -.9" (e\ above_on [0, 100] (x\ sin x) (~ 9 / 10) (1 / 100) e),
+  t "exp > 1 + x - .01" (e\ above_on [~ 3, 3] (x\ exp x - 1 - x) (~ 1 / 100) (1 / 1000) e),
+  t "the same at 0" (e\ above_on [~ 3, 3] (x\ exp x - 1 - x) 0 (1 / 1000) e),
+  t "x^3 - x" (e\ above_on [~ 1, 1] (x\ x ^ 3 - x) (~ 39 / 100) (1 / 1000) e),
+  t "x^3 - x, too much" (e\ above_on [~ 1, 1] (x\ x ^ 3 - x) (~ 38 / 100) (1 / 1000) e),
+  t "abs, min, max" (e\ above_on [~ 2, 2] (x\ max (abs x) (min (1 - x) (1 + x))) (49 / 100) (1 / 1000) e),
+  t "a large number" (e\ below_on [10 ^ 20, 10 ^ 20 + 1] (x\ x / 10 ^ 20) (1 + 1 / 10 ^ 9) (1 / 10 ^ 12) e),
+  t "the function has none" (e\ above_on [0, 1] (x\ none x) 0 1 e),
+  t "tolerance" (e\ above_on [0, 1] (x\ x) 0 0 e),
+  t "1/x" (e\ above_on [~ 1, 2] (x\ 1 / x) (~ 1000000) 1 e),
+  t "test inside" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then ~ x + 1 / 2 else x)) (~ 1 / 100) (1 / 1000) e),
+  t "both answers, one bad" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then creal 1 else x * 10)) (1 / 2) (1 / 1000) e),
+  t "both answers, other bad" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then ~ x else creal 1)) (~ 1 / 50) (1 / 1000) e),
+  t "two tests" (e\ above_on [~ 1, 2] (x\ (if rtest 0 (1 / 10) x then creal 0 else creal 1) + (if rtest (1 / 20) (1 / 5) (x * x) then creal 0 else creal 2)) (~ 1 / 50) (1 / 1000) e),
+  t "limit inside" (e\ above_on [~ 1, 2] (x\ limit (n\ x)) (~ 2) 1 e),
+  t "constant limit" (e\ above_on [~ 1, 2] (x\ x + limit (n\ creal 2)) (1 / 2) (1 / 10) e),
+  t "digits inside" (e\ above_on [~ 1, 2] (x\ ( if digits x 2 = "1" then x else x )) (~ 2) 1 e),
+  t "sqrt of sum of squares" (e\ above_on [~ 1, 1] (x\ sqrt (x ^ 2 + (x - x) ^ 2)) (~ 1 / 10) (1 / 100) e),
+  t "sqrt of negative" (e\ above_on [~ 1, 1] (x\ sqrt x) (~ 1) (1 / 2) e),
+  t "log" (e\ above_on [0, 1] (x\ log x) (~ 100) (1 / 2) e),
+  t "wide" (e\ above_on [1, 0] (x\ x) (~ 100) (1 / 2) e),
+  t "point" (e\ above_on [1, 1] (x\ x) 0 (1 / 2) e),
+  ( surely_above_on [0, 1] (x\ cos x) (1 / 2) (1 / 100) -> print "yes" ; print "no" ), nl,
+  ( surely_below_on [0, 1] (x\ arctan x) (4 / 5) (1 / 100) -> print "yes" ; print "no" ), nl.

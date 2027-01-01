@@ -1,0 +1,28 @@
+square: everywhere
+x(1-x) < 1/4 + .001: everywhere
+x(1-x) < .249: except_at (479/1024)
+sin > -1.1: everywhere
+sin > -.9: except_at (2175/512)
+exp > 1 + x - .01: everywhere
+the same at 0: except_at (-111/4096)
+x^3 - x: everywhere
+x^3 - x, too much: except_at (1067/2048)
+abs, min, max: everywhere
+a large number: everywhere
+the function has none: error: the function has no value
+tolerance: error: above_on: the tolerance must be above 0
+1/x: except_at (-4398049/4398046511104)
+test inside: everywhere
+both answers, one bad: except_at (1/32)
+both answers, other bad: except_at (5/256)
+two tests: everywhere
+limit inside: error: above_on: the argument may not be used in limit, number, cut, inverse, rcons or rtail
+constant limit: everywhere
+digits inside: error: above_on: the function may test its argument with rtest only
+sqrt of sum of squares: everywhere
+sqrt of negative: error: above_on: not decided near -1.000000000000: the function has no value there, or the tolerance is too small
+log: error: above_on: not decided near 0.000000000000: the function has no value there, or the tolerance is too small
+wide: error: above_on: an interval is [A, B] with A =< B
+point: everywhere
+yes
+yes

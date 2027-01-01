@@ -18,6 +18,7 @@ private kind formula ::=
     | plus creal_node creal_node | minus creal_node creal_node | times creal_node creal_node | over creal_node creal_node
     | negated creal_node | absolute creal_node | smaller creal_node creal_node | larger creal_node creal_node
     | root creal_node | power creal_node | logarithm creal_node | sine creal_node | cosine creal_node | arc creal_node | pi
+    | argument                                     -- of a function that is asked about all numbers of an interval (above_on); it has no value
     | continued exact | limited (int -> creal) | solution (precise -> o)
     | mapped int rational rational creal_node                  -- H * X + M; the int: how many more bits X is asked for
     -- The interval of an rcons or rtail stands there with what is always needed of it, worked out once
@@ -106,6 +107,7 @@ by_formula P (sine X) = sin (value P X).
 by_formula P (cosine X) = cos (value P X).
 by_formula P (arc X) = arctan (value P X).
 by_formula _ pi = precise_pi.
+by_formula _ argument = precise 0 :- error no_value.
 by_formula _ (continued X) = from_exact X.
 by_formula _ (limited F) = limit (n\ precise_of (F n)).
 by_formula P (mapped K H M X) = image_of (P + K) H M X :- graph_no_trial.
@@ -226,7 +228,7 @@ rtest L R X :- ( creal_tells L R X A -> A mod 2 = 1 ; X = made N, tested L R N B
 private type tested  rational -> rational -> creal_node -> int -> o.
 tested L R N A :- ( L >= R -> error "rtest: the first bound must be below the second" ; true ), graph_test (a\ offered L R N a) A.
 private type offered  rational -> rational -> creal_node -> int -> o.
-offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
+offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; once (piece V P Q C) -> told_on L R N V P Q C A ; graph_until compute N (told L R) A ).
 private type told  rational -> rational -> rational -> rational -> int -> o.
 told L R Lo Hi A :- A = ( if Hi < R then 1 else 0 ) + ( if Lo > L then 2 else 0 ), A > 0.
 -- surely_above X D Tol, where Tol > 0: it is proved that X > D. If this fails, X < D + Tol. surely_below X D Tol: X < D, or X > D - Tol
@@ -244,6 +246,104 @@ func angle  creal -> creal -> creal.
 angle X Y = A :-
     R = sqrt (X * X + Y * Y),
     ( rtest (ratio (~ 1) 2) (ratio 1 2) (X / R) right -> A = 2 * arctan (Y / (R + X)) ; A = creal_pi - 2 * arctan (Y / (R - X)) ).
+
+-- ---------------------------------------------------------------------------
+-- A function on all numbers from A to B (PLAN.md, "Whole intervals"). What a program says of a number of which only an interval is known is true of
+-- all numbers in it. So F is run on a whole piece, with intervals that hold all its values there (runtime/box.h). If that does not tell
+-- enough, the piece is cut in two
+
+-- above_on [A, B] F D Tol E: everywhere: it is proved that F x > D for all x from A to B; or except_at T, where F T < D + Tol
+kind extent ::= everywhere | except_at rational.
+type above_on  list rational -> (creal -> creal) -> rational -> rational -> extent -> o.
+repeats above_on.
+above_on Ab F D Tol E :- on_all "above_on" Ab F D Tol E.
+-- below_on [A, B] F D Tol E: the same for F x < D, and F T > D - Tol
+type below_on  list rational -> (creal -> creal) -> rational -> rational -> extent -> o.
+repeats below_on.
+below_on Ab F D Tol E :- on_all "below_on" Ab (x\ ~ (F x)) (~ D) Tol E.
+type surely_above_on  list rational -> (creal -> creal) -> rational -> rational -> o.
+repeats surely_above_on.
+surely_above_on Ab F D Tol :- on_all "surely_above_on" Ab F D Tol everywhere.
+type surely_below_on  list rational -> (creal -> creal) -> rational -> rational -> o.
+repeats surely_below_on.
+surely_below_on Ab F D Tol :- on_all "surely_below_on" Ab (x\ ~ (F x)) (~ D) Tol everywhere.
+
+private type on_all  string -> list rational -> (creal -> creal) -> rational -> rational -> extent -> o.
+repeats on_all.
+on_all Name Ab F D Tol E :-
+    ( Ab = [A, B], A =< B -> true ; error (Name ^ ": an interval is [A, B] with A =< B") ), surely_order Name Tol,
+    V = new_argument argument, applied F V G, pieces Name F V G D (D + Tol) A B 0 E0, E = E0.
+extern runtime {
+    private func new_argument  formula -> creal_node = "edoxa_node_argument".
+    -- box_tells N V A B L R Code M: for all numbers V from A to B: 1 N < R, 2 N > L, 3 both, 0 neither, 4 nothing; or 5: M has to be computed before
+    private type box_tells  creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_tells".
+}
+private func no_value  string.
+no_value = "the argument has no value here".
+private func too_wide  string.
+too_wide = "the piece is too wide for a test".
+private func choice  string.
+choice = "both answers of a test are right".
+-- The piece that a test in F is asked about: V stands for all numbers from P to Q. Where both answers are right, F may get either, so both have to
+-- be tried: the channel holds those to be taken in this run, in the order of the tests
+private type piece  creal_node -> rational -> rational -> channel (list int) -> o.
+
+-- The graph of F V: the same for all pieces; or none, if F tests its argument. Then it is made for each piece
+private kind graph ::= graph creal_node | none | wide | both.
+private type applied  (creal -> creal) -> creal_node -> graph -> o.
+applied F V G :- outcome (y\ y = F (made V)) R, ( R = value (made N) -> G = graph N ; G = none ).
+private kind outcome ::= value creal | stopped string.
+private type outcome  (creal -> o) -> outcome -> o.
+outcome G R :-
+    buffered 1 C, start ( G Y -> C ! value Y ; C ! stopped "the function has no value" ) H, await H Z,
+    ( Z = finished -> C ? R ; Z = failed Why, R = stopped Why ).
+private type graph_on  string -> (creal -> creal) -> creal_node -> rational -> rational -> list int -> graph -> o.
+graph_on Name F V P Q As G :-
+    outcome (y\ (buffered 1 C, C ! As, (piece V P Q C => y = F (made V)))) R,
+    ( R = value (made N) -> G = graph N
+    ; R = stopped Why, Why = choice -> G = both
+    ; R = stopped Why, Why = too_wide -> G = wide
+    ; R = stopped Why, Why = no_value -> error (Name ^ ": the function may test its argument with rtest only")
+    ; R = stopped Why, error Why ).
+
+private type tells_on  string -> creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> o.
+tells_on Name N V P Q L R Code :-
+    box_tells N V P Q L R K M,
+    ( K = 5 ->
+        outcome (y\ (_ = approximation (made M) (ratio 1 2 ^ 64), y = made M)) O,
+        ( O = stopped Why -> ( Why = no_value -> error (Name ^ ": the argument may not be used in limit, number, cut, inverse, rcons or rtail") ; error Why ) ; true ),
+        box_tells N V P Q L R K1 M1, ( K1 = 5, M1 = M -> error (Name ^ ": a number in the function cannot be computed") ; tells_on Name N V P Q L R Code )
+    ; Code = K ).
+private type told_on  rational -> rational -> creal_node -> creal_node -> rational -> rational -> channel (list int) -> int -> o.
+told_on L R N V P Q C A :-
+    tells_on "rtest" N V P Q L R K,
+    ( K = 3 -> C ? As, ( As = [A0 | Rest] -> A = A0, C ! Rest ; error choice ) ; K >= 1, K =< 2 -> A = K ; error too_wide ).
+
+-- L = D, R = D + Tol. The first place from the left where F is below R is found
+private type pieces  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> extent -> o.
+repeats pieces.
+pieces Name F V G L R A B Depth E :-
+    K = code_on Name F V G L R A B, M = (A + B) / 2,
+    ( ( K = 2 ; K = 3 ) -> E = everywhere
+    ; K = 1 -> E = except_at A
+    ; Depth >= 60 -> error (Name ^ ": not decided near " ^ rational_to_decimal M 12 ^ ": the function has no value there, or the tolerance is too small")
+    ; pieces Name F V G L R A M (Depth + 1) E1, ( E1 = everywhere -> pieces Name F V G L R M B (Depth + 1) E ; E = E1 ) ).
+private func code_on  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int.
+repeats code_on.
+code_on Name F V G L R A B = K :-
+    ( G = graph N -> tells_on Name N V A B L R K ; K = code_of_all Name F V L R A B [] ).
+-- After the answers As. With both answers of the next test: 1 if one of them says so, 2 if both do
+private func code_of_all  string -> (creal -> creal) -> creal_node -> rational -> rational -> rational -> rational -> list int -> int.
+repeats code_of_all.
+code_of_all Name F V L R A B As = K :-
+    graph_on Name F V A B As G,
+    ( G = graph N -> tells_on Name N V A B L R K
+    ; G = both -> K1 = code_of_all Name F V L R A B (followed As 1),
+        ( K1 = 1 -> K = 1 ; K2 = code_of_all Name F V L R A B (followed As 2), ( K2 = 1 -> K = 1 ; K1 >= 2, K1 =< 3, K2 >= 2, K2 =< 3 -> K = 2 ; K = 0 ) )
+    ; K = 4 ).
+private func followed  list int -> int -> list int.
+followed [] A = [A].
+followed [B | As] A = [B | followed As A].
 
 -- limit under its name among these
 func rlimit  (int -> creal) -> creal.

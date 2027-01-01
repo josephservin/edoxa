@@ -3013,6 +3013,30 @@ inverse [ratio 0 1, ratio 1 1] (x\ x - cos x) (creal 0) X                       
   F B - F A, it may not be found, and X is A or B, about.
 - **`Side` must always end**, whatever P < Q are, so use `rtest`, not `below`. Both run their goals later, and once: the goals must only compute.
 
+**A function on a whole interval.** These prove something of F x for *all* x from A to B, not for one number:
+
+```edoxa
+above_on [0, 1] (t\ 3 * cos t - 2 * t) (~ 1 / 2) (1 / 1000) E,  print E, nl,     -- everywhere
+below_on [0, 1] (x\ x * (1 - x)) (249 / 1000) (1 / 10000) E1,  print E1, nl     -- except_at (479/1024)
+```
+
+| Name | Meaning |
+|---|---|
+| `above_on [A, B] F D Tol E` | E is `everywhere`: it is proved that F x > D for all x from A to B; or `except_at T`, where F T < D + Tol |
+| `below_on [A, B] F D Tol E` | the same for F x < D, and F T > D - Tol |
+| `surely_above_on [A, B] F D Tol`, `surely_below_on` | the same as conditions: they hold if E is `everywhere` |
+
+A, B, D, Tol and T are `rational`, A =< B and Tol > 0. F is run with intervals that hold all its values for a whole piece of [A, B]. Where that does not tell enough, the piece is cut in two.
+
+- **F is a function from `creal` to `creal` that only computes**, with `+ - * / ^`, `abs`, `min`, `max`, `sqrt`, `exp`, `log`, `sin`, `cos`, `arctan`. It may test its argument with `rtest`; `digits`, `approximation` and `compare_within` of it are errors, and so is
+  the argument inside of `limit`, `number`, `cut`, `inverse`, `rcons` or `rtail`. All of these may be used for other numbers.
+- **Where both answers of a test are right, both are tried**, and `everywhere` holds for both. This is so for tests on the argument. A test on another number is taken as it is answered there: make such tests before, outside of F.
+- **T is the first place from the left that was found**, not the worst one. If F x lies between D and D + Tol somewhere, either answer may come.
+- **An error names a place** where nothing is decided after 60 cuts: F has no value there, as 1/x at 0 or the root of a negative number, or Tol is too small. The intervals have 64 bits, so Tol should not be below some 10^-15 of the numbers in F. As in §14.17, `sqrt` takes a number that
+  may be a hair below 0 for 0.
+- **How long it takes** depends on how close F comes to D. Far from it a few pieces do, in some microseconds. Where F only just stays above D inside of the interval, each digit less in between takes about three times as many pieces.
+- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle. The rules for intervals are tested, but not yet proved in Lean.
+
 ### 14.20 Polynomials and their real roots
 
 The module `polynomials` computes exactly with polynomials in any number of variables. They are written as in Singular:
