@@ -221,9 +221,9 @@ const grammar = {
           comment: 'incomparable t, u.'
         },
         {
-          match: `^\\s*(literals)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)(?=\\s*\\.(?:\\s|$))`,
+          match: `^\\s*(literals|conversions)\\s+(${NAME}(?:\\s*,\\s*${NAME})*)(?=\\s*\\.(?:\\s|$))`,
           captures: caps(['keyword.other.declaration.edoxa', 'entity.name.function.edoxa']),
-          comment: 'literals f, g.'
+          comment: 'literals f, g. conversions f.'
         }
       ]
     },

@@ -19,6 +19,7 @@ private func decimal  string -> int -> polynomial.              -- decimal "25" 
 decimal S K = P :-
     string_to_big S M, ( K >= 0 -> P = constant (ratio (M * big 10 ^ K) (big 1)) ; P = constant (ratio M (big 10 ^ ~ K)) ).
 
+conversions constant.                                           -- a fraction stands where a polynomial is needed: Q * X
 func constant  rational -> polynomial.
 constant Q = (if Q = ratio 0 1 then made [] else made [part [] Q]).
 func variable  string -> polynomial.

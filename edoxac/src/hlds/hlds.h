@@ -73,6 +73,7 @@ struct TypeDef {
   bool Incomparable = false; // incomparable t: = and the standard order say nothing of its terms
   // literals f, g, h: the functions that make a number of the type from an int, from digits and an exponent, from many digits
   struct PredDecl *OfInt = nullptr, *OfDecimal = nullptr, *OfDigits = nullptr;
+  std::map<std::string, struct PredDecl *> From; // conversions f: the functions that make one from a value of another type, by its name
   std::string CType; // kind k = "T *" in an extern block: the C type of its values
   std::string CFree; // ... free "f": the C code that frees them
   std::string File;
@@ -289,6 +290,7 @@ struct Module {
   std::vector<std::pair<std::string, int>> Tabled; // table p, q.  With their lines
   std::vector<std::pair<std::string, int>> Incomparable; // incomparable t, u.  With their lines
   std::vector<std::pair<std::string, int>> Literals;     // literals f, g.  With their lines
+  std::vector<std::pair<std::string, int>> Conversions;  // conversions f, g.  With their lines
   // check "text" :- G.   never "%s and %s" [X, Y] :- G.   The compiler runs them
   // (check/checks.cc)
   struct Check {

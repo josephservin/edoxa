@@ -1,0 +1,56 @@
+-- conversions f, g: a rational stands where a creal or a polynomial is needed. And the tests and the angle that go with them
+module conversions_test.
+accumulate creals, polynomials, lists.
+
+func third  rational.
+third = 1 / 3.
+type show  creal -> o.
+show X :- print (digits X 12), nl.
+
+-- an argument of a function, its result, a branch
+func scaled  rational -> creal -> creal.
+scaled A X = A * X + third / 2.
+func same  rational -> creal.
+same A = A.
+func same_after  rational -> creal.
+same_after A = B :- B = A + third.
+func either  int -> creal -> creal.
+either N X = (if N = 0 then third else X).
+func twice  creal -> creal.
+twice X = X + X.
+
+-- a rational stays one where nothing needs it otherwise
+type kept  rational -> o.
+kept Q :- print Q, nl.
+
+-- a declaration of a program, with two source types
+kind length  type.
+type metres  rational -> length.
+conversions of_metres, whole_metres.
+func of_metres  rational -> length.
+of_metres A = metres A.
+func whole_metres  integer -> length.
+whole_metres N = metres (ratio N 1).
+func both  length -> length -> rational.
+both (metres A) (metres B) = A + B.
+
+type root  creal -> o.
+root X :- X = sqrt (creal 2).
+
+type bounds  creal -> rational -> o.
+bounds X T :-
+    ( surely_above X T (1 / 10000) -> print "above " ; print "not above " ),
+    ( surely_below X T (1 / 10000) -> print "below" ; print "not below" ), nl.
+type turned  creal -> creal -> o.
+turned X Y :- A = angle X Y, show (A * 180 / creal_pi), show (cos A * sqrt (X * X + Y * Y)).
+
+type main  o.
+main :-
+    root X,
+    show (third * X), show (X * third), show (X ^ 2 - third), show (scaled third X), show (same third), show (same_after third),
+    show (either 0 X), show (either 1 X), show (twice third), show third, show (sin third),
+    A = third * 3, kept A, show (A * X), kept (A / 2), Y = A / 2 + X, show Y, show (third + third * X),
+    V = variable "v", P = third * V ^ 2 - A, print P, nl, ( P = V ^ 2 / 3 - 1 -> print "equal" ; print "different" ), nl,
+    N = big 2 ^ 70, print (both N third), nl,
+    bounds X (1414 / 1000), bounds X (1415 / 1000),
+    turned 1 0, turned 3 3, turned 0 2, turned (~ 5) 0, turned (~ 1) (~ 1), turned 0 (~ 1), turned 1 (~ 1).

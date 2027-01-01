@@ -13,6 +13,7 @@
 #include "logger/logger.h"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -24,7 +25,8 @@ struct Decision {
   Term::Res R = Term::RNone;
   Ctor *C = nullptr;
   PredDecl *P = nullptr;
-  bool operator==(const Decision &O) const { return R == O.R && C == O.C && P == O.P; }
+  PredDecl *Conv = nullptr; // the value is converted by this function
+  bool operator==(const Decision &O) const { return R == O.R && C == O.C && P == O.P && Conv == O.Conv; }
   bool operator!=(const Decision &O) const { return !(*this == O); }
 };
 
@@ -36,6 +38,7 @@ struct Env {
   std::map<const Goal *, TypeP> Eqs; // equations: the type of both sides
   std::map<const Term *, TypeP> Reps; // $typerep terms: the type they describe
   int Made = 0; // literals read as numbers of a type that has declared them (literal)
+  int Converted = 0; // values converted to another type (conversion)
 };
 
 using Envs = std::vector<Env>;
@@ -54,6 +57,14 @@ public:
   bool Reported = false;
 
   explicit Checker(const Scope &S) : S(S) {}
+
+  struct Error {
+    std::string File;
+    int Line;
+    std::string Msg;
+  };
+  std::vector<Error> Errors; // of the clause
+  void report(const std::string &F, int Line, const std::string &Msg) { Errors.push_back({F, Line, Msg}); }
 
   // ---- the nearest name ------------------------------------------------------
 
@@ -455,6 +466,46 @@ public:
            ctors(*T, N).empty() && funcs(*T, N).size() > 1 && severalResults(funcs(*T, N));
   }
 
+  // ---- conversions -----------------------------------------------------------
+  //
+  // If a type has declared "conversions f", f: s -> t, a value of the type s may stand where one of the type t is needed, and
+  // is f of it. A clause is read so only if it has no types without this. Only values are converted: what a function gives,
+  // and a variable as an argument of a function or as its result. Elsewhere a variable may get its value from there
+
+  bool HaveConversions = false; // in some type of the program
+  bool Converting = false;      // in this reading of the clause
+
+  PredDecl *conversion(const TypeP &Own, const TypeP &Expected, Env &E) {
+    if (!Converting) {
+      return nullptr;
+    }
+    TypeP A = deref(Own, E), B = deref(Expected, E);
+    if (A->K != Type::Con || !A->Args.empty() || B->K != Type::Con || !B->Args.empty()) {
+      return nullptr;
+    }
+    const TypeDef *Of = typeDefByName(B->Name);
+    if (!Of) {
+      return nullptr;
+    }
+    auto It = Of->From.find(A->Name);
+    return It == Of->From.end() ? nullptr : It->second;
+  }
+  // From From on, keep the readings of one term that convert least. Of the same number of them, one that converts the value of
+  // T itself, so that what can be computed in the simpler type is
+  static void fewestConversions(const Term *T, Envs &Out, size_t From) {
+    auto outside = [&](const Env &E) {
+      auto It = E.Terms.find(T);
+      return It != E.Terms.end() && It->second.Conv;
+    };
+    std::pair<int, bool> Best{INT_MAX, true};
+    for (size_t I = From; I < Out.size(); ++I) {
+      Best = std::min(Best, {Out[I].Converted, !outside(Out[I])});
+    }
+    Out.erase(std::remove_if(Out.begin() + (ptrdiff_t)From, Out.end(),
+                             [&](const Env &E) { return std::make_pair(E.Converted, !outside(E)) != Best; }),
+              Out.end());
+  }
+
   // ---- rcons -----------------------------------------------------------------
   //
   // rcons [A, B] M stands for a number, and M is computed when more than [A, B] is asked for, as in LRT.
@@ -484,11 +535,11 @@ public:
 
   // ---- terms ---------------------------------------------------------------
 
-  Envs args(const std::vector<TermP> &As, size_t From, const std::vector<TypeP> &Ts, Envs In) {
+  Envs args(const std::vector<TermP> &As, size_t From, const std::vector<TypeP> &Ts, Envs In, bool Value = false) {
     for (int Last = 0; Last <= HaveLiterals; ++Last) { // literals last: in [1, X], X says what 1 is
       for (size_t I = 0; I < Ts.size() && !In.empty(); ++I) {
         if (!HaveLiterals || onlyLiterals(As[From + I]) == (bool)Last) {
-          In = term(As[From + I], Ts[I], std::move(In));
+          In = term(As[From + I], Ts[I], std::move(In), Value);
         }
       }
     }
@@ -529,16 +580,25 @@ public:
     return std::any_of(Vs.begin(), Vs.end(), [](const std::string &V) { return V[0] == '_'; });
   }
 
-  Envs term(const TermP &T, const TypeP &Expected, Envs In) {
+  // Value: a variable here has its value already, as an argument of a function
+  Envs term(const TermP &T, const TypeP &Expected, Envs In, bool Value = false) {
     Envs Out;
     switch (T->K) {
     case Term::Var:
       for (auto &E : In) {
         auto It = E.Vars.find(T->Name);
+        PredDecl *Conv = nullptr;
+        // The same term may stand in two places (an argument of a macro)
+        auto same = [&] { return !Converting || E.Terms.insert({T.get(), Decision{Term::RNone, nullptr, nullptr, Conv}}).first->second.Conv == Conv; };
         if (It == E.Vars.end()) {
           E.Vars[T->Name] = Expected;
           Out.push_back(std::move(E));
         } else if (unify(It->second, Expected, E)) {
+          if (same()) {
+            Out.push_back(std::move(E));
+          }
+        } else if (Value && (Conv = conversion(It->second, Expected, E)) && same()) {
+          ++E.Converted;
           Out.push_back(std::move(E));
         } else {
           TypeP Own = deref(It->second, E), X = deref(Expected, E);
@@ -591,8 +651,8 @@ public:
     }
     if (T->R == Term::RIte) {
       In = goal(T->Lam->Body, std::move(In));
-      In = term(T->Lam->Params[0], Expected, std::move(In));
-      return term(T->Lam->Params[1], Expected, std::move(In));
+      In = term(T->Lam->Params[0], Expected, std::move(In), Value);
+      return term(T->Lam->Params[1], Expected, std::move(In), Value);
     }
 
     if (ctors(*T, T->Args.size()).empty() && funcs(*T, T->Args.size()).empty()) {
@@ -642,7 +702,7 @@ public:
     bool Apply = T->Name == "call" && N >= 1;
     if (Cs.empty() && Fs.empty() && Closures.empty() && !Apply) {
       if (!Reported) {
-        LogErrorAt(File, T->Line, S.missing("symbol", T->Name, N));
+        report(File, T->Line, S.missing("symbol", T->Name, N));
         Reported = true;
       }
       return {};
@@ -680,16 +740,21 @@ public:
         if (byName(F)) {
           Inst[1] = Inst.back(); // an expression, of which delay makes the goal
         }
-        if (!unify(Inst.back(), Expected, E)) {
+        PredDecl *Conv = nullptr;
+        if (!unify(Inst.back(), Expected, E) && !(Conv = conversion(Inst.back(), Expected, E))) {
           fail(T->Line, "function " + T->Name + "/" + std::to_string(N) + " returns " +
                             show(Inst.back(), E) + " but " + show(Expected, E) + " is expected");
           continue;
         }
-        E.Terms[T.get()] = Decision{Term::RFunc, nullptr, F};
+        E.Converted += Conv != nullptr;
+        E.Terms[T.get()] = Decision{Term::RFunc, nullptr, F, Conv};
         Inst.pop_back();
-        for (auto &R : args(T->Args, 0, Inst, {E})) {
+        for (auto &R : args(T->Args, 0, Inst, {E}, true)) {
           Out.push_back(std::move(R));
         }
+      }
+      if (Converting) {
+        fewestConversions(T.get(), Out, Before);
       }
       // A closure is a fallback: it is considered only when no constructor
       // or function reading of the term fits the expected type
@@ -763,7 +828,7 @@ public:
     }
     if (Out.size() > MaxAssignments) {
       if (!Reported) {
-        LogErrorAt(File, T->Line, "too many possible types for " + T->str() + "; add type qualifications");
+        report(File, T->Line, "too many possible types for " + T->str() + "; add type qualifications");
         Reported = true;
       }
       Out.resize(MaxAssignments);
@@ -850,13 +915,39 @@ public:
     Envs Out = goal1(G, std::move(In));
     if (Out.size() > MaxAssignments) {
       if (!Reported) {
-        LogErrorAt(File, G->Line, "too many possible typings of " + G->str() +
+        report(File, G->Line, "too many possible typings of " + G->str() +
                                       "; qualify overloaded names with their module");
         Reported = true;
       }
       Out.resize(MaxAssignments);
     }
     return Out;
+  }
+
+  bool HaveIncomparable = false; // a type of the program
+
+  // Why X < Y has no types, if X or Y is of an incomparable type
+  void incomparable(const Goal &G, const Env &E) {
+    if (!HaveIncomparable || G.Args.size() != 2 || (G.Name != "<" && G.Name != ">" && G.Name != "=<" && G.Name != ">=")) {
+      return;
+    }
+    std::string Fail = LastFail;
+    int Line = LastLine;
+    for (auto &A : G.Args) {
+      TypeP X = Type::var(freshTypeVarIdForCheck());
+      for (auto &R : term(A, X, {E})) {
+        TypeP T = deref(X, R);
+        const TypeDef *D = T->K == Type::Con ? typeDefByName(T->Name) : nullptr;
+        if (D && D->Incomparable) {
+          fail(G.Line, A->str() + " has type " + T->str() + ", and " + G.Name + " is not defined for it" +
+                           (T->Name != "creal" ? ""
+                                               : ", since whether two real numbers are equal cannot be decided; surely_above, surely_below, "
+                                                 "rtest, rtest_between and compare_within tell what can be known"));
+          return;
+        }
+      }
+    }
+    fail(Line, Fail);
   }
 
   Envs goal1(const GoalP &G, Envs In) {
@@ -891,8 +982,14 @@ public:
           T = Type::func(Ts);
         }
         bool Last = HaveLiterals && onlyLiterals(G->A); // 1 = X: X says what 1 is
+        // f X = R :- G  is f X Result$ :- G, Result$ = R
+        bool Value = G->A->K == Term::Var && G->A->Name == "Result$";
         Envs R = term(Last ? G->B : G->A, T, {E});
-        R = term(Last ? G->A : G->B, T, std::move(R));
+        R = term(Last ? G->A : G->B, T, std::move(R), Value);
+        if (R.empty() && Converting) { // the other side says which type
+          R = term(Last ? G->A : G->B, T, {E});
+          R = term(Last ? G->B : G->A, T, std::move(R));
+        }
         for (auto &X : R) {
           X.Eqs[G.get()] = T;
           Out.push_back(std::move(X));
@@ -914,7 +1011,7 @@ public:
           if (!funcs(*G, G->Args.size() - (G->Args.empty() ? 0 : 1)).empty()) {
             Msg += " (" + G->Name + " is a function; use it in an expression)";
           }
-          LogErrorAt(File, G->Line, Msg);
+          report(File, G->Line, Msg);
           Reported = true;
         }
         return {};
@@ -931,9 +1028,15 @@ public:
             Out.push_back(std::move(R));
           }
         }
+        if (Converting) {
+          fewestConversions(nullptr, Out, Before);
+        }
         if (HaveLiterals && hasPlain(Out, Before, E0.Made)) {
           onlyPlain(Out, Before, E0.Made);
         }
+      }
+      if (Out.empty() && !In.empty()) {
+        incomparable(*G, In[0]);
       }
       return Out;
     }
@@ -957,7 +1060,7 @@ public:
         if (Ps.empty()) {
           if (!Reported) {
             std::string Msg = S.missing("predicate", A.Head->Name, A.Head->Args.size());
-            LogErrorAt(File, G->Line, (Msg.rfind("undefined", 0) == 0 ? "assumed clause for " : "") + Msg);
+            report(File, G->Line, (Msg.rfind("undefined", 0) == 0 ? "assumed clause for " : "") + Msg);
             Reported = true;
           }
           return {};
@@ -1002,6 +1105,20 @@ public:
   // ---- clauses ---------------------------------------------------------------
 
   void clause(PredDecl &P, Clause &C) {
+    Errors.clear();
+    Converting = false;
+    if (!typed(P, C) && HaveConversions) {
+      Errors.clear(); // what is wrong with the conversions too comes now
+      Converting = true;
+      typed(P, C);
+    }
+    for (auto &E : Errors) {
+      LogErrorAt(E.File, E.Line, E.Msg);
+    }
+  }
+
+  // false if the clause has no types; then nothing is decided
+  bool typed(PredDecl &P, Clause &C) {
     File = C.File;
     Reported = false;
     LastFail.clear();
@@ -1010,9 +1127,12 @@ public:
     std::vector<TypeP> HeadTypes = instantiate(P.ArgTypes, /*Rigid=*/true);
     Envs Es{Env{}};
     for (size_t I = 0; I < C.Head.size() && !Es.empty(); ++I) {
+      bool Was = Converting;
+      Converting = false; // the arguments are patterns; the result of a function is computed in the body
       Es = term(C.Head[I], HeadTypes[I], std::move(Es));
+      Converting = Was;
       if (Es.empty() && !Reported) {
-        LogErrorAt(File, C.Line, "type error in argument " + std::to_string(I + 1) + " of the head of " +
+        report(File, C.Line, "type error in argument " + std::to_string(I + 1) + " of the head of " +
                                      P.Name + ": " + LastFail);
         Reported = true;
       }
@@ -1032,9 +1152,9 @@ public:
       Es = goal(G, std::move(Es));
       if (Es.empty() && !Reported) {
         if (LastFail.empty()) {
-          LogErrorAt(File, G->Line, "type error in " + G->str());
+          report(File, G->Line, "type error in " + G->str());
         } else {
-          LogErrorAt(File, LastLine ? LastLine : G->Line, "type error: " + LastFail);
+          report(File, LastLine ? LastLine : G->Line, "type error: " + LastFail);
         }
         Reported = true;
       }
@@ -1044,12 +1164,15 @@ public:
     }
     if (Es.empty()) {
       if (!Reported) {
-        LogErrorAt(File, C.Line, "type error in clause for " + P.Name);
+        report(File, C.Line, "type error in clause for " + P.Name);
       }
-      return;
+      return false;
     }
     // Prefer function calls and constructors to closures: keep only the
     // assignments that create the fewest closures
+    if (Converting) {
+      fewestConversions(nullptr, Es, 0);
+    }
     if (hasPlain(Es, 0, 0)) {
       onlyPlain(Es, 0, 0);
     }
@@ -1079,17 +1202,17 @@ public:
       for (auto &D : Es[0].Terms) {
         auto It = Es[I].Terms.find(D.first);
         if (It != Es[I].Terms.end() && It->second != D.second) {
-          LogErrorAt(File, D.first->Line, "ambiguous overloading of " + (D.first->K == Term::Functor ? D.first->Name + "/" + std::to_string(D.first->Args.size()) : D.first->str()) +
+          report(File, D.first->Line, "ambiguous overloading of " + (D.first->K == Term::Functor ? D.first->Name + "/" + std::to_string(D.first->Args.size()) : D.first->str()) +
                                               "; qualify it with its module or add type information");
-          return;
+          return true;
         }
       }
       for (auto &D : Es[0].Calls) {
         auto It = Es[I].Calls.find(D.first);
         if (It != Es[I].Calls.end() && It->second != D.second) {
-          LogErrorAt(File, D.first->Line, "ambiguous call to " + D.first->Name +
+          report(File, D.first->Line, "ambiguous call to " + D.first->Name +
                                               "; qualify it with its module");
-          return;
+          return true;
         }
       }
     }
@@ -1097,6 +1220,10 @@ public:
     for (auto &D : E.Terms) {
       Term *T = const_cast<Term *>(D.first);
       if (T->K != Term::Functor) {
+        if (D.second.Conv) {
+          convert(*T, D.second.Conv);
+          continue;
+        }
         if (!D.second.P) {
           continue;
         }
@@ -1112,6 +1239,9 @@ public:
       }
       if (T->R == Term::RFunc && byName(T->Fn)) {
         delay(*T, C);
+      }
+      if (D.second.Conv) {
+        convert(*T, D.second.Conv);
       }
     }
     std::vector<std::pair<int, std::string>> Bads; // in the order of the text, not of the addresses
@@ -1131,7 +1261,7 @@ public:
     }
     std::sort(Bads.begin(), Bads.end());
     for (auto &B : Bads) {
-      LogErrorAt(File, B.first, B.second);
+      report(File, B.first, B.second);
     }
     for (auto &D : E.Calls) {
       Goal *G = const_cast<Goal *>(D.first);
@@ -1144,6 +1274,14 @@ public:
     for (auto &V : E.Vars) {
       C.VarTypes[V.first] = resolve(V.second, E);
     }
+    return true;
+  }
+
+  static void convert(Term &T, PredDecl *F) { // T becomes F T
+    TermP Call = Term::app(F->Name, {std::make_shared<Term>(T)}, T.Line);
+    Call->R = Term::RFunc;
+    Call->Fn = F;
+    T = *Call;
   }
 };
 
@@ -1156,9 +1294,13 @@ int freshTypeVarId();
 
 bool typecheckProgram(Program &P) {
   bool Literals = std::any_of(P.Modules.begin(), P.Modules.end(), [](auto &M) { return !M->Literals.empty(); });
+  bool Incomparable = std::any_of(P.Modules.begin(), P.Modules.end(), [](auto &M) { return !M->Incomparable.empty(); });
+  bool Conversions = std::any_of(P.Modules.begin(), P.Modules.end(), [](auto &M) { return !M->Conversions.empty(); });
   for (auto &M : P.Modules) {
     Checker C(scopeOf(M.get()));
     C.HaveLiterals = Literals;
+    C.HaveConversions = Conversions;
+    C.HaveIncomparable = Incomparable;
     for (auto &Pd : M->Preds) {
       for (auto &Cl : Pd->Clauses) {
         C.clause(*Pd, *Cl);

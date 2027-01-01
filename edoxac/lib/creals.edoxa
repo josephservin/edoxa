@@ -38,6 +38,7 @@ private kind link ::= link rational rational creal_node.       -- the rcons is H
 extern runtime {
     func creal  int -> creal = "edoxa_creal_whole".     -- as made (new_node (whole N))
 }
+conversions creal_ratio.                            -- a rational stands where a creal is needed: Q * X
 func creal_ratio  rational -> creal.
 creal_ratio Q = made (new_node (fraction Q)).
 private func creal_decimal  string -> int -> creal.  -- creal_decimal "25" (~ 2) is 0.25
@@ -228,6 +229,22 @@ private type offered  rational -> rational -> creal_node -> int -> o.
 offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; graph_until compute N (told L R) A ).
 private type told  rational -> rational -> rational -> rational -> int -> o.
 told L R Lo Hi A :- A = ( if Hi < R then 1 else 0 ) + ( if Lo > L then 2 else 0 ), A > 0.
+-- surely_above X D Tol, where Tol > 0: it is proved that X > D. If this fails, X < D + Tol. surely_below X D Tol: X < D, or X > D - Tol
+type surely_above  creal -> rational -> rational -> o.
+surely_above X D Tol :- surely_order "surely_above" Tol, rtest D (D + Tol) X right.
+type surely_below  creal -> rational -> rational -> o.
+surely_below X D Tol :- surely_order "surely_below" Tol, rtest (D - Tol) D X.
+private type surely_order  string -> rational -> o.
+surely_order Name Tol :- ( Tol =< 0 -> error (Name ^ ": the tolerance must be above 0") ; true ).
+
+-- angle X Y: an angle of the point (X, Y), which must not be (0, 0), from the x axis. No formula gives one that is continuous all around,
+-- so two share the plane, and a test picks one that is good there: from -120 to 120 degrees, or from 60 to 300. Where both are good,
+-- either may come, a full turn apart. The test is made at once
+func angle  creal -> creal -> creal.
+angle X Y = A :-
+    R = sqrt (X * X + Y * Y),
+    ( rtest (ratio (~ 1) 2) (ratio 1 2) (X / R) right -> A = 2 * arctan (Y / (R + X)) ; A = creal_pi - 2 * arctan (Y / (R - X)) ).
+
 -- limit under its name among these
 func rlimit  (int -> creal) -> creal.
 repeats rlimit.

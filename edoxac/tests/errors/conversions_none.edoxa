@@ -1,0 +1,15 @@
+-- Only values are converted: a variable of a goal may get its value from there. A creal is no rational. And creals have no <
+module conversions_none.
+accumulate creals.
+
+type made_up  creal -> o.
+made_up X :- X = 1.
+type p  rational -> o.
+p Q :- made_up Q.
+func half  rational -> rational.
+half Q = Q / 2.
+type r  creal -> creal -> o.
+r X _ :- print (half X), nl.
+r X Y :- X < Y.
+r X _ :- 2 >= X * X.
+r X Y :- X > "a", Y = X.

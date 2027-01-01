@@ -1610,6 +1610,16 @@ the digits, with a `-` in front of a negative number, and a power of ten, so tha
   (§13.10), that is an error.
 - The function is called each time that the literal is used, as if it were written there (but see the constants below).
 
+**Conversions.** `conversions f, g.` names functions of the module of a type `s -> t`, where `t` is a kind of the module, and `s` another type, both without
+parameters. Where a `t` is needed and there is an `s`, the compiler puts `f` there. In the library, a `rational` stands so for a `creal` (by `creal_ratio`) and for a
+`polynomial` (by `constant`): if `Q` is a `rational`, then `Q * X` is right for both.
+
+- **Only a clause that has no types without it** is read with conversions. So a program that was right before means the same.
+- **Only values are converted**: what a function gives, everywhere; a variable as an argument of a function, or as its result. A variable alone in a goal is not, as in
+  `p Q`, for `Q` may get its value from there: write `p (creal_ratio Q)`.
+- As little as possible is converted, and as late: in `X = sqrt (Q / 2)` the quotient is one of fractions.
+- There is no conversion back, and none through a third type.
+
 In the library, `integer` (§14.13), `rational` (§14.14), `exact` (§14.15), `precise` (§14.17) and `creal` (§14.19) have literals. An `integer` is a
 whole number: `0.5` and `1e30` are none. A literal of the others is exactly the number that is written. A module with a predicate of the name `literals` can state facts about it as before.
 
@@ -2916,7 +2926,7 @@ main :-
   the literals. A module that declares the name itself, or accumulates one that does, keeps its own. Programs that use none of them pay nothing; the others take about half a second longer to compile. `accumulate creals` may still be written.
 - **Every answer is true of the number**, but the interval may be narrower than asked for, if more is known from a request before.
 - **A literal needs a type.** In `X * 2` the 2 is a `creal` because X is one. Where nothing says so, write `creal 2`: `sqrt (creal 2)`.
-- **There is no `<`**, `=` between two numbers is an error, and so is sorting them (§13.10): for equal numbers no number of digits suffices. Use `compare_within`.
+- **There is no `<`**, `=` between two numbers is an error, and so is sorting them (§13.10): for equal numbers no number of digits suffices. Use `compare_within`, or `surely_above`.
 - **Constants with constants** are computed when the number is made, as long as numerator and denominator stay below 2^56: `creal 1 / 3 + 1 / 2` is the fraction 5/6, and is printed as that.
 - **A number made only by `+ - * /`, `~` and `abs` knows its first 64 bits at once**, computed when it is made, in a few nanoseconds. So a test such as `rtest`, or a request for a few places, mostly starts no run. Making a number never stops and never reports an error:
   for `1 / creal 0` the error comes when somebody asks for the number.
@@ -2964,12 +2974,18 @@ third I = [(I - 2) / 2, I / 2].
 | `rtest L R X` | a condition, L < R. If it holds, X < R; if it does not, X > L. Between L and R either may come |
 | `rtest L R X S` | the same with the answer: S is `left`, a right answer if X < R, or `right`, one if X > L; both, one after the other, if both are known to be right. L < R |
 | `rlimit F` | `limit F` under its name in this family |
+| `surely_above X D Tol` | it is proved that X > D; if it fails, X < D + Tol. D and Tol are `rational`, Tol > 0 |
+| `surely_below X D Tol` | it is proved that X < D; if it fails, X > D - Tol |
+| `angle X Y` | an angle of the point (X, Y), which must not be (0, 0), from the x axis: another `atan2` |
 
 - **Only `rcons` waits.** All other arguments are computed where they stand, as everywhere in Edoxa. So `one = rcons [0, 1] one` is a number, but `x = rtail [0, 1] x` calls itself for ever, and so does a function that calls itself outside of an `rcons`.
   `M` must only compute (§14.17), and its variables must have their values where the `rcons` stands. A number is defined by itself through a function, as `one`: `X = rcons [0, 1] X` is an error when it runs.
 - **Bounds that are written out are checked by the compiler**: an interval with A > B, or outside of [-1, 1], in `rcons`; also A = B in `rtail`; L >= R in `rtest`; A >= B in `cut` and `inverse`. `0.5`, `1 / 4`, `ratio 1 4` and `~ 1` are written out;
   a variable is not, and then it is an error when the program runs.
 - **A condition is asked anew each time.** For X between L and R, `rtest L R X` may hold in one place and not in another. To use one answer twice, take the form with S.
+- **`surely_above` is for what must not be wrong**, such as the distance to an obstacle: what is not proved fails. `surely_above X D Tol, ...` may fail though X > D, if X is less than `Tol` above D.
+- **`angle` has no continuous formula all around**, so it tests where the point is, at once, and answers with one that is good there: from -120 to 120 degrees, or from 60 to 300. Where both are good, either may come; they differ by a full turn. For (0, 0) it does not
+  answer, or reports an error.
 - **No bit too many.** G runs only when more than [A, B] is asked for, and only once: its number is kept, with the choices of its tests. `rtest` asks for 1, 2, 3... bits until it can tell. So `loop X :- loop X.` in
   an `rcons` does no harm to a test that [A, B] decides.
   Nor to an `rtail` that cuts all of [A, B] off: `rtail [ratio 0 1, ratio 1 1] X` is -1 if X is between -1 and -1/2, whatever G does. The steps are whole bits: an interval a hair wider than 2^-n may be asked for the next bit.
@@ -3131,6 +3147,7 @@ This prints `-0.82603135765418695597 -0.56362416216125854857` and the same two n
 | a check | `check failed: ...`; a solution of `never`; a check that stops, or that does more than compute (§14.9) |
 | an incomparable type | `=` between two terms of it (§13.10) |
 | `literals f` | f is no function of the module from `int`, from `string`, or from `string` and `int`, to a kind of the module (§13.11) |
+| `conversions f` | f is no function of the module from another type to a kind of the module (§13.11) |
 | a goal that is run later or several times | in `approximate`, `evaluate` or `rcons`, it does more than compute (§14.17) |
 | bounds of real numbers | `rcons [0.5, 0.25] M`, `rtail [0, 0] X`, `rtest 1 0 X` (§14.19) |
 | a tabled predicate | it does more than compute; its recursion goes through a goal given to another predicate (§13.9) |

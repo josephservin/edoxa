@@ -1,0 +1,5 @@
+conversions_wrong.edoxa:7: error: conversions absent: no function of this name is declared in this module
+conversions_wrong.edoxa:7: error: conversions two: its type must be s -> t, where t is a kind of this module, and s another type, both without parameters
+conversions_wrong.edoxa:7: error: conversions same: its type must be s -> t, where t is a kind of this module, and s another type, both without parameters
+conversions_wrong.edoxa:7: error: conversions other: its type must be s -> t, where t is a kind of this module, and s another type, both without parameters
+conversions_wrong.edoxa:7: error: conversions second: first is declared for these types already

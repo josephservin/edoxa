@@ -1547,6 +1547,19 @@ A whole request to `creal` with a new argument, from the graph to the digits, no
 
 **Checks.** The comparison of the model with the runtime bit by bit, with all n from 5 to 72; Arb by hand on random balls, at the borders of the tables and next to multiples of log 2 and π/2; the largest numbers in every limb, for the carries; two processes at the same time on several workers, since the prototype's buffers are static and must become the worker's own; x86-64 with the plain loops; deliberate mistakes; the race.
 
+### What a program with exact reals lacks: the robot arm
+
+*Status: found 2026-12-31 by writing [robot_arm.edoxa](edoxac/examples/robot_arm.edoxa), asked for by the user; items 1 to 4 are built.* The arm has two links in the plane and a round obstacle. The program proves that the links are clear of it on a whole movement.
+
+1. *Done:* `angle X Y`, which C calls `atan2`. Two formulas share the plane; the two answers may be a full turn apart, which for a joint is another movement.
+2. *Done:* `Q * X` for a rational Q, by a declaration for any type, `conversions creal_ratio.` (reference §13.11). A clause is read with conversions only if it has no types without, so no program changes its meaning. Polynomials take rationals in the same way.
+3. *Done:* `surely_above X D Tol` and `surely_below`: what is not proved fails.
+4. *Done:* `X < Y` with a `creal` says why there is no `<`, and what to use.
+5. Open, the most useful one: to prove something for a whole interval. The program works out by hand how far the arm can move in a part of its way. With a number that is only known to lie in [A, B], the bounds of `F X` would come from the operations themselves.
+6. Open: `real_solutions` takes only polynomials with rational coefficients, so a hand at (sqrt 2, 1) cannot be asked for.
+7. Open: it needs the program Singular, for two circles too.
+8. Open, small: `printf` has no format for a `creal`; a parameter of an abstraction cannot be a pattern (`[X, Y]\ ...`); `X = sqrt 2` needs `creal 2`.
+
 ### Numbers given by a cut
 
 *Status: designed 2026-12-30, with a prototype ([cut.edoxa](dokumentation/prototypes/cut/cut.edoxa)); done. Asked for by the user after comparing LRT with Marshall, Clerical and ERC.*

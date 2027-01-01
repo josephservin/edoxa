@@ -1,0 +1,5 @@
+conversions_none.edoxa:8: error: type error: variable Q has type rational but is expected to have type creal
+conversions_none.edoxa:12: error: type error: variable X has type creal but is expected to have type rational
+conversions_none.edoxa:13: error: type error: X has type creal, and < is not defined for it, since whether two real numbers are equal cannot be decided; surely_above, surely_below, rtest, rtest_between and compare_within tell what can be known
+conversions_none.edoxa:14: error: type error: (X * X) has type creal, and >= is not defined for it, since whether two real numbers are equal cannot be decided; surely_above, surely_below, rtest, rtest_between and compare_within tell what can be known
+conversions_none.edoxa:15: error: type error: X has type creal, and > is not defined for it, since whether two real numbers are equal cannot be decided; surely_above, surely_below, rtest, rtest_between and compare_within tell what can be known

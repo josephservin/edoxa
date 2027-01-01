@@ -1,0 +1,17 @@
+-- Where nothing is converted, and wrong declarations
+module conversions_wrong.
+accumulate creals.
+
+kind t  type.
+type t  int -> t.
+conversions absent, two, same, other, first, second.
+func two  int -> rational -> t.
+two N _ = t N.
+func same  t -> t.
+same X = X.
+func other  t -> rational.
+other _ = 1.
+func first  int -> t.
+first N = t N.
+func second  int -> t.
+second N = t N.

@@ -423,6 +423,40 @@ public:
     }
   }
 
+  // conversions f, g.   f: s -> t makes a t of an s. Where a value of the type t is needed and there is an s, f is put there
+  void conversions(Module &M) {
+    for (auto &[Name, Line] : M.Conversions) {
+      PredDecl *F = nullptr;
+      TypeDef *Of = nullptr;
+      bool Found = false;
+      for (auto &Pd : M.Preds) {
+        if (Pd->Name != Name || !Pd->IsFunc) {
+          continue;
+        }
+        Found = true;
+        auto Plain = [](const TypeP &T) { return T->K == Type::Con && T->Args.empty(); };
+        if (Pd->arity() != 2 || !Plain(Pd->ArgTypes[0]) || !Plain(Pd->ArgTypes[1]) || Pd->ArgTypes[0]->Name == Pd->ArgTypes[1]->Name) {
+          continue;
+        }
+        auto T = TypeTable.find(Pd->ArgTypes[1]->Name);
+        if (T != TypeTable.end() && !T->second->EquivTo &&
+            std::any_of(M.Types.begin(), M.Types.end(), [&](auto &X) { return X.get() == T->second; })) {
+          F = Pd.get();
+          Of = T->second;
+        }
+      }
+      if (!Found) {
+        LogErrorAt(M.File, Line, "conversions " + Name + ": no function of this name is declared in this module");
+      } else if (!F) {
+        LogErrorAt(M.File, Line, "conversions " + Name + ": its type must be s -> t, where t is a kind of this module, and s another type, both without parameters");
+      } else if (PredDecl *&L = Of->From[F->ArgTypes[0]->Name]; L && L != F) {
+        LogErrorAt(M.File, Line, "conversions " + Name + ": " + L->Name + " is declared for these types already");
+      } else {
+        L = F;
+      }
+    }
+  }
+
   bool run() {
     std::map<std::string, std::set<const Module *>> Public;
     for (auto &M : P.Modules) {
@@ -522,6 +556,7 @@ public:
     for (auto &M : P.Modules) {
       incomparable(*M);
       literals(*M);
+      conversions(*M);
     }
     for (auto &M : P.Modules) {
       Scope &S = Scopes[M.get()];

@@ -24,24 +24,17 @@ func elbows  rational -> rational -> list point.
 elbows Px Py = Es :-
     X = variable "x", Y = variable "y",
     Ss = real_solutions ["x", "y"]
-           [X^2 + Y^2 - constant (upper * upper), (X - constant Px)^2 + (Y - constant Py)^2 - constant (lower * lower)],
+           [X^2 + Y^2 - upper^2, (X - Px)^2 + (Y - Py)^2 - lower^2],
     map (s\ e\ sigma x\ sigma y\ (s = [x, y], e = point x y)) Ss Es.
-
--- The angle of (C, S), which lies on the unit circle. There is no continuous way to choose it all around, so two formulas
--- share the circle, and rtest picks one that is good here: from -120 to 120 degrees, or from 60 to 300
-func angle  creal -> creal -> creal.
-angle C S = A :-
-    ( rtest (~ 1 / 2) (1 / 2) C right -> A = 2 * arctan (S / (1 + C)) ; A = creal_pi - 2 * arctan (S / (1 - C)) ).
 
 func posture_of  point -> rational -> rational -> posture.
 posture_of (point X Y) Px Py = posture A B :-
-    U = creal_ratio upper, L = creal_ratio lower, Dx = creal_ratio Px - X, Dy = creal_ratio Py - Y,
-    A = angle (X / U) (Y / U), B = angle ((X * Dx + Y * Dy) / (U * L)) ((X * Dy - Y * Dx) / (U * L)).
+    Dx = Px - X, Dy = Py - Y, A = angle X Y, B = angle (X * Dx + Y * Dy) (X * Dy - Y * Dx).
 
 func elbow_of  posture -> point.
-elbow_of (posture A _) = point (creal_ratio upper * cos A) (creal_ratio upper * sin A).
+elbow_of (posture A _) = point (upper * cos A) (upper * sin A).
 func hand_of  posture -> point.
-hand_of (posture A B) = point (X + creal_ratio lower * cos (A + B)) (Y + creal_ratio lower * sin (A + B)) :-
+hand_of (posture A B) = point (X + lower * cos (A + B)) (Y + lower * sin (A + B)) :-
     elbow_of (posture A B) = point X Y.
 
 -- From the centre of the circle to the nearest point of the link from P to Q, less the radius
@@ -54,7 +47,7 @@ clearance P = min (gap (point 0 0) E obstacle) (gap E (hand_of P) obstacle) :- E
 
 -- It is proved that the clearance is more than D. If this fails, it is less than D + safety
 type clear_by  rational -> posture -> o.
-clear_by D P :- once (rtest D (D + safety) (clearance P) S), S = right.
+clear_by D P :- surely_above (clearance P) D safety.
 
 -- The whole way, both joints turning evenly. No point of the arm goes further than (upper + lower) |dA| + lower |dB|, so if there
 -- is more room than that in the middle of a piece, for half of the piece, all of it is clear. Else the piece is cut in two
@@ -64,8 +57,8 @@ kind way ::=
 func way_between  posture -> posture -> way.
 way_between (posture A0 B0) (posture A1 B1) = W :-
     Dx = A1 - A0, Dy = B1 - B0,
-    approximation (creal_ratio (upper + lower) * abs Dx + creal_ratio lower * abs Dy) (1 / 1000) = between _ Length,
-    pieces (t\ posture (A0 + creal_ratio t * Dx) (B0 + creal_ratio t * Dy)) Length 0 1 W.
+    approximation ((upper + lower) * abs Dx + lower * abs Dy) (1 / 1000) = between _ Length,
+    pieces (t\ posture (A0 + t * Dx) (B0 + t * Dy)) Length 0 1 W.
 type pieces  (rational -> posture) -> rational -> rational -> rational -> way -> o.
 pieces At Length T0 T1 W :-
     T = (T0 + T1) / 2, Room = Length * (T1 - T0) / 2,
