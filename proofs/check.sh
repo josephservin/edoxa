@@ -279,6 +279,8 @@ open Edoxa
 #print axioms Box.div_sound
 #print axioms Box.common_sound
 #print axioms Box.absolute_sound
+#print axioms Box.steeps_two
+#print axioms Box.corners_within
 #print axioms Box.exp_steep
 #print axioms Box.log_steep
 #print axioms Box.arctan_steep

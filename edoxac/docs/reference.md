@@ -3050,7 +3050,7 @@ A, B, D, Tol, Eps, Lo, Hi and T are `rational`, A =< B, Tol > 0 and Eps > 0. F i
 - F itself may contain `least` of another function, but not with the argument of F in it.
 - **Several numbers.** F takes a list, as `bowl Xs = X ^ 2 + Y ^ 2 - X * Y :- Xs = [X, Y].`; then `above_in [[-1, 1], [-1, 1]] bowl (-1/100) (1/1000) E` gives `everywhere`. Always the interval that makes F most uncertain is cut in two, and the
   place that is found is the first one that the search meets: neither the worst nor always the one with the least x. The number of pieces grows quickly with the number of arguments: two or three are realistic, and after a million pieces there is an error. `least` is for one number only.
-- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle, also if each joint is off by up to a tenth of a degree at any moment. That the answers of `above_on`, `least_on` and `least` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards; that the search ends is not. For several numbers the rules are tested, not yet proved.
+- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle, also if each joint is off by up to a tenth of a degree at any moment. That the answers of `above_on`, `above_in`, `least_on` and `least` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards; that the search ends is not.
 
 ### 14.20 Polynomials and their real roots
 

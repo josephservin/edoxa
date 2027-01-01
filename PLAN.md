@@ -1635,7 +1635,9 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - Where an answer of a test is right for only some numbers of a piece, all its corners are tried, as the two ends were.
    - The arm with both joints off by up to 1/10 degree at any moment: the two ways that are clear without errors are proved clear with them too, in a few hundredths of a second for all four. The other two are blocked without errors already.
    - 216 random functions of two and three numbers, a third of them with tests, against all allowed values on a grid: none wrong; each deliberate mistake in the slopes was found.
-   - Left: the Lean proof for several slopes; `least` of several numbers.
+   - Proved in Lean: `proofs/EdoxaProofs/Box.lean` was generalised from one argument to any number, as the code was, so there is one proof for both. In every rule F x - F m is the same sum of multiples of the differences of the operands for all arguments (`steeps_two`).
+     Which argument is cut does not matter for the answer. The proof found no mistake this time.
+   - Left: `least` of several numbers.
 
 **Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), and finding all zeros of any function in an interval. The second is near: where the slope does not hold 0, F has at most one zero. It would make `inverse` prove what its caller answers for today.
 

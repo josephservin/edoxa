@@ -1,11 +1,13 @@
 /-
-A function on a whole interval (PLAN.md, "Whole intervals"): the intervals of edoxac/runtime/box.h, with slopes, and what
-`above_on`, `least_on` and `least` of edoxac/lib/creals.edoxa make of them. Change both together.
+A function on a whole interval, or of several numbers on a whole box (PLAN.md, "Whole intervals"): the intervals of edoxac/runtime/box.h, with slopes, and what
+`above_on`, `above_in`, `least_on` and `least` of edoxac/lib/creals.edoxa make of them. Change both together.
 
-Proved, for every ordered field with such functions and every program of operations and tests of the argument (`Prog`):
-- each operation and function holds all values for the piece, and each slope the quotient (F x - F m) / (x - m) (`walk_sound`);
-- `everywhere` is right for all x of [A, B] and whatever answers the tests get; at `except_at T` some answer gives a value below D + Tol (`pieces_sound`);
-- `least_on`: no value of F is below Lo, and one in T is at most Lo + Eps (`least_on_right`); `least` keeps the bound that `limit` asks for (`least_right`).
+Proved, for every ordered field with such functions and every program of operations and tests of its arguments (`Prog`; ι has one element for each of them):
+- each operation and function holds all values for the piece, and F x - F m is the sum of r i * (x i - m i), with r i in the slope for the
+  argument i (`walk_sound`);
+- `everywhere` is right for all x of the box and whatever answers the tests get; at `except_at T` some answer gives a value below D + Tol, whichever argument
+  is cut each time (`pieces_sound`);
+- for one argument, `least_on`: no value of F is below Lo, and one in T is at most Lo + Eps (`least_on_right`); `least` keeps the bound that `limit` asks for (`least_right`).
 Assumed: ends are rounded outwards, the function at a single place is in its box (`Tools.Right`; Quick.lean and the others prove that for balls), and no root of
 a number below 0 is taken, for which the library says 0 (`Roots`).
 Not shown: that the search ends, and the digits of the arithmetic on ends; `tests/box_test.cc` and `tests/slope_test.cc` of edoxac try these.
@@ -809,16 +811,19 @@ def Fn.On : Fn → K → Prop
   | .log, x => 0 < x
   | _, _ => True
 
-inductive Expr (K : Type)
-  | arg
+/-- i is the number of an argument: F has one for each i in ι. -/
+inductive Expr (ι K : Type)
+  | arg (i : ι)
   | num (x : K)                       -- a number without the argument
-  | neg (a : Expr K) | abs (a : Expr K)
-  | add (a b : Expr K) | sub (a b : Expr K) | mul (a b : Expr K) | div (a b : Expr K) | min (a b : Expr K) | max (a b : Expr K)
-  | square (a : Expr K)
-  | fn (g : Fn) (a : Expr K)
+  | neg (a : Expr ι K) | abs (a : Expr ι K)
+  | add (a b : Expr ι K) | sub (a b : Expr ι K) | mul (a b : Expr ι K) | div (a b : Expr ι K) | min (a b : Expr ι K) | max (a b : Expr ι K)
+  | square (a : Expr ι K)
+  | fn (g : Fn) (a : Expr ι K)
 
-noncomputable def Expr.value (f : Functions K) (x : K) : Expr K → K
-  | .arg => x
+variable {ι : Type}
+
+noncomputable def Expr.value (f : Functions K) (x : ι → K) : Expr ι K → K
+  | .arg i => x i
   | .num y => y
   | .neg a => -a.value f x
   | .abs a => Box.abs (a.value f x)
@@ -832,8 +837,8 @@ noncomputable def Expr.value (f : Functions K) (x : K) : Expr K → K
   | .fn g a => f.of g (a.value f x)
 
 /-- No divisor is 0, no root of a number below 0, no logarithm of one that is not above 0. -/
-def Expr.Defined (f : Functions K) (x : K) : Expr K → Prop
-  | .arg | .num _ => True
+def Expr.Defined (f : Functions K) (x : ι → K) : Expr ι K → Prop
+  | .arg _ | .num _ => True
   | .neg a | .abs a | .square a => a.Defined f x
   | .add a b | .sub a b | .mul a b | .min a b | .max a b => a.Defined f x ∧ b.Defined f x
   | .div a b => a.Defined f x ∧ b.Defined f x ∧ b.value f x ≠ 0
@@ -917,153 +922,214 @@ theorem function_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Rig
 
 /-! ### The walk -/
 
-/-- The value on the piece, the value in the place m, and the slope, if there is one. -/
-structure Slope (K : Type) where
+/-- The sum of the r i * d i. -/
+def dot : List ι → (ι → K) → (ι → K) → K
+  | [], _, _ => 0
+  | i :: I, r, d => r i * d i + dot I r d
+
+/-- I has each argument once. -/
+def Whole (I : List ι) : Prop := I.Nodup ∧ ∀ i, i ∈ I
+
+theorem dot_two (I : List ι) (r r' d : ι → K) (a b : K) : dot I (fun i => a * r i + b * r' i) d = a * dot I r d + b * dot I r' d := by
+  induction I with
+  | nil => simp only [dot]; grind
+  | cons i I ih => simp only [dot, ih]; grind
+
+theorem dot_zero (I : List ι) (d : ι → K) : dot I (fun _ => 0) d = 0 := by
+  induction I with
+  | nil => rfl
+  | cons i I ih => simp only [dot, ih]; grind
+
+theorem dot_out {I : List ι} {i : ι} (h : i ∉ I) (d : ι → K) : dot I (fun j => if j = i then 1 else 0) d = 0 := by
+  induction I with
+  | nil => rfl
+  | cons j I ih =>
+    have h1 : j ≠ i := fun e => h (by rw [e]; exact List.mem_cons_self)
+    simp only [dot, ih fun e => h (List.mem_cons_of_mem _ e), ite_eq_right h1]; grind
+
+theorem dot_unit {I : List ι} {i : ι} (n : I.Nodup) (h : i ∈ I) (d : ι → K) : dot I (fun j => if j = i then 1 else 0) d = d i := by
+  induction I with
+  | nil => cases h
+  | cons j I ih =>
+    simp only [List.nodup_cons] at n
+    simp only [dot]
+    by_cases e : j = i
+    · subst e; rw [dot_out n.1]; grind
+    · rw [ih n.2 (by simp only [List.mem_cons] at h; rcases h with h | h; exact absurd h.symm e; exact h)]; grind
+
+/-- p - q is the sum of the r i * d i, with r i in the box s i. -/
+def Steeps (I : List ι) (s : ι → Box K) (p q : K) (d : ι → K) : Prop := ∃ r : ι → K, (∀ i, (s i).Has (r i)) ∧ p - q = dot I r d
+
+/-- All rules for slopes: the difference is the same sum of multiples of those of the operands for all arguments. -/
+theorem steeps_two {I : List ι} {s t z : ι → Box K} {p q p' q' u v : K} {d : ι → K} (h : Steeps I s p q d) (k : Steeps I t p' q' d) (a b : K)
+    (c : ∀ i r r', (s i).Has r → (t i).Has r' → (z i).Has (a * r + b * r')) (e : u - v = a * (p - q) + b * (p' - q')) : Steeps I z u v d := by
+  obtain ⟨r, hr, e1⟩ := h
+  obtain ⟨r', hr', e2⟩ := k
+  exact ⟨fun i => a * r i + b * r' i, fun i => c i _ _ (hr i) (hr' i), by rw [dot_two, e, e1, e2]⟩
+theorem steeps_one {I : List ι} {s z : ι → Box K} {p q u v : K} {d : ι → K} (h : Steeps I s p q d) (a : K)
+    (c : ∀ i r, (s i).Has r → (z i).Has (a * r)) (e : u - v = a * (p - q)) : Steeps I z u v d :=
+  steeps_two h h a 0 (fun i r _ hr _ => by have := c i r hr; rwa [show a * r + 0 * _ = a * r by grind]) (by grind)
+
+/-- What lies between two numbers is a mean of them, -/
+theorem mean {u a b : K} (h : a ≤ u ∧ u ≤ b ∨ b ≤ u ∧ u ≤ a) : ∃ l, (0 ≤ l ∧ l ≤ 1) ∧ u = l * a + (1 - l) * b := by
+  by_cases e : a = b
+  · exact ⟨0, by constructor <;> grind, by grind⟩
+  refine ⟨(u - b) / (a - b), ?_, by grind⟩
+  rcases h with h | h
+  · rw [show (u - b) / (a - b) = (b - u) / (b - a) by grind]
+    exact ⟨div_le_div (by grind) (by grind), div_le' (by grind) (by grind)⟩
+  · exact ⟨div_le_div (by grind) (by grind), div_le' (by grind) (by grind)⟩
+/-- and a box holds the means of what it holds. -/
+theorem has_mean {s : Box K} {a b l : K} (h : 0 ≤ l ∧ l ≤ 1) (ha : s.Has a) (hb : s.Has b) : s.Has (l * a + (1 - l) * b) := by
+  simp only [Box.Has] at *
+  have := OrderedRing.mul_nonneg h.1 (show 0 ≤ a - s.lo by grind)
+  have := OrderedRing.mul_nonneg h.1 (show 0 ≤ s.hi - a by grind)
+  have := OrderedRing.mul_nonneg (show 0 ≤ 1 - l by grind) (show 0 ≤ b - s.lo by grind)
+  have := OrderedRing.mul_nonneg (show 0 ≤ 1 - l by grind) (show 0 ≤ s.hi - b by grind)
+  constructor <;> grind
+
+/-- The value on the piece, the value in the place m, and the slopes, one for each argument, if there are any. -/
+structure Slope (ι K : Type) where
   v : Box K
   c : Box K
-  s : Option (Box K)
+  s : Option (ι → Box K)
 
 /-- p is the value in the place x, and q that in m. -/
-structure Slope.Good (z : Slope K) (p q d : K) : Prop where
+structure Slope.Good (I : List ι) (z : Slope ι K) (p q : K) (d : ι → K) : Prop where
   v : z.v.Has p
   m : z.v.Has q
   c : z.c.Has q
-  s : ∀ s, z.s = some s → Steep s p q d
+  s : ∀ s, z.s = some s → Steeps I s p q d
 
 noncomputable def one : Box K := ⟨1, 1⟩
 
-/-- `slopeOf` of box.h, for the functions. z is the value of the result. -/
-noncomputable def slopeFn (w : Tools K) (g : Fn) (x : Slope K) (s : Box K) (v c : Box K) : Option (Box K) :=
+/-- `slopeOf` of box.h, for the functions. x is the value of the argument, v and c are those of the result. -/
+noncomputable def slopeFn (w : Tools K) (g : Fn) (x : Box K) (s : Box K) (v c : Box K) : Option (Box K) :=
   match g with
-  | .sqrt => if x.v.lo < 0 then none else div w.o s (add w.o v c)
+  | .sqrt => if x.lo < 0 then none else div w.o s (add w.o v c)
   | .exp => some (mul w.o v s)
-  | .log => div w.o s x.v
-  | .sin => (function w .cos x.v).map fun t => mul w.o t s
-  | .cos => (function w .sin x.v).map fun t => mul w.o (neg t) s
-  | .arctan => div w.o s (add w.o one (square w.o x.v))
+  | .log => div w.o s x
+  | .sin => (function w .cos x).map fun t => mul w.o t s
+  | .cos => (function w .sin x).map fun t => mul w.o (neg t) s
+  | .arctan => div w.o s (add w.o one (square w.o x))
 
 /-- min and max: the slope of the one that it is for all x, else one that holds both. -/
-noncomputable def slopeMin (x y : Slope K) (a b : Box K) : Box K := if x.v.hi ≤ y.v.lo then a else if y.v.hi ≤ x.v.lo then b else both a b
-noncomputable def slopeMax (x y : Slope K) (a b : Box K) : Box K := if y.v.hi ≤ x.v.lo then a else if x.v.hi ≤ y.v.lo then b else both a b
+noncomputable def slopeMin (x y : Box K) (a b : Box K) : Box K := if x.hi ≤ y.lo then a else if y.hi ≤ x.lo then b else both a b
+noncomputable def slopeMax (x y : Box K) (a b : Box K) : Box K := if y.hi ≤ x.lo then a else if x.hi ≤ y.lo then b else both a b
 
 /-- x y is `some` only if both are. -/
-def two (x y : Option (Box K)) (f : Box K → Box K → Option (Box K)) : Option (Box K) := x.bind fun a => y.bind fun b => f a b
+def two (x y : Option (ι → Box K)) (f : (ι → Box K) → (ι → Box K) → Option (ι → Box K)) : Option (ι → Box K) := x.bind fun a => y.bind fun b => f a b
+/-- Slopes only if there is one for each argument. -/
+noncomputable def all (f : ι → Option (Box K)) : Option (ι → Box K) := if ∀ i, ∃ b, f i = some b then some fun i => (f i).getD ⟨0, 0⟩ else none
+theorem all_some {f : ι → Option (Box K)} {z : ι → Box K} (h : all f = some z) (i : ι) : f i = some (z i) := by
+  unfold all at h
+  split at h
+  next c => cases h; obtain ⟨b, e⟩ := c i; simp [e]
+  · cases h
 
 /-- `BoxWalk::compute`: v by `value` on the piece, c by `value` in m, or v if that says nothing. -/
-noncomputable def walk (w : Tools K) (arg : Slope K) : Expr K → Option (Slope K)
-  | .arg => some arg
-  | .num y => some ⟨w.num y, w.num y, some ⟨0, 0⟩⟩
-  | .neg a => (walk w arg a).map fun x => ⟨neg x.v, neg x.c, x.s.map neg⟩
+noncomputable def walk (w : Tools K) (arg : ι → Slope ι K) : Expr ι K → Option (Slope ι K)
+  | .arg i => some (arg i)
+  | .num y => some ⟨w.num y, w.num y, some fun _ => ⟨0, 0⟩⟩
+  | .neg a => (walk w arg a).map fun x => ⟨neg x.v, neg x.c, x.s.map fun s i => neg (s i)⟩
   | .abs a => (walk w arg a).map fun x =>
-      ⟨absolute x.v, absolute x.c, x.s.map fun s => if 0 ≤ x.v.lo then s else if x.v.hi ≤ 0 then neg s else both s (neg s)⟩
+      ⟨absolute x.v, absolute x.c, x.s.map fun s i => if 0 ≤ x.v.lo then s i else if x.v.hi ≤ 0 then neg (s i) else both (s i) (neg (s i))⟩
   | .add a b => (walk w arg a).bind fun x => (walk w arg b).map fun y =>
-      ⟨add w.o x.v y.v, add w.o x.c y.c, two x.s y.s fun s t => some (add w.o s t)⟩
+      ⟨add w.o x.v y.v, add w.o x.c y.c, two x.s y.s fun s t => some fun i => add w.o (s i) (t i)⟩
   | .sub a b => (walk w arg a).bind fun x => (walk w arg b).map fun y =>
-      ⟨add w.o x.v (neg y.v), add w.o x.c (neg y.c), two x.s y.s fun s t => some (add w.o s (neg t))⟩
+      ⟨add w.o x.v (neg y.v), add w.o x.c (neg y.c), two x.s y.s fun s t => some fun i => add w.o (s i) (neg (t i))⟩
   | .mul a b => (walk w arg a).bind fun x => (walk w arg b).map fun y =>
-      ⟨mul w.o x.v y.v, mul w.o x.c y.c, two x.s y.s fun s t => some (add w.o (mul w.o s y.v) (mul w.o x.c t))⟩
-  | .square a => (walk w arg a).map fun x => ⟨square w.o x.v, square w.o x.c, x.s.map fun s => mul w.o s (add w.o x.v x.c)⟩
+      ⟨mul w.o x.v y.v, mul w.o x.c y.c, two x.s y.s fun s t => some fun i => add w.o (mul w.o (s i) y.v) (mul w.o x.c (t i))⟩
+  | .square a => (walk w arg a).map fun x => ⟨square w.o x.v, square w.o x.c, x.s.map fun s i => mul w.o (s i) (add w.o x.v x.c)⟩
   | .div a b => (walk w arg a).bind fun x => (walk w arg b).bind fun y => (div w.o x.v y.v).map fun v =>
       let c := (div w.o x.c y.c).getD v
-      ⟨v, c, two x.s y.s fun s t => div w.o (add w.o s (neg (mul w.o c t))) y.v⟩
+      ⟨v, c, two x.s y.s fun s t => all fun i => div w.o (add w.o (s i) (neg (mul w.o c (t i)))) y.v⟩
   | .min a b => (walk w arg a).bind fun x => (walk w arg b).map fun y =>
-      ⟨smaller x.v y.v, smaller x.c y.c, two x.s y.s fun s t => some (slopeMin x y s t)⟩
+      ⟨smaller x.v y.v, smaller x.c y.c, two x.s y.s fun s t => some fun i => slopeMin x.v y.v (s i) (t i)⟩
   | .max a b => (walk w arg a).bind fun x => (walk w arg b).map fun y =>
-      ⟨larger x.v y.v, larger x.c y.c, two x.s y.s fun s t => some (slopeMax x y s t)⟩
+      ⟨larger x.v y.v, larger x.c y.c, two x.s y.s fun s t => some fun i => slopeMax x.v y.v (s i) (t i)⟩
   | .fn g a => (walk w arg a).bind fun x => (function w g x.v).map fun v =>
       let c := (function w g x.c).getD v
-      ⟨v, c, x.s.bind fun s => slopeFn w g x s v c⟩
+      ⟨v, c, x.s.bind fun s => all fun i => slopeFn w g x.v (s i) v c⟩
 
-theorem steep_neg {s : Box K} {p q d : K} (h : Steep s p q d) : Steep (neg s) (-p) (-q) d := by
-  obtain ⟨r, hr, e⟩ := h
-  exact ⟨-r, neg_sound hr, by grind⟩
-theorem steep_add {s t : Box K} {p q p' q' d : K} (h : Steep s p q d) (k : Steep t p' q' d) : Steep (add o s t) (p + p') (q + q') d := by
-  obtain ⟨r, hr, e⟩ := h
-  obtain ⟨r', hr', e'⟩ := k
-  exact ⟨r + r', add_sound hr hr', by grind⟩
-theorem steep_hull {s : Box K} {p q d r r' : K} (h : s.Has r) (k : s.Has r') (b : r * d ≤ p - q ∧ p - q ≤ r' * d ∨ r' * d ≤ p - q ∧ p - q ≤ r * d) :
-    Steep s p q d := by
-  by_cases z : d = 0
-  · exact ⟨r, h, by rw [z] at b ⊢; grind⟩
-  refine ⟨(p - q) / d, ?_, by rw [Field.div_mul_cancel z]⟩
-  have pos : ∀ {a b : K}, 0 < d → a * d ≤ p - q → p - q ≤ b * d → a ≤ (p - q) / d ∧ (p - q) / d ≤ b :=
-    fun o l u => ⟨div_le_div o l, div_le' o u⟩
-  have negd : ∀ {a b : K}, d < 0 → a * d ≤ p - q → p - q ≤ b * d → b ≤ (p - q) / d ∧ (p - q) / d ≤ a := by
-    intro a b o l u
-    have e : (p - q) / d = (q - p) / -d := by grind
-    rw [e]
-    exact ⟨div_le_div (by grind) (by grind), div_le' (by grind) (by grind)⟩
-  by_cases o : 0 < d
-  · rcases b with b | b
-    · exact has_between h k (.inl (pos o b.1 b.2))
-    · exact has_between h k (.inr (pos o b.1 b.2))
-  · rcases b with b | b
-    · exact has_between h k (.inr (negd (by grind) b.1 b.2))
-    · exact has_between h k (.inl (negd (by grind) b.1 b.2))
-
-theorem two_some {x y : Option (Box K)} {f : Box K → Box K → Option (Box K)} {z : Box K} (h : two x y f = some z) :
+theorem two_some {x y : Option (ι → Box K)} {f : (ι → Box K) → (ι → Box K) → Option (ι → Box K)} {z : ι → Box K} (h : two x y f = some z) :
     ∃ a b, x = some a ∧ y = some b ∧ f a b = some z := by
   unfold two at h
   cases x <;> cases y <;> simp_all [Option.bind]
 
-theorem slopeFn_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {g : Fn} {x : Slope K} {a b d : K} (hx : x.Good a b d)
-    (oa : g.On a) (ob : g.On b) {s v c z : Box K} (hs : x.s = some s) (va : v.Has (f.of g a)) (vb : v.Has (f.of g b)) (cb : c.Has (f.of g b))
-    (h : slopeFn w g x s v c = some z) : Steep z (f.of g a) (f.of g b) d := by
-  obtain ⟨q, hq, e⟩ := hx.s s hs
-  have inside : ∀ t, (a ≤ t ∧ t ≤ b ∨ b ≤ t ∧ t ≤ a) → x.v.Has t := fun t => has_between hx.v hx.m
+variable [Inhabited ι]
+
+/-- The quotient of the differences of a function and of its argument, which does not depend on the slopes of this. -/
+theorem slopeFn_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {g : Fn} {x : Box K} {a b : K} (xa : x.Has a) (xb : x.Has b)
+    (oa : g.On a) (ob : g.On b) {s v c z : Box K} (va : v.Has (f.of g a)) (vb : v.Has (f.of g b)) (cb : c.Has (f.of g b))
+    (h : slopeFn w g x s v c = some z) :
+    ∃ t, f.of g a - f.of g b = t * (a - b) ∧ ∀ s z q, slopeFn w g x s v c = some z → s.Has q → z.Has (t * q) := by
+  have inside : ∀ t, (a ≤ t ∧ t ≤ b ∨ b ≤ t ∧ t ≤ a) → x.Has t := fun t => has_between xa xb
   cases g <;> simp only [slopeFn] at h
   case sqrt =>
     simp only [Fn.On] at oa ob
     split at h
     · cases h
-    have ⟨m, n0⟩ := div_sound hq (add_sound va cb) h
-    exact ⟨_, m, by
-      have := sqrt_steep (r.root a oa).2 (r.root b ob).2 (by simpa only [Functions.of] using n0)
+    next c0 =>
+    have n0 : f.of .sqrt a + f.of .sqrt b ≠ 0 := by
+      intro n
+      have := (add_sound (o := w.o) va cb); rw [n] at this
+      unfold div at h
+      simp only [Box.Has] at this
+      split at h
+      · cases h
+      next k => exact k this
+    refine ⟨1 / (f.of .sqrt a + f.of .sqrt b), ?_, fun s z q h hq => ?_⟩
+    · have := sqrt_steep (r.root a oa).2 (r.root b ob).2 (by simpa only [Functions.of] using n0)
       simp only [Functions.of] at *
-      rw [this, e]; grind⟩
+      rw [this]; grind
+    · simp only [slopeFn, ite_eq_right c0] at h
+      have := (div_sound hq (add_sound va cb) h).1
+      rwa [show 1 / (f.of .sqrt a + f.of .sqrt b) * q = q / (f.of .sqrt a + f.of .sqrt b) by grind]
   case exp =>
-    cases h
     obtain ⟨t, ht, e'⟩ := exp_steep r.exp r.ar va vb
-    exact ⟨_, mul_sound ht hq, by simp only [Functions.of]; rw [e', e]; grind⟩
+    exact ⟨t, e', fun s z q h hq => by simp only [slopeFn] at h; cases h; exact mul_sound ht hq⟩
   case log =>
-    obtain ⟨t, ht, t0, e'⟩ := log_steep r.exp r.ar r.log oa ob hx.v hx.m
-    have ⟨m, _⟩ := div_sound hq ht h
-    exact ⟨_, m, by simp only [Functions.of]; rw [e', e]; grind⟩
+    obtain ⟨t, ht, t0, e'⟩ := log_steep r.exp r.ar r.log oa ob xa xb
+    refine ⟨1 / t, by simp only [Functions.of]; rw [e']; grind, fun s z q h hq => ?_⟩
+    have := (div_sound hq ht h).1
+    rwa [show 1 / t * q = q / t by grind]
   case sin =>
-    cases k : function w .cos x.v with
+    cases k : function w .cos x with
     | none => rw [k] at h; cases h
     | some u =>
       rw [k] at h; cases h
       obtain ⟨t, ht, e'⟩ := sin_steep r.trig r.ar (w := u) (a := a) (b := b) (fun t i => function_sound r hw (inside t i) (show Fn.On .cos t from trivial) k)
-      exact ⟨_, mul_sound ht hq, by simp only [Functions.of]; rw [e', e]; grind⟩
+      exact ⟨t, e', fun s z q h hq => by simp only [slopeFn, k, Option.map] at h; cases h; exact mul_sound ht hq⟩
   case cos =>
-    cases k : function w .sin x.v with
+    cases k : function w .sin x with
     | none => rw [k] at h; cases h
     | some u =>
       rw [k] at h; cases h
       obtain ⟨t, ht, e'⟩ := cos_steep r.trig r.ar (w := u) (a := a) (b := b) (fun t i => function_sound r hw (inside t i) (show Fn.On .sin t from trivial) k)
-      exact ⟨_, mul_sound ht hq, by simp only [Functions.of]; rw [e', e]; grind⟩
+      exact ⟨t, e', fun s z q h hq => by simp only [slopeFn, k, Option.map] at h; cases h; exact mul_sound ht hq⟩
   case arctan =>
     -- the values of t^2 between both places, without the rounding
-    have ho : ∀ t, x.v.Has t → (⟨(absolute x.v).lo * (absolute x.v).lo, (absolute x.v).hi * (absolute x.v).hi⟩ : Box K).Has (t * t) := by
+    have ho : ∀ t, x.Has t → (⟨(absolute x).lo * (absolute x).lo, (absolute x).hi * (absolute x).hi⟩ : Box K).Has (t * t) := by
       intro t ht
       exact square_sound (o := ⟨fun x => x, fun x => x, fun x => by grind, fun x => by grind⟩) ht
     obtain ⟨t, ht, e'⟩ := arctan_steep r.trig r.arctan (a := a) (b := b) (fun t i => ho t (inside t i)) (square_nonneg _)
-    have sq : (square w.o x.v).Has t := by
-      have l := w.o.below ((absolute x.v).lo * (absolute x.v).lo)
-      have u := w.o.above ((absolute x.v).hi * (absolute x.v).hi)
+    have sq : (square w.o x).Has t := by
+      have l := w.o.below ((absolute x).lo * (absolute x).lo)
+      have u := w.o.above ((absolute x).hi * (absolute x).hi)
       exact ⟨Std.le_trans l ht.1, Std.le_trans ht.2 u⟩
-    have ⟨m, _⟩ := div_sound hq (add_sound (o := w.o) (x := one) (a := 1) (by constructor <;> simp only [one] <;> grind) sq) h
-    exact ⟨_, m, by simp only [Functions.of]; rw [e', e]; grind⟩
+    refine ⟨1 / (1 + t), by simp only [Functions.of]; rw [e']; grind, fun s z q h hq => ?_⟩
+    have := (div_sound hq (add_sound (o := w.o) (x := one) (a := 1) (by constructor <;> simp only [one] <;> grind) sq) h).1
+    rwa [show 1 / (1 + t) * q = q / (1 + t) by grind]
 
 /-- x and m are places of the piece, and the formula has a value in both. Then v holds both values, c that in m, and the slope the quotient. -/
-theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : Slope K} {x m : K} (ha : arg.Good x m (x - m)) (t : Expr K) :
-    ∀ {z : Slope K}, t.Defined f x → t.Defined f m → walk w arg t = some z → z.Good (t.value f x) (t.value f m) (x - m) := by
+theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {I : List ι} {arg : ι → Slope ι K} {x m d : ι → K} (ha : ∀ i, (arg i).Good I (x i) (m i) d) (t : Expr ι K) :
+    ∀ {z : Slope ι K}, t.Defined f x → t.Defined f m → walk w arg t = some z → z.Good I (t.value f x) (t.value f m) d := by
   induction t with
-  | arg => intro z _ _ h; cases h; exact ha
+  | arg i => intro z _ _ h; cases h; exact ha i
   | num y =>
     intro z _ _ h; cases h
-    exact ⟨hw.num y, hw.num y, hw.num y, fun s e => by cases e; exact ⟨0, by constructor <;> dsimp only <;> grind, by simp only [Expr.value]; grind⟩⟩
+    exact ⟨hw.num y, hw.num y, hw.num y, fun s e => by cases e; exact ⟨fun _ => 0, fun _ => by constructor <;> dsimp only <;> grind, by rw [dot_zero]; simp only [Expr.value]; grind⟩⟩
   | neg a ih =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff] at h
@@ -1072,7 +1138,7 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     refine ⟨neg_sound g.v, neg_sound g.m, neg_sound g.c, fun s e => ?_⟩
     simp only [Option.map_eq_some_iff] at e
     obtain ⟨s', e, rfl⟩ := e
-    exact steep_neg (g.s s' e)
+    exact steeps_one (g.s s' e) (-1) (fun i r hr => by rw [show -1 * r = -r by grind]; exact neg_sound hr) (by simp only [Expr.value]; grind)
   | abs a ih =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff] at h
@@ -1091,10 +1157,11 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     split
     · rw [show Box.abs A = A by unfold Box.abs; split <;> grind, show Box.abs B = B by unfold Box.abs; split <;> grind]; exact S
     split
-    · rw [show Box.abs A = -A by unfold Box.abs; split <;> grind, show Box.abs B = -B by unfold Box.abs; split <;> grind]; exact steep_neg S
-    · obtain ⟨q, hq, e⟩ := S
-      refine steep_hull (both_left hq) (both_right (neg_sound hq)) ?_
-      unfold Box.abs; split <;> split <;> grind
+    · rw [show Box.abs A = -A by unfold Box.abs; split <;> grind, show Box.abs B = -B by unfold Box.abs; split <;> grind]; exact steeps_one S (-1) (fun i r hr => by rw [show -1 * r = -r by grind]; exact neg_sound hr) (by grind)
+    · have b : Box.abs A - Box.abs B = Box.abs A - Box.abs B := rfl
+      obtain ⟨l, hl, e⟩ := mean (u := Box.abs A - Box.abs B) (a := A - B) (b := -(A - B)) (by unfold Box.abs; split <;> split <;> grind)
+      exact steeps_one S (2 * l - 1) (fun i r hr => by
+        rw [show (2 * l - 1) * r = l * r + (1 - l) * -r by grind]; exact has_mean hl (both_left hr) (both_right (neg_sound hr))) (by rw [e]; grind)
   | add a b iha ihb =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1104,7 +1171,7 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     refine ⟨add_sound g.v g'.v, add_sound g.m g'.m, add_sound g.c g'.c, fun s e => ?_⟩
     obtain ⟨s1, s2, e1, e2, e⟩ := two_some e
     cases e
-    exact steep_add (g.s _ e1) (g'.s _ e2)
+    exact steeps_two (g.s _ e1) (g'.s _ e2) 1 1 (fun i r r' hr hr' => by rw [show 1 * r + 1 * r' = r + r' by grind]; exact add_sound hr hr') (by simp only [Expr.value]; grind)
   | sub a b iha ihb =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1116,7 +1183,7 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     refine ⟨add_sound g.v (neg_sound g'.v), add_sound g.m (neg_sound g'.m), add_sound g.c (neg_sound g'.c), fun s e => ?_⟩
     obtain ⟨s1, s2, e1, e2, e⟩ := two_some e
     cases e
-    exact steep_add (g.s _ e1) (steep_neg (g'.s _ e2))
+    exact steeps_two (g.s _ e1) (g'.s _ e2) 1 (-1) (fun i r r' hr hr' => by rw [show 1 * r + -1 * r' = r + -r' by grind]; exact add_sound hr (neg_sound hr')) (by grind)
   | mul a b iha ihb =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1126,9 +1193,8 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     refine ⟨mul_sound g.v g'.v, mul_sound g.m g'.m, mul_sound g.c g'.c, fun s e => ?_⟩
     obtain ⟨s1, s2, e1, e2, e⟩ := two_some e
     cases e
-    obtain ⟨q, hq, e⟩ := g.s _ e1
-    obtain ⟨q', hq', e'⟩ := g'.s _ e2
-    exact ⟨_, add_sound (mul_sound hq g'.v) (mul_sound g.c hq'), by simp only [Expr.value]; grind⟩
+    exact steeps_two (g.s _ e1) (g'.s _ e2) (b.value f x) (a.value f m)
+      (fun i r r' hr hr' => by rw [show b.value f x * r = r * b.value f x by grind]; exact add_sound (mul_sound hr g'.v) (mul_sound g.c hr')) (by simp only [Expr.value]; grind)
   | square a ih =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff] at h
@@ -1137,8 +1203,8 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     refine ⟨square_sound g.v, square_sound g.m, square_sound g.c, fun s e => ?_⟩
     simp only [Option.map_eq_some_iff] at e
     obtain ⟨s', e, rfl⟩ := e
-    obtain ⟨q, hq, e⟩ := g.s _ e
-    exact ⟨_, mul_sound hq (add_sound g.v g.c), by simp only [Expr.value]; grind⟩
+    exact steeps_one (g.s _ e) (a.value f x + a.value f m)
+      (fun i r hr => by rw [show (a.value f x + a.value f m) * r = r * (a.value f x + a.value f m) by grind]; exact mul_sound hr (add_sound g.v g.c)) (by simp only [Expr.value]; grind)
   | div a b iha ihb =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1153,18 +1219,17 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
       | some c => exact (div_sound g.c g'.c e).1
     refine ⟨V, M, C, fun s e => ?_⟩
     obtain ⟨s1, s2, e1, e2, e⟩ := two_some e
-    obtain ⟨q, hq, e3⟩ := g.s _ e1
-    obtain ⟨q', hq', e4⟩ := g'.s _ e2
-    refine ⟨_, (div_sound (add_sound hq (neg_sound (mul_sound C hq'))) g'.v e).1, ?_⟩
     have n1 := d1.2.2
     have n2 := d2.2.2
-    simp only [Expr.value]
-    generalize a.value f x = A at *
-    generalize a.value f m = A' at *
-    generalize b.value f x = B at *
-    generalize b.value f m = B' at *
-    have : (q + -(A' / B' * q')) / B * (x - m) = (q * (x - m) - A' / B' * (q' * (x - m))) / B := by grind
-    rw [this, ← e3, ← e4]; grind
+    refine steeps_two (g.s _ e1) (g'.s _ e2) (1 / b.value f x) (-(a.value f m / b.value f m) / b.value f x) (fun i r r' hr hr' => ?_) ?_
+    · rw [show 1 / b.value f x * r + -(a.value f m / b.value f m) / b.value f x * r' = (r + -(a.value f m / b.value f m * r')) / b.value f x by grind]
+      exact (div_sound (add_sound hr (neg_sound (mul_sound C hr'))) g'.v (all_some e i)).1
+    · simp only [Expr.value]
+      generalize a.value f x = A at *
+      generalize a.value f m = A' at *
+      generalize b.value f x = B at *
+      generalize b.value f m = B' at *
+      grind
   | min a b iha ihb =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1189,15 +1254,11 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     split
     · rw [show least (a.value f x) (b.value f x) = b.value f x by unfold least; split <;> grind,
         show least (a.value f m) (b.value f m) = b.value f m by unfold least; split <;> grind]; exact S'
-    · obtain ⟨q, hq, e⟩ := S
-      obtain ⟨q', hq', e'⟩ := S'
-      have i1 := least_le (a.value f x) (b.value f x)
+    · have i1 := least_le (a.value f x) (b.value f x)
       have i2 := least_le (a.value f m) (b.value f m)
-      rcases i1.2.2 with j1 | j1 <;> rcases i2.2.2 with j2 | j2
-      · rw [j1, j2]; exact ⟨q, both_left hq, e⟩
-      · exact steep_hull (both_left hq) (both_right hq') (by grind)
-      · exact steep_hull (both_left hq) (both_right hq') (by grind)
-      · rw [j1, j2]; exact ⟨q', both_right hq', e'⟩
+      obtain ⟨l, hl, e⟩ := mean (u := least (a.value f x) (b.value f x) - least (a.value f m) (b.value f m)) (a := a.value f x - a.value f m)
+        (b := b.value f x - b.value f m) (by rcases i1.2.2 with j1 | j1 <;> rcases i2.2.2 with j2 | j2 <;> grind)
+      exact steeps_two S S' l (1 - l) (fun i r r' hr hr' => has_mean hl (both_left hr) (both_right hr')) e
   | max a b iha ihb =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1222,15 +1283,11 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     split
     · rw [show greatest (a.value f x) (b.value f x) = b.value f x by unfold greatest; split <;> grind,
         show greatest (a.value f m) (b.value f m) = b.value f m by unfold greatest; split <;> grind]; exact S'
-    · obtain ⟨q, hq, e⟩ := S
-      obtain ⟨q', hq', e'⟩ := S'
-      have i1 := le_greatest (a.value f x) (b.value f x)
+    · have i1 := le_greatest (a.value f x) (b.value f x)
       have i2 := le_greatest (a.value f m) (b.value f m)
-      rcases i1.2.2 with j1 | j1 <;> rcases i2.2.2 with j2 | j2
-      · rw [j1, j2]; exact ⟨q, both_left hq, e⟩
-      · exact steep_hull (both_left hq) (both_right hq') (by grind)
-      · exact steep_hull (both_left hq) (both_right hq') (by grind)
-      · rw [j1, j2]; exact ⟨q', both_right hq', e'⟩
+      obtain ⟨l, hl, e⟩ := mean (u := greatest (a.value f x) (b.value f x) - greatest (a.value f m) (b.value f m)) (a := a.value f x - a.value f m)
+        (b := b.value f x - b.value f m) (by rcases i1.2.2 with j1 | j1 <;> rcases i2.2.2 with j2 | j2 <;> grind)
+      exact steeps_two S S' l (1 - l) (fun i r r' hr hr' => has_mean hl (both_left hr) (both_right hr')) e
   | fn g a ih =>
     intro z d1 d2 h
     simp only [walk, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
@@ -1245,23 +1302,38 @@ theorem walk_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
     refine ⟨V, M, C, fun s e => ?_⟩
     simp only [Option.bind_eq_some_iff] at e
     obtain ⟨s', e1, e⟩ := e
-    exact slopeFn_sound r hw G d1.2 d2.2 e1 V M C e
+    obtain ⟨t, k, c⟩ := slopeFn_sound r hw G.v G.m d1.2 d2.2 V M C (all_some e default)
+    exact steeps_one (G.s _ e1) t (fun i q hq => c _ _ _ (all_some e i) hq) k
 
-/-- `narrow` of box.h: the value is in c + s (x - m) too. -/
-noncomputable def narrow (w : Tools K) (z arg : Slope K) : Box K :=
+/-- `narrow` of box.h, and the same for several arguments in `BoxWalk::run`: the value is in c + the sum of the s (x - m) too. -/
+noncomputable def sums (w : Tools K) (arg : ι → Slope ι K) (s : ι → Box K) : List ι → Box K → Box K
+  | [], c => c
+  | i :: I, c => sums w arg s I (add w.o c (mul w.o (s i) (add w.o (arg i).v (neg (arg i).c))))
+noncomputable def narrow (w : Tools K) (I : List ι) (z : Slope ι K) (arg : ι → Slope ι K) : Box K :=
   match z.s with
   | none => z.v
-  | some s => common z.v (add w.o z.c (mul w.o s (add w.o arg.v (neg arg.c))))
+  | some s => common z.v (sums w arg s I z.c)
 
-theorem narrow_sound {w : Tools K} {z arg : Slope K} {x m y c : K} (hz : z.Good y c (x - m)) (ha : arg.Good x m (x - m)) : (narrow w z arg).Has y := by
+theorem sums_sound {w : Tools K} {arg : ι → Slope ι K} {s : ι → Box K} {x m r : ι → K} (hr : ∀ i, (s i).Has (r i)) (hx : ∀ i, (arg i).v.Has (x i))
+    (hm : ∀ i, (arg i).c.Has (m i)) (I : List ι) : ∀ {c : Box K} {y : K}, c.Has y → (sums w arg s I c).Has (y + dot I r fun i => x i - m i) := by
+  induction I with
+  | nil => intro c y h; simp only [sums, dot]; rwa [show y + 0 = y by grind]
+  | cons i I ih =>
+    intro c y h
+    simp only [sums, dot]
+    rw [show y + (r i * (x i - m i) + dot I r fun i => x i - m i) = y + r i * (x i + -m i) + dot I r fun i => x i - m i by grind]
+    exact ih (add_sound h (mul_sound (hr i) (add_sound (hx i) (neg_sound (hm i)))))
+
+theorem narrow_sound {w : Tools K} {I : List ι} {z : Slope ι K} {arg : ι → Slope ι K} {x m : ι → K} {y c : K} (hz : z.Good I y c fun i => x i - m i)
+    (hx : ∀ i, (arg i).v.Has (x i)) (hm : ∀ i, (arg i).c.Has (m i)) : (narrow w I z arg).Has y := by
   unfold narrow
   split
   · exact hz.v
   next s e =>
   refine common_sound hz.v ?_
-  obtain ⟨q, hq, e⟩ := hz.s s e
-  rw [show y = c + q * (x + -m) by grind]
-  exact add_sound hz.c (mul_sound hq (add_sound ha.v (neg_sound ha.c)))
+  obtain ⟨r, hr, e⟩ := hz.s s e
+  rw [show y = c + dot I r fun i => x i - m i by grind]
+  exact sums_sound hr hx hm I hz.c
 
 /-! ### Where there is a value
 
@@ -1269,15 +1341,15 @@ Of a number below 0 the library takes the root for 0, if it is close to 0. So th
 else follows: where the walk has an answer, no divisor is 0, and no logarithm is asked for a number that has none. -/
 
 /-- No root of a number below 0. -/
-def Expr.Roots (f : Functions K) (x : K) : Expr K → Prop
-  | .arg | .num _ => True
+def Expr.Roots (f : Functions K) (x : ι → K) : Expr ι K → Prop
+  | .arg _ | .num _ => True
   | .neg a | .abs a | .square a => a.Roots f x
   | .add a b | .sub a b | .mul a b | .min a b | .max a b | .div a b => a.Roots f x ∧ b.Roots f x
   | .fn g a => a.Roots f x ∧ (g = .sqrt → 0 ≤ a.value f x)
 
-theorem defined_roots {f : Functions K} {x : K} (t : Expr K) : t.Defined f x → t.Roots f x := by
+theorem defined_roots {f : Functions K} {x : ι → K} (t : Expr ι K) : t.Defined f x → t.Roots f x := by
   induction t with
-  | arg | num _ => exact fun h => h
+  | arg _ | num _ => exact fun h => h
   | neg a ih | abs a ih | square a ih => exact ih
   | add a b iha ihb | sub a b iha ihb | mul a b iha ihb | min a b iha ihb | max a b iha ihb => exact fun h => ⟨iha h.1, ihb h.2⟩
   | div a b iha ihb => exact fun h => ⟨iha h.1, ihb h.2.1⟩
@@ -1293,10 +1365,10 @@ theorem on_of {w : Tools K} {g : Fn} {x z : Box K} {t : K} (ht : x.Has t) (h : f
     · cases h
 
 /-- The value alone, at any place of the piece. -/
-theorem value_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : Slope K} {x : K} (ha : arg.v.Has x) (t : Expr K) :
-    ∀ {z : Slope K}, t.Roots f x → walk w arg t = some z → t.Defined f x ∧ z.v.Has (t.value f x) := by
+theorem value_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : ι → Slope ι K} {x : ι → K} (ha : ∀ i, (arg i).v.Has (x i)) (t : Expr ι K) :
+    ∀ {z : Slope ι K}, t.Roots f x → walk w arg t = some z → t.Defined f x ∧ z.v.Has (t.value f x) := by
   induction t with
-  | arg => intro z _ h; cases h; exact ⟨trivial, ha⟩
+  | arg i => intro z _ h; cases h; exact ⟨trivial, ha i⟩
   | num y => intro z _ h; cases h; exact ⟨trivial, hw.num y⟩
   | neg a ih | abs a ih | square a ih =>
     intro z d h
@@ -1337,10 +1409,10 @@ theorem value_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right 
     exact ⟨⟨i.1, on⟩, function_sound r hw i.2 on hv⟩
 
 /-- If there is a slope, then there is a value in m. -/
-theorem slope_defined {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : Slope K} {m : K} (ha : arg.v.Has m) (t : Expr K) :
-    ∀ {z : Slope K} {s : Box K}, walk w arg t = some z → z.s = some s → t.Defined f m := by
+theorem slope_defined {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : ι → Slope ι K} {m : ι → K} (ha : ∀ i, (arg i).v.Has (m i)) (t : Expr ι K) :
+    ∀ {z : Slope ι K} {s : ι → Box K}, walk w arg t = some z → z.s = some s → t.Defined f m := by
   induction t with
-  | arg | num _ => intros; trivial
+  | arg _ | num _ => intros; trivial
   | neg a ih | abs a ih | square a ih =>
     intro z s h e
     simp only [walk, Option.map_eq_some_iff] at h
@@ -1371,47 +1443,53 @@ theorem slope_defined {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Righ
     have i := ih h e1
     have V := (value_sound r hw ha a (defined_roots a i) h).2
     refine ⟨i, on_of V hv fun q => ?_⟩
+    have e := all_some e default
     rw [q] at e
     simp only [slopeFn] at e
     split at e
     · cases e
     · have := V.1; grind
 
-/-- The argument on the piece from A to B, with the place M. -/
-def argument (w : Tools K) (A B M : K) : Slope K := ⟨⟨(w.num A).lo, (w.num B).hi⟩, w.num M, some ⟨1, 1⟩⟩
+/-- x is a place of the piece from A to B. -/
+def Within (A B x : ι → K) : Prop := ∀ i, A i ≤ x i ∧ x i ≤ B i
 
-theorem argument_has {f : Functions K} {w : Tools K} (hw : w.Right f) {A B M x : K} (hx : A ≤ x ∧ x ≤ B) : (argument w A B M).v.Has x :=
-  ⟨Std.le_trans (hw.num A).1 hx.1, Std.le_trans hx.2 (hw.num B).2⟩
+/-- The arguments on the piece from A to B, with the place M. -/
+noncomputable def argument (w : Tools K) (A B M : ι → K) (i : ι) : Slope ι K :=
+  ⟨⟨(w.num (A i)).lo, (w.num (B i)).hi⟩, w.num (M i), some fun j => if j = i then ⟨1, 1⟩ else ⟨0, 0⟩⟩
 
-theorem argument_good {f : Functions K} {w : Tools K} (hw : w.Right f) {A B M x : K} (hx : A ≤ x ∧ x ≤ B) (hm : A ≤ M ∧ M ≤ B) :
-    (argument w A B M).Good x M (x - M) := by
-  refine ⟨argument_has hw hx, argument_has hw hm, hw.num M, fun s e => ?_⟩
+theorem argument_has {f : Functions K} {w : Tools K} (hw : w.Right f) {A B M x : ι → K} (hx : Within A B x) (i : ι) : (argument w A B M i).v.Has (x i) :=
+  ⟨Std.le_trans (hw.num (A i)).1 (hx i).1, Std.le_trans (hx i).2 (hw.num (B i)).2⟩
+
+theorem argument_good {f : Functions K} {w : Tools K} (hw : w.Right f) {I : List ι} (hI : Whole I) {A B M x : ι → K} (hx : Within A B x) (hm : Within A B M) (i : ι) :
+    (argument w A B M i).Good I (x i) (M i) fun i => x i - M i := by
+  refine ⟨argument_has hw hx i, argument_has hw hm i, hw.num (M i), fun s e => ?_⟩
   cases e
-  exact ⟨1, by constructor <;> dsimp only <;> grind, by grind⟩
+  refine ⟨fun j => if j = i then 1 else 0, fun j => ?_, by rw [dot_unit hI.1 (hI.2 i)]⟩
+  dsimp only
+  split <;> constructor <;> dsimp only <;> grind
 
 /-- The narrower box too, with no condition on m. -/
-theorem narrow_right {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {A B M x : K} (hx : A ≤ x ∧ x ≤ B) (hm : A ≤ M ∧ M ≤ B) {e : Expr K}
-    {z : Slope K} (h : walk w (argument w A B M) e = some z) (ro : e.Roots f x) : (narrow w z (argument w A B M)).Has (e.value f x) := by
+theorem narrow_right {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {I : List ι} (hI : Whole I) {A B M x : ι → K} (hx : Within A B x) (hm : Within A B M) {e : Expr ι K}
+    {z : Slope ι K} (h : walk w (argument w A B M) e = some z) (ro : e.Roots f x) : (narrow w I z (argument w A B M)).Has (e.value f x) := by
   have v := value_sound r hw (argument_has hw hx) e ro h
   cases q : z.s with
   | none => unfold narrow; rw [q]; exact v.2
   | some s =>
-    have ga := argument_good hw hx hm
-    exact narrow_sound (walk_sound r hw ga e v.1 (slope_defined r hw (argument_has hw hm) e h q) h) ga
+    exact narrow_sound (walk_sound r hw (argument_good hw hI hx hm) e v.1 (slope_defined r hw (argument_has hw hm) e h q) h) (argument_has hw hx) fun i => hw.num (M i)
 
 /-! ### Functions that test their argument -/
 
 /-- What a run of F may compute: a number, or after rtest L R of a number one of two others. -/
-inductive Prog (K : Type)
-  | ret (e : Expr K)
-  | test (L R : K) (e : Expr K) (left right : Prog K)
+inductive Prog (ι K : Type)
+  | ret (e : Expr ι K)
+  | test (L R : K) (e : Expr ι K) (left right : Prog ι K)
 
 /-- y is a value of F x: each test may get either answer, if it is right. -/
-def Prog.Gives (f : Functions K) (x y : K) : Prog K → Prop
+def Prog.Gives (f : Functions K) (x : ι → K) (y : K) : Prog ι K → Prop
   | .ret e => e.Defined f x ∧ y = e.value f x
   | .test L R e p q => e.Defined f x ∧ (e.value f x < R ∧ p.Gives f x y ∨ L < e.value f x ∧ q.Gives f x y)
 
-def Prog.Roots (f : Functions K) (x : K) : Prog K → Prop
+def Prog.Roots (f : Functions K) (x : ι → K) : Prog ι K → Prop
   | .ret e => e.Roots f x
   | .test L R e p q => e.Roots f x ∧ (e.value f x < R → p.Roots f x) ∧ (L < e.value f x → q.Roots f x)
 
@@ -1429,9 +1507,9 @@ noncomputable def say (w : Tools K) (L R : K) (v : Box K) : Say :=
 noncomputable def sayArg (A B L R : K) : Say := ⟨decide (B < R), decide (L < A), decide (A < R), decide (L < B)⟩
 
 /-- `box_tells` and `box_answers`: first by the values alone; with the slopes if that is not enough. -/
-noncomputable def says (w : Tools K) (A B M L R : K) (e : Expr K) (enough : Say → Bool) : Option Say :=
+noncomputable def says (w : Tools K) (I : List ι) (A B M : ι → K) (L R : K) (e : Expr ι K) (enough : Say → Bool) : Option Say :=
   (walk w (argument w A B M) e).map fun z =>
-    if enough (say w L R z.v) then say w L R z.v else say w L R (narrow w z (argument w A B M))
+    if enough (say w L R z.v) then say w L R z.v else say w L R (narrow w I z (argument w A B M))
 
 structure Say.Right (s : Say) (L R v : K) : Prop where
   left : s.left = true → v < R
@@ -1449,62 +1527,64 @@ def told (s : Say) : Bool := s.left || s.right
 def plain (s : Say) : Bool := s.left && !s.someRight || s.right && !s.someLeft || s.left && s.right
 
 /-- `answers_on`: what is known of a test in F. -/
-noncomputable def answers (w : Tools K) (A B M L R : K) : Expr K → Option Say
-  | .arg => some (sayArg A B L R)
-  | e => says w A B M L R e plain
+noncomputable def answers (w : Tools K) (I : List ι) (A B M : ι → K) (L R : K) : Expr ι K → Option Say
+  | .arg i => some (sayArg (A i) (B i) L R)
+  | e => says w I A B M L R e plain
 
-theorem says_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {A B M L R : K} {e : Expr K} {n : Say → Bool} (hm : A ≤ M ∧ M ≤ B) {s : Say}
-    (h : says w A B M L R e n = some s) {x : K} (hx : A ≤ x ∧ x ≤ B) (ro : e.Roots f x) : e.Defined f x ∧ s.Right L R (e.value f x) := by
+theorem says_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {I : List ι} (hI : Whole I) {A B M : ι → K} {L R : K} {e : Expr ι K} {n : Say → Bool} (hm : Within A B M) {s : Say}
+    (h : says w I A B M L R e n = some s) {x : ι → K} (hx : Within A B x) (ro : e.Roots f x) : e.Defined f x ∧ s.Right L R (e.value f x) := by
   simp only [says, Option.map_eq_some_iff] at h
   obtain ⟨z, h, t⟩ := h
   have v := value_sound r hw (argument_has hw hx) e ro h
   refine ⟨v.1, ?_⟩
   split at t <;> cases t
   · exact say_right hw v.2
-  · exact say_right hw (narrow_right r hw hx hm h ro)
+  · exact say_right hw (narrow_right r hw hI hx hm h ro)
 
-theorem answers_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {A B M L R : K} {e : Expr K} (hm : A ≤ M ∧ M ≤ B) {s : Say}
-    (h : answers w A B M L R e = some s) {x : K} (hx : A ≤ x ∧ x ≤ B) (ro : e.Roots f x) : e.Defined f x ∧ s.Right L R (e.value f x) := by
+theorem answers_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {I : List ι} (hI : Whole I) {A B M : ι → K} {L R : K} {e : Expr ι K} (hm : Within A B M) {s : Say}
+    (h : answers w I A B M L R e = some s) {x : ι → K} (hx : Within A B x) (ro : e.Roots f x) : e.Defined f x ∧ s.Right L R (e.value f x) := by
   unfold answers at h
   split at h
-  · cases h
+  next i =>
+    cases h
+    have := hx i
     refine ⟨trivial, ?_⟩
     constructor <;> simp only [sayArg, Expr.value, decide_eq_true_eq, decide_eq_false_iff_not] <;> intro q <;> grind
-  · exact says_sound r hw hm h hx ro
+  · exact says_sound r hw hI hm h hx ro
 
 /-- `code_of_all`: 1 F x < R for all x, 2 F x > L for all x, 3 both, 0 neither, 4 nothing known. An answer of a test that may be right for some x
 is tried. 1 if one that is right for all x says 1, 6 if only another one does; 2 if all that are tried do. -/
-noncomputable def code (w : Tools K) (A B M L R : K) : Prog K → Nat
-  | .ret e => match says w A B M L R e told with
+noncomputable def code (w : Tools K) (I : List ι) (A B M : ι → K) (L R : K) : Prog ι K → Nat
+  | .ret e => match says w I A B M L R e told with
     | some s => s.left.toNat + 2 * s.right.toNat
     | none => 4
-  | .test l r e p q => match answers w A B M l r e with
+  | .test l r e p q => match answers w I A B M l r e with
     | none => 4
     | some s =>
-      if s.left = true ∧ s.someRight = false then code w A B M L R p
-      else if s.right = true ∧ s.someLeft = false then code w A B M L R q
+      if s.left = true ∧ s.someRight = false then code w I A B M L R p
+      else if s.right = true ∧ s.someLeft = false then code w I A B M L R q
       else if s.left = true ∨ s.right = true then
-        let i := code w A B M L R p
-        let j := code w A B M L R q
+        let i := code w I A B M L R p
+        let j := code w I A B M L R q
         if i = 1 ∧ s.left = true then 1 else if j = 1 ∧ s.right = true then 1
         else if i = 1 ∨ i = 6 ∨ j = 1 ∨ j = 6 then 6
         else if (i = 2 ∨ i = 3) ∧ (j = 2 ∨ j = 3) then 2 else 0
       else 4
 
 /-- F has a value for x, and all are above L. -/
-def Above (f : Functions K) (F : Prog K) (L x : K) : Prop := (∃ y, F.Gives f x y) ∧ ∀ y, F.Gives f x y → L < y
+def Above (f : Functions K) (F : Prog ι K) (L : K) (x : ι → K) : Prop := (∃ y, F.Gives f x y) ∧ ∀ y, F.Gives f x y → L < y
 
-theorem code_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {A B M L R : K} (hm : A ≤ M ∧ M ≤ B) {x : K} (hx : A ≤ x ∧ x ≤ B) (F : Prog K) :
-    F.Roots f x → ((code w A B M L R F = 2 ∨ code w A B M L R F = 3) → Above f F L x) ∧
-      ((code w A B M L R F = 1 ∨ code w A B M L R F = 3) → ∃ y, F.Gives f x y ∧ y < R) := by
+theorem code_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {I : List ι} (hI : Whole I) {A B M : ι → K} {L R : K} (hm : Within A B M) {x : ι → K} (hx : Within A B x) (F : Prog ι K) :
+    F.Roots f x → ((code w I A B M L R F = 2 ∨ code w I A B M L R F = 3) → Above f F L x) ∧
+      ((code w I A B M L R F = 1 ∨ code w I A B M L R F = 3) → ∃ y, F.Gives f x y ∧ y < R) := by
   induction F with
   | ret e =>
     intro ro
     simp only [code]
-    cases t : says w A B M L R e told with
+    cases t : says w I A B M L R e told with
     | none => simp
     | some s =>
-      have ⟨d, q⟩ := says_sound r hw hm t hx ro
+      have ⟨d, q⟩ := says_sound r hw hI hm t hx ro
       obtain ⟨a, b, c, c'⟩ := s
       constructor
       · intro c
@@ -1516,10 +1596,10 @@ theorem code_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
   | test l u e p q ihp ihq =>
     intro ro
     simp only [code]
-    cases t : answers w A B M l u e with
+    cases t : answers w I A B M l u e with
     | none => simp
     | some s =>
-      have ⟨d, g⟩ := answers_sound r hw hm t hx ro.1
+      have ⟨d, g⟩ := answers_sound r hw hI hm t hx ro.1
       dsimp only
       split
       next c =>
@@ -1576,52 +1656,82 @@ theorem code_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
 
 /-! ### `pieces`: everywhere, or except_at T -/
 
-/-- The tools may be others on each piece, as the library takes more bits for short ones. `none` is the error that nothing is decided. -/
-noncomputable def pieces (w : K → K → Nat → Tools K) (L R : K) (F : Prog K) : Nat → K → K → Option (Option K)
+/-- x with y in place of the argument i. -/
+noncomputable def set (x : ι → K) (i : ι) (y : K) : ι → K := fun j => if j = i then y else x j
+/-- The corners of a piece. -/
+noncomputable def corners (A B : ι → K) : List ι → List (ι → K)
+  | [] => [A]
+  | i :: I => corners A B I ++ (corners A B I).map fun x => set x i (B i)
+noncomputable def middle (A B : ι → K) : ι → K := fun i => (A i + B i) / 2
+
+theorem corners_within {A B : ι → K} (o : ∀ i, A i ≤ B i) (I : List ι) : ∀ T ∈ corners A B I, Within A B T := by
+  induction I with
+  | nil => intro T h i; simp only [corners, List.mem_singleton] at h; subst h; have := o i; constructor <;> grind
+  | cons i I ih =>
+    intro T h
+    simp only [corners, List.mem_append, List.mem_map] at h
+    rcases h with h | ⟨x, h, rfl⟩
+    · exact ih T h
+    · intro j
+      have := ih x h j
+      have := o j
+      unfold set; split
+      next e => subst e; constructor <;> grind
+      · assumption
+
+/-- The tools may be others on each piece, as the library takes more bits for short ones; and `which` may choose the argument whose interval is cut
+as it likes. `none` is the error that nothing is decided. -/
+noncomputable def pieces (w : (ι → K) → (ι → K) → Nat → Tools K) (which : (ι → K) → (ι → K) → Nat → ι) (I : List ι) (L R : K) (F : Prog ι K) :
+    Nat → (ι → K) → (ι → K) → Option (Option (ι → K))
   | n, A, B =>
-    let c := code (w A B n) A B ((A + B) / 2) L R F
+    let c := code (w A B n) I A B (middle A B) L R F
     if c = 2 ∨ c = 3 then some none
     else if c = 1 then some (some A)
-    else if c = 6 ∧ code (w A B n) A A ((A + A) / 2) L R F = 1 then some (some A)
-    else if c = 6 ∧ code (w A B n) B B ((B + B) / 2) L R F = 1 then some (some B)
-    else match n with
-      | 0 => none
-      | n + 1 => match pieces w L R F n A ((A + B) / 2) with
-        | some none => pieces w L R F n ((A + B) / 2) B
-        | e => e
+    else match (if c = 6 then (corners A B I).find? fun T => code (w A B n) I T T (middle T T) L R F = 1 else none) with
+      | some T => some (some T)
+      | none => match n with
+        | 0 => none
+        | n + 1 =>
+          let i := which A B n
+          match pieces w which I L R F n A (set B i ((A i + B i) / 2)) with
+          | some none => pieces w which I L R F n (set A i ((A i + B i) / 2)) B
+          | e => e
 
-/-- above_on [A, B] F L Tol with R = L + Tol: `everywhere` is right for every x, and at T there is a value below R. -/
-theorem pieces_sound {f : Functions K} (r : f.Right) {w : K → K → Nat → Tools K} (hw : ∀ A B n, (w A B n).Right f) {L R : K} {F : Prog K} (n : Nat) :
-    ∀ {A B : K}, A ≤ B → (∀ x, A ≤ x ∧ x ≤ B → F.Roots f x) → ∀ {e : Option K}, pieces w L R F n A B = some e →
+/-- above_in with R = L + Tol: `everywhere` is right for every x, and in T there is a value below R. above_on is the case of one argument. -/
+theorem pieces_sound {f : Functions K} (r : f.Right) {w : (ι → K) → (ι → K) → Nat → Tools K} (hw : ∀ A B n, (w A B n).Right f) {which : (ι → K) → (ι → K) → Nat → ι}
+    {I : List ι} (hI : Whole I) {L R : K} {F : Prog ι K} (n : Nat) :
+    ∀ {A B : ι → K}, (∀ i, A i ≤ B i) → (∀ x, Within A B x → F.Roots f x) → ∀ {e : Option (ι → K)}, pieces w which I L R F n A B = some e →
       match e with
-      | none => ∀ x, A ≤ x ∧ x ≤ B → Above f F L x
-      | some T => (A ≤ T ∧ T ≤ B) ∧ ∃ y, F.Gives f T y ∧ y < R := by
-  have start : ∀ (n : Nat) {A B : K}, A ≤ B → (∀ x, A ≤ x ∧ x ≤ B → F.Roots f x) → ∀ {e : Option K} {rest : Option (Option K)},
-      (if code (w A B n) A B ((A + B) / 2) L R F = 2 ∨ code (w A B n) A B ((A + B) / 2) L R F = 3 then some none
-        else if code (w A B n) A B ((A + B) / 2) L R F = 1 then some (some A)
-        else if code (w A B n) A B ((A + B) / 2) L R F = 6 ∧ code (w A B n) A A ((A + A) / 2) L R F = 1 then some (some A)
-        else if code (w A B n) A B ((A + B) / 2) L R F = 6 ∧ code (w A B n) B B ((B + B) / 2) L R F = 1 then some (some B)
-        else rest) = some e →
+      | none => ∀ x, Within A B x → Above f F L x
+      | some T => Within A B T ∧ ∃ y, F.Gives f T y ∧ y < R := by
+  have mid : ∀ {A B : ι → K}, (∀ i, A i ≤ B i) → Within A B (middle A B) := by
+    intro A B o i; have := o i; unfold middle; constructor <;> grind
+  have start : ∀ (n : Nat) {A B : ι → K}, (∀ i, A i ≤ B i) → (∀ x, Within A B x → F.Roots f x) → ∀ {e : Option (ι → K)} {rest : Option (Option (ι → K))},
+      (if code (w A B n) I A B (middle A B) L R F = 2 ∨ code (w A B n) I A B (middle A B) L R F = 3 then some none
+        else if code (w A B n) I A B (middle A B) L R F = 1 then some (some A)
+        else match (if code (w A B n) I A B (middle A B) L R F = 6 then (corners A B I).find? fun T => code (w A B n) I T T (middle T T) L R F = 1 else none) with
+          | some T => some (some T)
+          | none => rest) = some e →
       (match e with
-        | none => ∀ x, A ≤ x ∧ x ≤ B → Above f F L x
-        | some T => (A ≤ T ∧ T ≤ B) ∧ ∃ y, F.Gives f T y ∧ y < R) ∨ rest = some e := by
+        | none => ∀ x, Within A B x → Above f F L x
+        | some T => Within A B T ∧ ∃ y, F.Gives f T y ∧ y < R) ∨ rest = some e := by
     intro n A B o ro e rest h
-    have s := fun {x} (hx : A ≤ x ∧ x ≤ B) =>
-      code_sound r (hw A B n) (A := A) (B := B) (M := (A + B) / 2) (L := L) (R := R) (by constructor <;> grind) hx F (ro x hx)
-    have hA : A ≤ A ∧ A ≤ B := by constructor <;> grind
-    have hB : A ≤ B ∧ B ≤ B := by constructor <;> grind
+    have s := fun {x} (hx : Within A B x) => code_sound r (hw A B n) hI (A := A) (B := B) (M := middle A B) (L := L) (R := R) (mid o) hx F (ro x hx)
+    have hA : Within A B A := fun i => by have := o i; constructor <;> grind
     split at h
     next c => cases h; exact .inl fun x hx => (s hx).1 c
     split at h
     next c => cases h; exact .inl ⟨hA, (s hA).2 (.inl c)⟩
     split at h
-    next c =>
+    next T q =>
       cases h
-      exact .inl ⟨hA, (code_sound r (hw A B n) (A := A) (B := A) (M := (A + A) / 2) (L := L) (R := R) (by constructor <;> grind) (x := A) (by constructor <;> grind) F (ro A hA)).2 (.inl c.2)⟩
-    split at h
-    next c =>
-      cases h
-      exact .inl ⟨hB, (code_sound r (hw A B n) (A := B) (B := B) (M := (B + B) / 2) (L := L) (R := R) (by constructor <;> grind) (x := B) (by constructor <;> grind) F (ro B hB)).2 (.inl c.2)⟩
+      split at q
+      · have hT := corners_within o I T (List.mem_of_find?_eq_some q)
+        have c := List.find?_some q
+        simp only [decide_eq_true_eq] at c
+        exact .inl ⟨hT, (code_sound r (hw A B n) hI (A := T) (B := T) (M := middle T T) (L := L) (R := R) (mid fun i => by grind) (x := T)
+          (fun i => by constructor <;> grind) F (ro T hT)).2 (.inl c)⟩
+      · cases q
     · exact .inr h
   induction n with
   | zero =>
@@ -1635,9 +1745,15 @@ theorem pieces_sound {f : Functions K} (r : f.Right) {w : K → K → Nat → To
     unfold pieces at h
     rcases start (n + 1) o ro h with g | h
     · exact g
-    have left := fun {e} => ih (A := A) (B := (A + B) / 2) (by grind) (fun x hx => ro x (by constructor <;> grind)) (e := e)
-    have right := fun {e} => ih (A := (A + B) / 2) (B := B) (by grind) (fun x hx => ro x (by constructor <;> grind)) (e := e)
     dsimp only at h
+    generalize which A B n = i at h
+    have oi := o i
+    have inl : ∀ {x}, Within A (set B i ((A i + B i) / 2)) x → Within A B x := by
+      intro x hx j; have := hx j; have := o j; unfold set at *; split at * <;> constructor <;> grind
+    have inr : ∀ {x}, Within (set A i ((A i + B i) / 2)) B x → Within A B x := by
+      intro x hx j; have := hx j; have := o j; unfold set at *; split at * <;> constructor <;> grind
+    have left := fun {e} => ih (A := A) (B := set B i ((A i + B i) / 2)) (fun j => by have := o j; unfold set; split <;> grind) (fun x hx => ro x (inl hx)) (e := e)
+    have right := fun {e} => ih (A := set A i ((A i + B i) / 2)) (B := B) (fun j => by have := o j; unfold set; split <;> grind) (fun x hx => ro x (inr hx)) (e := e)
     split at h
     next q =>
       have l := left q
@@ -1645,15 +1761,15 @@ theorem pieces_sound {f : Functions K} (r : f.Right) {w : K → K → Nat → To
       cases e with
       | none =>
         intro x hx
-        rcases Std.le_total (a := x) (b := (A + B) / 2) with c | c
-        · exact l x ⟨hx.1, c⟩
-        · exact u x ⟨c, hx.2⟩
-      | some T => exact ⟨by have := u.1; constructor <;> grind, u.2⟩
+        rcases Std.le_total (a := x i) (b := (A i + B i) / 2) with c | c
+        · exact l x fun j => by have := hx j; unfold set; split <;> constructor <;> grind
+        · exact u x fun j => by have := hx j; unfold set; split <;> constructor <;> grind
+      | some T => exact ⟨inr u.1, u.2⟩
     next q =>
       have l := left h
       cases e with
       | none => exact absurd h q
-      | some T => exact ⟨by have := l.1; constructor <;> grind, l.2⟩
+      | some T => exact ⟨inl l.1, l.2⟩
 
 /-! ### The least value -/
 
@@ -1668,13 +1784,16 @@ structure Part (K : Type) where
   B : K
   M : K
 
+/-- `least` is for functions of one number. -/
+abbrev at1 (x : K) : Unit → K := fun _ => x
+
 /-- `box_ends` and `ends_of_all`. -/
-noncomputable def ends (w : Tools K) (P : Part K) : Prog K → Option (Ends K)
-  | .ret e => (walk w (argument w P.A P.B P.M) e).map fun z =>
-      ⟨(narrow w z (argument w P.A P.B P.M)).lo, z.c.hi, match z.s with
-        | some s => if 0 ≤ s.lo then 1 else if s.hi ≤ 0 then -1 else 0
+noncomputable def ends (w : Tools K) (P : Part K) : Prog Unit K → Option (Ends K)
+  | .ret e => (walk w (argument w (at1 P.A) (at1 P.B) (at1 P.M)) e).map fun z =>
+      ⟨(narrow w [()] z (argument w (at1 P.A) (at1 P.B) (at1 P.M))).lo, z.c.hi, match z.s with
+        | some s => if 0 ≤ (s ()).lo then 1 else if (s ()).hi ≤ 0 then -1 else 0
         | none => 0⟩
-  | .test l r e p q => match answers w P.A P.B P.M l r e with
+  | .test l r e p q => match answers w [()] (at1 P.A) (at1 P.B) (at1 P.M) l r e with
     | none => none
     | some s =>
       if s.left = true ∧ s.someRight = false then ends w P p
@@ -1686,11 +1805,11 @@ noncomputable def ends (w : Tools K) (P : Part K) : Prog K → Option (Ends K)
       else none
 
 /-- The value of c in the place m, whether there is a slope or not. -/
-theorem place_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : Slope K} {m : K} (hv : arg.v.Has m) (hc : arg.c.Has m) (t : Expr K) :
-    ∀ {z : Slope K}, t.Defined f m → walk w arg t = some z → z.c.Has (t.value f m) := by
-  have V := fun (t : Expr K) {z : Slope K} (d : t.Defined f m) (h : walk w arg t = some z) => (value_sound r hw hv t (defined_roots t d) h).2
+theorem place_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {arg : ι → Slope ι K} {m : ι → K} (hv : ∀ i, (arg i).v.Has (m i)) (hc : ∀ i, (arg i).c.Has (m i)) (t : Expr ι K) :
+    ∀ {z : Slope ι K}, t.Defined f m → walk w arg t = some z → z.c.Has (t.value f m) := by
+  have V := fun (t : Expr ι K) {z : Slope ι K} (d : t.Defined f m) (h : walk w arg t = some z) => (value_sound r hw hv t (defined_roots t d) h).2
   induction t with
-  | arg => intro z _ h; cases h; exact hc
+  | arg i => intro z _ h; cases h; exact hc i
   | num y => intro z _ h; cases h; exact hw.num y
   | neg a ih | abs a ih | square a ih =>
     intro z d h
@@ -1730,33 +1849,37 @@ theorem place_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right 
     | none => exact function_sound r hw (V a d.1 h) d.2 hv
     | some c => exact function_sound r hw (ih d.1 h) d.2 e
 
-/-- What `ends` says of the part is right. -/
-structure Ends.Right (E : Ends K) (f : Functions K) (F : Prog K) (P : Part K) : Prop where
-  lo : ∀ x, P.A ≤ x ∧ x ≤ P.B → ∀ y, F.Gives f x y → E.lo ≤ y
-  hi : ∀ y, F.Gives f P.M y → y ≤ E.hi
-  value : F.Roots f P.M → ∃ y, F.Gives f P.M y
-  right : F.Roots f P.M → 0 < E.side → ∀ x, P.M ≤ x ∧ x ≤ P.B → ∀ y, F.Gives f x y → ∃ y', F.Gives f P.M y' ∧ y' ≤ y
-  left : F.Roots f P.M → E.side < 0 → ∀ x, P.A ≤ x ∧ x ≤ P.M → ∀ y, F.Gives f x y → ∃ y', F.Gives f P.M y' ∧ y' ≤ y
+theorem whole1 : Whole [()] := ⟨by simp, by simp⟩
+theorem within1 {A B x : K} (h : A ≤ x ∧ x ≤ B) : Within (at1 A) (at1 B) (at1 x) := fun _ => h
 
-theorem ends_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {P : Part K} (hm : P.A ≤ P.M ∧ P.M ≤ P.B) (F : Prog K) :
+/-- What `ends` says of the part is right. -/
+structure Ends.Right (E : Ends K) (f : Functions K) (F : Prog Unit K) (P : Part K) : Prop where
+  lo : ∀ x, P.A ≤ x ∧ x ≤ P.B → ∀ y, F.Gives f (at1 x) y → E.lo ≤ y
+  hi : ∀ y, F.Gives f (at1 P.M) y → y ≤ E.hi
+  value : F.Roots f (at1 P.M) → ∃ y, F.Gives f (at1 P.M) y
+  right : F.Roots f (at1 P.M) → 0 < E.side → ∀ x, P.M ≤ x ∧ x ≤ P.B → ∀ y, F.Gives f (at1 x) y → ∃ y', F.Gives f (at1 P.M) y' ∧ y' ≤ y
+  left : F.Roots f (at1 P.M) → E.side < 0 → ∀ x, P.A ≤ x ∧ x ≤ P.M → ∀ y, F.Gives f (at1 x) y → ∃ y', F.Gives f (at1 P.M) y' ∧ y' ≤ y
+
+theorem ends_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f) {P : Part K} (hm : P.A ≤ P.M ∧ P.M ≤ P.B) (F : Prog Unit K) :
     ∀ {E : Ends K}, ends w P F = some E → E.Right f F P := by
   induction F with
   | ret e =>
     intro E h
     simp only [ends, Option.map_eq_some_iff] at h
     obtain ⟨z, h, rfl⟩ := h
-    have hM := argument_has hw (M := P.M) hm
-    have steep : ∀ s, z.s = some s → ∀ x, P.A ≤ x ∧ x ≤ P.B → e.Defined f x → e.Defined f P.M ∧ Steep s (e.value f x) (e.value f P.M) (x - P.M) := by
+    have hM := argument_has hw (M := at1 P.M) (within1 hm)
+    have steep : ∀ s, z.s = some s → ∀ x, P.A ≤ x ∧ x ≤ P.B → e.Defined f (at1 x) → e.Defined f (at1 P.M) ∧ ∃ t, (s ()).Has t ∧ e.value f (at1 x) - e.value f (at1 P.M) = t * (x - P.M) := by
       intro s q x hx d
       have dM := slope_defined r hw hM e h q
-      exact ⟨dM, (walk_sound r hw (argument_good hw hx hm) e d dM h).s s q⟩
+      obtain ⟨t, ht, e1⟩ := (walk_sound r hw (argument_good hw whole1 (within1 hx) (within1 hm)) e d dM h).s s q
+      exact ⟨dM, t (), ht (), by rw [e1]; simp only [dot]; grind⟩
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · intro x hx y hy
       rw [hy.2]
-      exact (narrow_right r hw hx hm h (defined_roots e hy.1)).1
+      exact (narrow_right r hw whole1 (within1 hx) (within1 hm) h (defined_roots e hy.1)).1
     · intro y hy
       rw [hy.2]
-      exact (place_sound r hw hM (hw.num P.M) e hy.1 h).2
+      exact (place_sound r hw hM (fun _ => hw.num P.M) e hy.1 h).2
     · intro ro
       exact ⟨_, (value_sound r hw hM e ro h).1, rfl⟩
     · intro _ side x hx y hy
@@ -1788,12 +1911,12 @@ theorem ends_sound {f : Functions K} (r : f.Right) {w : Tools K} (hw : w.Right f
   | test l u e p q ihp ihq =>
     intro E h
     simp only [ends] at h
-    cases t : answers w P.A P.B P.M l u e with
+    cases t : answers w [()] (at1 P.A) (at1 P.B) (at1 P.M) l u e with
     | none => rw [t] at h; cases h
     | some s =>
       rw [t] at h
       dsimp only at h
-      have g := fun {x} (hx : P.A ≤ x ∧ x ≤ P.B) (ro : e.Roots f x) => answers_sound r hw hm t hx ro
+      have g := fun {x} (hx : P.A ≤ x ∧ x ≤ P.B) (ro : e.Roots f (at1 x)) => answers_sound r hw whole1 (within1 hm) t (within1 hx) ro
       split at h
       next c =>
         have i := ihp h
@@ -1920,7 +2043,7 @@ noncomputable def level (ask : Part K → Option (K × K) → Option (Ends K)) (
     level ask Eps n (t.2.flatMap fun (P, E) => halve Eps t.1 P E) t.1
 
 section search
-variable (f : Functions K) (F : Prog K) (A B Eps : K)
+variable (f : Functions K) (F : Prog Unit K) (A B Eps : K)
 
 /-- A part of [A, B]. -/
 def In (P : Part K) : Prop := A ≤ P.A ∧ P.A ≤ P.M ∧ P.M ≤ P.B ∧ P.B ≤ B
@@ -1928,18 +2051,18 @@ def In (P : Part K) : Prop := A ≤ P.A ∧ P.A ≤ P.M ∧ P.M ≤ P.B ∧ P.B 
 /-- U is a place T in [A, B] with a value that is at most H. -/
 def Found : Option (K × K) → Prop
   | none => True
-  | some (H, T) => (A ≤ T ∧ T ≤ B) ∧ ∃ y, F.Gives f T y ∧ y ≤ H
+  | some (H, T) => (A ≤ T ∧ T ≤ B) ∧ ∃ y, F.Gives f (at1 T) y ∧ y ≤ H
 
 /-- y is no more than Eps below the value found, -/
 def Near (U : Option (K × K)) (y : K) : Prop := ∃ H T, U = some (H, T) ∧ H - Eps ≤ y
 /-- or a part has one that is no larger. -/
-def InPart (P : Part K) (y : K) : Prop := ∃ x y', (P.A ≤ x ∧ x ≤ P.B) ∧ F.Gives f x y' ∧ y' ≤ y
+def InPart (P : Part K) (y : K) : Prop := ∃ x y', (P.A ≤ x ∧ x ≤ P.B) ∧ F.Gives f (at1 x) y' ∧ y' ≤ y
 
 /-- U' is as good as U or better. -/
 def Better (U U' : Option (K × K)) : Prop := ∀ H T, U = some (H, T) → ∃ H' T', U' = some (H', T') ∧ H' ≤ H
 end search
 
-variable {f : Functions K} {F : Prog K} {A B Eps : K}
+variable {f : Functions K} {F : Prog Unit K} {A B Eps : K}
 
 theorem near_better {U U' : Option (K × K)} {y : K} (b : Better U U') (h : Near Eps U y) : Near Eps U' y := by
   obtain ⟨H, T, e, l⟩ := h
@@ -1953,10 +2076,10 @@ theorem better_trans {U V W : Option (K × K)} (a : Better U V) (b : Better V W)
   exact ⟨H2, T2, e2, by grind⟩
 
 /-- What is asked of `ask`: `ends_sound` gives it for every choice of the tools. -/
-def Honest (f : Functions K) (F : Prog K) (ask : Part K → Option (K × K) → Option (Ends K)) : Prop :=
+def Honest (f : Functions K) (F : Prog Unit K) (ask : Part K → Option (K × K) → Option (Ends K)) : Prop :=
   ∀ P U E, P.A ≤ P.M ∧ P.M ≤ P.B → ask P U = some E → E.Right f F P
 
-theorem tried_sound {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f x) :
+theorem tried_sound {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f (at1 x)) :
     ∀ (Ps : List (Part K)) (U : Option (K × K)), (∀ P ∈ Ps, In A B P) → Found f F A B U →
       Found f F A B (tried ask Ps U).1 ∧ Better U (tried ask Ps U).1 ∧
       (tried ask Ps U).2.map Prod.fst = Ps ∧ ∀ q ∈ (tried ask Ps U).2, ∀ E, q.2 = some E → E.Right f F q.1 := by
@@ -2001,7 +2124,7 @@ theorem tried_sound {ask : Part K → Option (K × K) → Option (Ends K)} (ha :
     · exact good E' e
     · exact i.2.2.2 q hq E' e
 
-theorem halve_sound {U : Option (K × K)} {P : Part K} {E : Option (Ends K)} (hP : In A B P) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f x)
+theorem halve_sound {U : Option (K × K)} {P : Part K} {E : Option (Ends K)} (hP : In A B P) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f (at1 x))
     (g : ∀ e, E = some e → e.Right f F P) :
     (∀ Q ∈ halve Eps U P E, In A B Q) ∧ ∀ y, InPart f F P y → Near Eps U y ∨ ∃ Q ∈ halve Eps U P E, InPart f F Q y := by
   obtain ⟨p1, p2, p3, p4⟩ := hP
@@ -2056,7 +2179,7 @@ theorem halve_sound {U : Option (K × K)} {P : Part K} {E : Option (Ends K)} (hP
       · exact ⟨_, List.mem_cons_self, ⟨x, y', ⟨hx.1, s⟩, hy, l⟩⟩
       · exact ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl), ⟨x, y', ⟨s, hx.2⟩, hy, l⟩⟩
 
-theorem level_sound {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f x) (n : Nat) :
+theorem level_sound {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f (at1 x)) (n : Nat) :
     ∀ (Ps : List (Part K)) (U V : Option (K × K)), (∀ P ∈ Ps, In A B P) → Found f F A B U → level ask Eps n Ps U = some V →
       Found f F A B V ∧ Better U V ∧ ∀ P ∈ Ps, ∀ y, InPart f F P y → Near Eps V y := by
   have nil : ∀ {U V : Option (K × K)}, Found f F A B U → some U = some V →
@@ -2099,9 +2222,9 @@ theorem level_sound {ask : Part K → Option (K × K) → Option (Ends K)} (ha :
       · exact i.2.2 Q' (List.mem_flatMap.mpr ⟨q, hq, h1⟩) y h2
 
 /-- `least_on [A, B] F Eps Lo T`, where Lo = H - Eps: Lo is not above any value of F there, and one in T is at most Lo + Eps. -/
-theorem least_on_right {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f x) {n : Nat}
+theorem least_on_right {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f (at1 x)) {n : Nat}
     {H T : K} (o : A ≤ B) (h : level ask Eps n [⟨A, B, (A + B) / 2⟩] none = some (some (H, T))) :
-    (∀ x, A ≤ x ∧ x ≤ B → ∀ y, F.Gives f x y → H - Eps ≤ y) ∧ (A ≤ T ∧ T ≤ B) ∧ ∃ y, F.Gives f T y ∧ y ≤ H := by
+    (∀ x, A ≤ x ∧ x ≤ B → ∀ y, F.Gives f (at1 x) y → H - Eps ≤ y) ∧ (A ≤ T ∧ T ≤ B) ∧ ∃ y, F.Gives f (at1 T) y ∧ y ≤ H := by
   have s := level_sound ha ro n _ none _ (by
     intro P hP; simp only [List.mem_singleton] at hP; rw [hP]; exact ⟨by grind, by grind, by grind, by grind⟩) trivial h
   refine ⟨?_, s.1⟩
@@ -2111,9 +2234,9 @@ theorem least_on_right {ask : Part K → Option (K × K) → Option (Ends K)} (h
   exact l
 
 /-- So H - Eps / 2, which `least` gives to `limit`, is no further than Eps / 2 from the least value v. -/
-theorem least_right {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f x) {n : Nat}
+theorem least_right {ask : Part K → Option (K × K) → Option (Ends K)} (ha : Honest f F ask) (ro : ∀ x, A ≤ x ∧ x ≤ B → F.Roots f (at1 x)) {n : Nat}
     {H T : K} (o : A ≤ B) (h : level ask Eps n [⟨A, B, (A + B) / 2⟩] none = some (some (H, T)))
-    {v : K} (taken : ∃ x, (A ≤ x ∧ x ≤ B) ∧ F.Gives f x v) (below : ∀ x, A ≤ x ∧ x ≤ B → ∀ y, F.Gives f x y → v ≤ y) :
+    {v : K} (taken : ∃ x, (A ≤ x ∧ x ≤ B) ∧ F.Gives f (at1 x) v) (below : ∀ x, A ≤ x ∧ x ≤ B → ∀ y, F.Gives f (at1 x) y → v ≤ y) :
     -(Eps / 2) ≤ v - (H - Eps + Eps / 2) ∧ v - (H - Eps + Eps / 2) ≤ Eps / 2 := by
   have s := least_on_right ha ro o h
   obtain ⟨x, hx, hv⟩ := taken
