@@ -1,0 +1,18 @@
+bowl: everywhere
+bowl at 0: except_in [-27/256, -13/128]
+saddle: everywhere
+saddle too much: except_in [-1, -9/32, 2015/2048]
+tested: except_in [1/16, 1]
+sure: everywhere
+below: except_in [0, 675/256]
+below 9: everywhere
+none: error: above_in: there is no interval
+one: everywhere
+points: everywhere
+wrong: error: above_in: an interval is [A, B] with A =< B
+different lengths: error: the function has no value
+a number that is not used: everywhere
+no value: error: above_in: not decided near 0.000000000000, 0.000000000000: the function has no value there, or the tolerance is too small
+20 places: except_in [1, 1]
+yes
+no

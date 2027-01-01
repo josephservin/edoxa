@@ -228,7 +228,7 @@ rtest L R X :- ( creal_tells L R X A -> A mod 2 = 1 ; X = made N, tested L R N B
 private type tested  rational -> rational -> creal_node -> int -> o.
 tested L R N A :- ( L >= R -> error "rtest: the first bound must be below the second" ; true ), graph_test (a\ offered L R N a) A.
 private type offered  rational -> rational -> creal_node -> int -> o.
-offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; once (piece V P Q C) -> told_on L R N V P Q C A ; graph_until compute N (told L R) A ).
+offered L R N A :- ( peek N Lo Hi, told L R Lo Hi A0 -> A = A0 ; once (piece Ss C) -> told_on L R N Ss C A ; graph_until compute N (told L R) A ).
 private type told  rational -> rational -> rational -> rational -> int -> o.
 told L R Lo Hi A :- A = ( if Hi < R then 1 else 0 ) + ( if Lo > L then 2 else 0 ), A > 0.
 -- surely_above X D Tol, where Tol > 0: it is proved that X > D. If this fails, X < D + Tol. surely_below X D Tol: X < D, or X > D - Tol
@@ -253,7 +253,7 @@ angle X Y = A :-
 -- enough, the piece is cut in two
 
 -- above_on [A, B] F D Tol E: everywhere: it is proved that F x > D for all x from A to B; or except_at T, where F T < D + Tol
-kind extent ::= everywhere | except_at rational.
+kind extent ::= everywhere | except_at rational | except_in (list rational).
 type above_on  list rational -> (creal -> creal) -> rational -> rational -> extent -> o.
 repeats above_on.
 above_on Ab F D Tol E :- on_all "above_on" Ab F D Tol E.
@@ -268,18 +268,54 @@ type surely_below_on  list rational -> (creal -> creal) -> rational -> rational 
 repeats surely_below_on.
 surely_below_on Ab F D Tol :- on_all "surely_below_on" Ab (x\ ~ (F x)) (~ D) Tol everywhere.
 
+-- The same for a function of several numbers: above_in [[A, B], [C, D], ...] F D Tol E, where F gets the list [X, Y, ...]; E is everywhere or
+-- except_in [T, U, ...]
+type above_in  list (list rational) -> (list creal -> creal) -> rational -> rational -> extent -> o.
+repeats above_in.
+above_in Abs F D Tol E :- on_box "above_in" Abs F D Tol Ts, extent_in Ts E.
+type below_in  list (list rational) -> (list creal -> creal) -> rational -> rational -> extent -> o.
+repeats below_in.
+below_in Abs F D Tol E :- on_box "below_in" Abs (xs\ ~ (F xs)) (~ D) Tol Ts, extent_in Ts E.
+type surely_above_in  list (list rational) -> (list creal -> creal) -> rational -> rational -> o.
+repeats surely_above_in.
+surely_above_in Abs F D Tol :- on_box "surely_above_in" Abs F D Tol [].
+type surely_below_in  list (list rational) -> (list creal -> creal) -> rational -> rational -> o.
+repeats surely_below_in.
+surely_below_in Abs F D Tol :- on_box "surely_below_in" Abs (xs\ ~ (F xs)) (~ D) Tol [].
+private type extent_in  list rational -> extent -> o.
+extent_in Ts E :- ( Ts = [] -> E0 = everywhere ; E0 = except_in Ts ), E = E0.
+
 private type on_all  string -> list rational -> (creal -> creal) -> rational -> rational -> extent -> o.
 repeats on_all.
-on_all Name Ab F D Tol E :-
-    ( Ab = [A, B], A =< B -> true ; error (Name ^ no_interval) ), surely_order Name Tol,
-    V = new_argument argument, applied F V G, pieces Name F V G D (D + Tol) A B 0 (60 + 2 * places_of Tol) E0, E = E0.
+on_all Name Ab F D Tol E :- on_box Name [Ab] (of_one F) D Tol Ts, ( Ts = [T] -> E0 = except_at T ; E0 = everywhere ), E = E0.
+private func of_one  (creal -> creal) -> list creal -> creal.
+repeats of_one.
+of_one F [X] = F X.
+-- The place that was found; or [], everywhere
+private type on_box  string -> list (list rational) -> (list creal -> creal) -> rational -> rational -> list rational -> o.
+repeats on_box.
+on_box Name Abs F D Tol Ts :-
+    ( Abs = [] -> error (Name ^ ": there is no interval") ; true ), surely_order Name Tol, spans_of Name Abs Ss,
+    applied F (arguments Ss) G, Many = count_of Ss 0,
+    pieces Name F G D (D + Tol) Ss 0 Many ((60 + 2 * places_of Tol) * Many) 0 _ Ts0, Ts = Ts0.
+-- An argument V of F, and the piece from A to B
+private kind span ::= span creal_node rational rational.
+private type spans_of  string -> list (list rational) -> list span -> o.
+spans_of Name Abs Ss :-
+    ( Abs = [Ab | Rest] -> ( Ab = [A, B], A =< B -> Ss = [span (new_argument argument) A B | Ss1] ; error (Name ^ no_interval) ), spans_of Name Rest Ss1 ; Ss = [] ).
+private func arguments  list span -> list creal.
+arguments [] = [].
+arguments [span V _ _ | Ss] = [made V | arguments Ss].
+private func count_of  list span -> int -> int.
+count_of [] N = N.
+count_of [_ | Ss] N = count_of Ss (N + 1).
 extern runtime {
     private func new_argument  formula -> creal_node = "edoxa_node_argument".
-    -- box_tells N V A B L R M Bits Code K: for all numbers V from A to B: 1 N < R, 2 N > L, 3 both, 0 neither, 4 nothing; or 5: K has to be computed before.
-    -- M: a place between for the slopes
-    private type box_tells  creal_node -> creal_node -> rational -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_tells".
-    -- box_answers: the same for rtest L R N. 1, 2: only this answer is right, for all V; 3 both are, for all; 6 the 1 is for all, the 2 perhaps for some; 7 the other way round
-    private type box_answers  creal_node -> creal_node -> rational -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_answers".
+    -- box_tells N Ss L R Bits Code K W: for all numbers of the spans: 1 N < R, 2 N > L, 3 both, 0 neither, 4 nothing; or 5: K has to be computed before.
+    -- W: the span to be cut, if there are several, or ~1
+    private type box_tells  creal_node -> list span -> rational -> rational -> int -> int -> creal_node -> int -> o = "edoxa_node_box_tells".
+    -- box_answers: the same for rtest L R N. 1, 2: only this answer is right, for all; 3 both are, for all; 6 the 1 is for all, the 2 perhaps for some; 7 the other way round
+    private type box_answers  creal_node -> list span -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_answers".
     -- box_ends N V A B M Bits Code Lo Hi W S K: N >= Lo for all V from A to B; for V = M it is =< Hi, and known up to W. S = 1: nowhere
     -- smaller on the right of M than in M; ~1: on the left; 0: not known. Code 0, or 4 or 5 as above
     private type box_ends  creal_node -> creal_node -> rational -> rational -> rational -> int -> int -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_ends".
@@ -299,83 +335,110 @@ too_wide = "the piece is too wide for a test".
 -- Certain: 1 if left is right for all numbers of the piece, 2 if right is, 3 both
 private func choice  int -> string.
 choice Certain = "both answers of a test may be right: " ^ int_to_string Certain.
--- The piece that a test in F is asked about: V stands for all numbers from P to Q. An answer that is right for some of them F may get there. So unless
+-- The piece that a test in F is asked about: each V stands for all numbers of its span. An answer that is right for some of them F may get there. So unless
 -- it is proved that one is wrong everywhere on the piece, both are tried: the channel holds those to be taken in this run, in the order of the tests
-private type piece  creal_node -> rational -> rational -> channel (list int) -> o.
+private type piece  list span -> channel (list int) -> o.
 
 private type member_of  list int -> int -> o.
 member_of [X | Xs] Y :- ( Y = X ; member_of Xs Y ).
 -- The graph of F V: the same for all pieces; or none, if F tests its argument. Then it is made for each piece
 private kind graph ::= graph creal_node | none | wide | both int.
-private type applied  (creal -> creal) -> creal_node -> graph -> o.
-applied F V G :- outcome (y\ y = F (made V)) R, ( R = value (made N) -> G = graph N ; G = none ).
+private type applied  (list creal -> creal) -> list creal -> graph -> o.
+applied F Xs G :- outcome (y\ y = F Xs) R, ( R = value (made N) -> G = graph N ; G = none ).
 private kind outcome ::= value creal | stopped string.
 private type outcome  (creal -> o) -> outcome -> o.
 outcome G R :-
     buffered 1 C, start ( G Y -> C ! value Y ; C ! stopped "the function has no value" ) H, await H Z,
     ( Z = finished -> C ? R ; Z = failed Why, R = stopped Why ).
-private type graph_on  string -> (creal -> creal) -> creal_node -> rational -> rational -> list int -> graph -> o.
-graph_on Name F V P Q As G :-
-    outcome (y\ (buffered 1 C, C ! As, (piece V P Q C => y = F (made V)))) R,
+private type graph_on  string -> (list creal -> creal) -> list span -> list int -> graph -> o.
+graph_on Name F Ss As G :-
+    outcome (y\ (buffered 1 C, C ! As, (piece Ss C => y = F (arguments Ss)))) R,
     ( R = value (made N) -> G = graph N
     ; R = stopped Why, member_of [1, 2, 3] Certain, Why = choice Certain -> G = both Certain
     ; R = stopped Why, Why = too_wide -> G = wide
     ; R = stopped Why, Why = no_value -> error (Name ^ ": the function may test its argument with rtest only")
     ; R = stopped Why, error Why ).
 
-private type tells_on  string -> creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> int -> o.
-tells_on Name N V P Q L R Bits Code :-
-    box_tells N V P Q L R ((P + Q) / 2) Bits K M,
-    ( K = 5 -> computed Name M Bits (k\ m\ box_tells N V P Q L R P Bits k m), tells_on Name N V P Q L R Bits Code ; Code = K ).
+private type tells_on  string -> creal_node -> list span -> rational -> rational -> int -> int -> int -> o.
+tells_on Name N Ss L R Bits Code W :-
+    box_tells N Ss L R Bits K M W0,
+    ( K = 5 -> computed Name M Bits (k\ m\ box_tells N Ss L R Bits k m _), tells_on Name N Ss L R Bits Code W ; Code = K, W = W0 ).
 -- M is computed for a walk with so many bits. Again is the same walk: it must not ask for M once more
 private type computed  string -> creal_node -> int -> (int -> creal_node -> o) -> o.
 computed Name M Bits Again :-
     outcome (y\ (_ = approximation (made M) (ratio 1 2 ^ Bits), y = made M)) O,
     ( O = stopped Why -> ( Why = no_value -> error (Name ^ ": the argument may not be used in limit, number, cut, inverse, rcons or rtail") ; error Why ) ; true ),
     once (Again K M1), ( K = 5, M1 = M -> error (Name ^ ": a number in the function cannot be computed") ; true ).
-private type told_on  rational -> rational -> creal_node -> creal_node -> rational -> rational -> channel (list int) -> int -> o.
-told_on L R N V P Q C A :-
-    answers_on N V P Q L R 64 K0, ( ( K0 = 0 ; K0 > 5 ), Q - P < ratio 1 (2 ^ 30) -> answers_on N V P Q L R 256 K ; K = K0 ),
+private type told_on  rational -> rational -> creal_node -> list span -> channel (list int) -> int -> o.
+told_on L R N Ss C A :-
+    answers_on N Ss L R 64 K0, ( ( K0 = 0 ; K0 > 5 ), short Ss -> answers_on N Ss L R 256 K ; K = K0 ),
     ( K >= 1, K =< 2 -> A = K
     ; ( K = 3, Certain = 3 ; K = 6, Certain = 1 ; K = 7, Certain = 2 ) -> C ? As, ( As = [A0 | Rest] -> A = A0, C ! Rest ; error (choice Certain) )
     ; error too_wide ).
-private type answers_on  creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> int -> o.
-answers_on N V P Q L R Bits Code :-
-    ( N = V -> Code = answers_between P Q L R ; box_answers N V P Q L R ((P + Q) / 2) Bits K M, answered N V P Q L R Bits K M Code ).
--- The argument itself is tested: then nothing is rounded, as a piece may begin or end just where an answer stops being right
+private type short  list span -> o.
+short Ss :- ( Ss = [span _ P Q | Rest] -> Q - P < ratio 1 (2 ^ 30), short Rest ; true ).
+private type answers_on  creal_node -> list span -> rational -> rational -> int -> int -> o.
+answers_on N Ss L R Bits Code :-
+    ( span_of N Ss P Q -> Code = answers_between P Q L R ; box_answers N Ss L R Bits K M, answered N Ss L R Bits K M Code ).
+private type span_of  creal_node -> list span -> rational -> rational -> o.
+span_of N [span V P0 Q0 | Ss] P Q :- ( N = V -> P = P0, Q = Q0 ; span_of N Ss P Q ).
+-- An argument itself is tested: then nothing is rounded, as a piece may begin or end just where an answer stops being right
 private func answers_between  rational -> rational -> rational -> rational -> int.
 answers_between P Q L R = ( if Q < R then ( if P > L then 3 else if Q =< L then 1 else 6 ) else if P > L then ( if P >= R then 2 else 7 ) else 0 ).
-private type answered  creal_node -> creal_node -> rational -> rational -> rational -> rational -> int -> int -> creal_node -> int -> o.
-answered N V P Q L R Bits K M Code :-
-    ( K = 5 -> computed "rtest" M Bits (k\ m\ box_answers N V P Q L R P Bits k m), answers_on N V P Q L R Bits Code ; Code = K ).
+private type answered  creal_node -> list span -> rational -> rational -> int -> int -> creal_node -> int -> o.
+answered N Ss L R Bits K M Code :-
+    ( K = 5 -> computed "rtest" M Bits (k\ m\ box_answers N Ss L R Bits k m), answers_on N Ss L R Bits Code ; Code = K ).
 
--- L = D, R = D + Tol. The first place from the left where F is below R is found
-private type pieces  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> int -> extent -> o.
+-- L = D, R = D + Tol. The first place from the left where F is below R is found, or []. The cuts are counted in Depth, for all Many arguments
+-- together, and the pieces in C
+private type pieces  string -> (list creal -> creal) -> graph -> rational -> rational -> list span -> int -> int -> int -> int -> int -> list rational -> o.
 repeats pieces.
-pieces Name F V G L R A B Depth Most E :-
-    Bits = bits_at Depth, K = code_on Name F V G L R A B Bits, M = (A + B) / 2,
-    ( ( K = 2 ; K = 3 ) -> E = everywhere
-    ; K = 1 -> E = except_at A
-    ; K = 6, ( code_on Name F V G L R A A Bits = 1 -> T = A ; code_on Name F V G L R B B Bits = 1, T = B ) -> E = except_at T
-    ; Depth >= Most -> undecided_near Name M
-    ; pieces Name F V G L R A M (Depth + 1) Most E1, ( E1 = everywhere -> pieces Name F V G L R M B (Depth + 1) Most E ; E = E1 ) ).
-private type undecided_near  string -> rational -> o.
-undecided_near Name M :-
-    error (Name ^ ": not decided near " ^ rational_to_decimal M 12 ^ ": the function has no value there, or the tolerance is too small").
-private func code_on  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> rational -> rational -> int -> int.
+pieces Name F G L R Ss Depth Many Most C C1 Ts :-
+    Bits = bits_at (Depth div Many), code_on Name F G L R Ss Bits K W,
+    ( ( K = 2 ; K = 3 ) -> Ts = [], C1 = C + 1
+    ; K = 1 -> Ts = lefts Ss, C1 = C + 1
+    ; K = 6, once (corner Ss Cs, code_on Name F G L R Cs Bits 1 _) -> Ts = lefts Cs, C1 = C + 1
+    ; Depth >= Most -> undecided_near Name (middles Ss)
+    ; C > 1000000 -> error (Name ^ ": more than 1000000 pieces near " ^ shown (middles Ss) ^ ": there are too many arguments, or the tolerance is too small")
+    ; cut_in Ss ( if W < 0 then widest Ss 0 0 0 else W ) Ss1 Ss2, pieces Name F G L R Ss1 (Depth + 1) Many Most C C2 Ts1,
+      ( Ts1 = [] -> pieces Name F G L R Ss2 (Depth + 1) Many Most C2 C1 Ts ; Ts = Ts1, C1 = C2 ) ).
+-- The corners of a piece, as pieces that are a point: an answer of a test that is right for some of its numbers mostly is so in a corner
+private type corner  list span -> list span -> o.
+corner [] [].
+corner [span V A B | Ss] [span V T T | Ts] :- ( T = A ; A < B, T = B ), corner Ss Ts.
+private func lefts  list span -> list rational.
+lefts [] = [].
+lefts [span _ A _ | Ss] = [A | lefts Ss].
+private func middles  list span -> list rational.
+middles [] = [].
+middles [span _ A B | Ss] = [(A + B) / 2 | middles Ss].
+private type cut_in  list span -> int -> list span -> list span -> o.
+cut_in [S | Ss] W Ls Rs :-
+    ( W = 0 -> S = span V A B, M = (A + B) / 2, Ls = [span V A M | Ss], Rs = [span V M B | Ss]
+    ; cut_in Ss (W - 1) Ls1 Rs1, Ls = [S | Ls1], Rs = [S | Rs1] ).
+-- widest Ss I W J: the longest span, where the spans before number I were at most W long, and J is the one of these
+private func widest  list span -> int -> rational -> int -> int.
+widest Ss I W J = N :- ( Ss = [span _ A B | Rest] -> ( B - A > W -> N = widest Rest (I + 1) (B - A) I ; N = widest Rest (I + 1) W J ) ; N = J ).
+private func shown  list rational -> string.
+shown [] = "".
+shown [T | Ts] = ( if Ts = [] then rational_to_decimal T 12 else rational_to_decimal T 12 ^ ", " ^ shown Ts ).
+private type undecided_near  string -> list rational -> o.
+undecided_near Name Ts :-
+    error (Name ^ ": not decided near " ^ shown Ts ^ ": the function has no value there, or the tolerance is too small").
+private type code_on  string -> (list creal -> creal) -> graph -> rational -> rational -> list span -> int -> int -> int -> o.
 repeats code_on.
-code_on Name F V G L R A B Bits = K :-
-    ( G = graph N -> tells_on Name N V A B L R Bits K ; K = code_of_all Name F V L R A B Bits [] ).
+code_on Name F G L R Ss Bits K W :-
+    ( G = graph N -> tells_on Name N Ss L R Bits K0 W ; K0 = code_of_all Name F L R Ss Bits [], W = ~ 1 ), K = K0.
 -- After the answers As. With both answers of the next test: 1 if one that is right everywhere says so, 2 if both do;
--- and 6 if one says so that is right for some numbers at most: then the ends are tried by themselves
-private func code_of_all  string -> (creal -> creal) -> creal_node -> rational -> rational -> rational -> rational -> int -> list int -> int.
+-- and 6 if one says so that is right for some numbers at most: then the corners are tried by themselves
+private func code_of_all  string -> (list creal -> creal) -> rational -> rational -> list span -> int -> list int -> int.
 repeats code_of_all.
-code_of_all Name F V L R A B Bits As = K :-
-    graph_on Name F V A B As G,
-    ( G = graph N -> tells_on Name N V A B L R Bits K
-    ; G = both Certain -> K1 = code_of_all Name F V L R A B Bits (followed As 1),
+code_of_all Name F L R Ss Bits As = K :-
+    graph_on Name F Ss As G,
+    ( G = graph N -> tells_on Name N Ss L R Bits K _
+    ; G = both Certain -> K1 = code_of_all Name F L R Ss Bits (followed As 1),
         ( K1 = 1, Certain mod 2 = 1 -> K = 1
-        ; K2 = code_of_all Name F V L R A B Bits (followed As 2),
+        ; K2 = code_of_all Name F L R Ss Bits (followed As 2),
           ( K2 = 1, Certain >= 2 -> K = 1
           ; ( K1 = 1 ; K1 = 6 ; K2 = 1 ; K2 = 6 ) -> K = 6
           ; K1 >= 2, K1 =< 3, K2 >= 2, K2 =< 3 -> K = 2
@@ -413,7 +476,7 @@ least_within Name F V G Ab Eps = creal_ratio (Lo + Eps / 2) :- least_of Name F V
 private type on_one  string -> list rational -> (creal -> creal) -> rational -> creal_node -> graph -> o.
 repeats on_one.
 on_one Name Ab F Tol V G :-
-    ( Ab = [A, B], A =< B -> true ; error (Name ^ no_interval) ), surely_order Name Tol, V = new_argument argument, applied F V G.
+    ( Ab = [A, B], A =< B -> true ; error (Name ^ no_interval) ), surely_order Name Tol, V = new_argument argument, applied (of_one F) [made V] G.
 
 -- The piece from A to B, and the place M in it that is tried
 private kind part ::= part rational rational rational.
@@ -428,7 +491,7 @@ private type level  string -> (creal -> creal) -> creal_node -> graph -> rationa
 repeats level.
 level Name F V G Eps Ps U Bits Most U1 :-
     ( Ps = [] -> U1 = U
-    ; Ps = [part A B _ | _], Most =< 0 -> undecided_near Name ((A + B) / 2)
+    ; Ps = [part A B _ | _], Most =< 0 -> undecided_near Name [(A + B) / 2]
     ; Ps = [part A _ _ | _], count Ps 0 > 100000 -> error (Name ^ ": more than 100000 pieces near " ^ rational_to_decimal A 12 ^ ": the function is too flat there for this tolerance")
     ; tried Name F V G Eps Ps U Bits U2 Bits2 Tried, halves Eps U2 Tried Next, level Name F V G Eps Next U2 Bits2 (Most - 1) U1 ).
 private func count  list part -> int -> int.
@@ -467,7 +530,7 @@ ends_of_graph Name N V (part A B M) Bits = E :-
 private func ends_of_all  string -> (creal -> creal) -> creal_node -> part -> int -> list int -> ends.
 repeats ends_of_all.
 ends_of_all Name F V (part A B M) Bits As = E :-
-    graph_on Name F V A B As G,
+    graph_on Name (of_one F) [span V A B] As G,
     ( G = graph N -> E = ends_of_graph Name N V (part A B M) Bits
     ; G = both _, ends_of_all Name F V (part A B M) Bits (followed As 1) = ends Lo Hi W _, ends_of_all Name F V (part A B M) Bits (followed As 2) = ends Lo1 Hi1 W1 _ ->
         E = ends (min Lo Lo1) (max Hi Hi1) (max W W1) 0

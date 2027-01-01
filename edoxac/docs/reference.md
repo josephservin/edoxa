@@ -3026,6 +3026,7 @@ below_on [0, 1] (x\ x * (1 - x)) (249 / 1000) (1 / 10000) E1,  print E1, nl     
 | `above_on [A, B] F D Tol E` | E is `everywhere`: it is proved that F x > D for all x from A to B; or `except_at T`, where F T < D + Tol |
 | `below_on [A, B] F D Tol E` | the same for F x < D, and F T > D - Tol |
 | `surely_above_on [A, B] F D Tol`, `surely_below_on` | the same as conditions: they hold if E is `everywhere` |
+| `above_in [[A, B], [C, D], ...] F D Tol E`, `below_in`, `surely_above_in`, `surely_below_in` | the same for a function of several numbers, for all x from A to B, all y from C to D, and so on. F gets the list of them, and E is `everywhere` or `except_in [T, U, ...]` |
 | `least [A, B] F`, `greatest [A, B] F` | a `creal`: the least or the greatest value of F from A to B, to as many places as are asked for |
 | `least_on [A, B] F Eps Lo T` | F x >= Lo for all x from A to B, and F T =< Lo + Eps |
 | `greatest_on [A, B] F Eps Hi T` | F x =< Hi for all x, and F T >= Hi - Eps |
@@ -3047,7 +3048,9 @@ A, B, D, Tol, Eps, Lo, Hi and T are `rational`, A =< B, Tol > 0 and Eps > 0. F i
 - **Not for every F.** If F is almost constant around its least value, too many pieces may be needed, and there is an error after 100,000 of them: as for `sin x ^ 2 + cos x ^ 2`, or x^2 - x^2, which are constant, but the intervals do not show it. There `least_on` with a larger Eps may help. That T is a
   place where F is nearly least does not say that the least value is taken near T, if it is nearly taken in two places.
 - F itself may contain `least` of another function, but not with the argument of F in it.
-- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle. That the answers of `above_on`, `least_on` and `least` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards; that the search ends is not.
+- **Several numbers.** F takes a list, as `bowl Xs = X ^ 2 + Y ^ 2 - X * Y :- Xs = [X, Y].`; then `above_in [[-1, 1], [-1, 1]] bowl (-1/100) (1/1000) E` gives `everywhere`. Always the interval that makes F most uncertain is cut in two, and the
+  place that is found is the first one that the search meets: neither the worst nor always the one with the least x. The number of pieces grows quickly with the number of arguments: two or three are realistic, and after a million pieces there is an error. `least` is for one number only.
+- `examples/robot_arm.edoxa` proves with it that a movement keeps clear of an obstacle, also if each joint is off by up to a tenth of a degree at any moment. That the answers of `above_on`, `least_on` and `least` are right is proved in Lean (`proofs/EdoxaProofs/Box.lean`), if the ends are rounded outwards; that the search ends is not. For several numbers the rules are tested, not yet proved.
 
 ### 14.20 Polynomials and their real roots
 

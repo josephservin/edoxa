@@ -802,7 +802,9 @@ EDOXA_FN edoxa_node_tells(edoxaTerm **a) {
 // ---- a function on all numbers of a piece ------------------------------------
 //
 // Var is a node with the formula argument, which has no value: the argument of a function that has been applied to it. A walk computes what
-// all nodes are for all numbers Var of a piece (box.h)
+// all nodes are for all numbers Var of a piece (box.h). There may be several such nodes, each with its own piece. Then a node has a slope
+// for each of them, all from the same place m: F x - F m is the sum of the s (x - m). The rules are those for one, slope by slope, for in
+// each rule F x - F m is the same sum of multiples of what the operands have
 namespace {
 // What depends on the kind of the ends. Less than 128 bits: 64
 box::Box boxOf(edoxaTerm *t, const box::End &) { return box::ofBall(shortBallOf(t)); } // of a rational or a ball
@@ -840,15 +842,40 @@ bool isNear(edoxaTerm *ball, const box::LongEnd &) { return ballErrorBits(ball) 
 template <class E> struct BoxWalk {
   using Box = box::BoxOf<E>;
   using Slope = box::Slope<E>;
-  Node *var, *missing = nullptr; // missing: a number that has to be computed first
-  bool slopes;                   // also those, and the values in the place m
+  std::vector<Node *> vars;
+  Node *missing = nullptr; // a number that has to be computed first
+  int64_t most = -1;       // of several arguments: the one whose piece makes Root most uncertain, if the slopes tell
+  bool slopes;             // also those, and the values in the place m
   std::unordered_map<Node *, Slope> known;
+  std::unordered_map<Node *, std::vector<Box>> more; // the slopes for the second argument and those after it; none for a number that is fixed
 
   // The argument is in [A, B], and m is C
-  BoxWalk(Node *V, edoxaTerm *A, edoxaTerm *B, edoxaTerm *C) : var(V), slopes(C) {
+  BoxWalk(Node *V, edoxaTerm *A, edoxaTerm *B, edoxaTerm *C) : vars{V}, slopes(C) {
     known.reserve(128);
     const E one = box::power(0, E{});
     known[V] = {{boxOf(A, E{}).lo, boxOf(B, E{}).hi}, C ? boxOf(C, E{}) : Box{}, {one, one}, false, slopes};
+  }
+  // The same for a list of terms span V A B. m is in the middle of all pieces
+  BoxWalk(edoxaTerm *spans, bool withSlopes) : slopes(withSlopes) {
+    known.reserve(128);
+    const E one = box::power(0, E{}), half = box::power(-1, E{});
+    for (edoxaTerm *t = deref(spans); t->arity == 2; t = deref(t->args()[1])) {
+      edoxaTerm *const s = deref(t->args()[0]);
+      Node *const V = nodeArg(deref(s->args()[0]));
+      const Box A = boxOf(deref(s->args()[1]), E{}), B = boxOf(deref(s->args()[2]), E{});
+      const Box unit = vars.empty() ? Box{one, one} : Box{};
+      known[V] = {{A.lo, B.hi}, slopes ? box::multiply(box::add(A, B), Box{half, half}) : Box{}, unit, false, slopes};
+      vars.push_back(V);
+    }
+    if (slopes && vars.size() > 1) {
+      for (size_t i = 0; i < vars.size(); i++) {
+        std::vector<Box> &m = more[vars[i]];
+        m.resize(vars.size() - 1);
+        if (i) {
+          m[i - 1] = {one, one};
+        }
+      }
+    }
   }
   // The box of a number without Var
   bool number(Node *N, Box &z) {
@@ -884,6 +911,14 @@ template <class E> struct BoxWalk {
     }
     edoxa_fatal("no operation of boxes");
   }
+  // The slope of the operand i for an argument after the first one
+  Slope withSlope(Slope x, Node *N, int32_t i, size_t argument) {
+    x.s = Box{};
+    if (!x.fixed) {
+      x.s = more.find(nodeArg(N->at(i)))->second[argument];
+    }
+    return x;
+  }
   bool compute(Node *N, Slope &z) {
     const Operation &O = N->operation();
     const char op = O.simple ? O.simple : O.first;
@@ -902,6 +937,16 @@ template <class E> struct BoxWalk {
           z.c = z.v; // m is a number of the piece too
         }
         z.known = x.known && y.known && box::slopeOf(op, same, x, y, z, z.s) && box::fits(z.s);
+        if (vars.size() > 1 && z.known) {
+          std::vector<Box> all(vars.size() - 1);
+          for (size_t i = 0; i < all.size() && z.known; i++) {
+            const Slope xi = withSlope(x, N, 0, i), yi = two && !same ? withSlope(y, N, 1, i) : xi;
+            z.known = box::slopeOf(op, same, xi, yi, z, all[i]) && box::fits(all[i]);
+          }
+          if (z.known) {
+            more[N] = std::move(all);
+          }
+        }
       }
     }
     return true;
@@ -938,7 +983,23 @@ template <class E> struct BoxWalk {
       }
     }
     z = known[Root];
-    box::narrow(z, known[var]);
+    if (vars.size() < 2) {
+      box::narrow(z, known[vars[0]]);
+    } else if (!z.fixed && z.known) {
+      Box sum = z.c;
+      E widest{};
+      for (size_t i = 0; i < vars.size(); i++) {
+        const Slope &x = known[vars[i]];
+        const Box part = box::multiply(i ? more[Root][i - 1] : z.s, box::add(x.v, box::minus(x.c)));
+        const E width = box::add(part.hi, box::minus(part.lo), true);
+        if (box::compare(width, widest) > 0) {
+          widest = width;
+          most = (int64_t)i;
+        }
+        sum = box::add(sum, part);
+      }
+      z.v = box::common(z.v, sum);
+    }
     return true;
   }
 };
@@ -949,15 +1010,16 @@ bool isLong(edoxaTerm *bits) {
   box::LongBits = p;
   return p > 64;
 }
-// As box_tells below, with the place m if C is not null; or as box_answers
-template <class E> int64_t boxTells(edoxaTerm **a, edoxaTerm *C, Node *&missing, bool answers) {
-  BoxWalk<E> W(nodeArg(a[1]), a[2], a[3], C);
+// As box_tells below; or as box_answers
+template <class E> int64_t boxTells(edoxaTerm **a, bool slopes, Node *&missing, int64_t &most, bool answers) {
+  BoxWalk<E> W(a[1], slopes);
   box::Slope<E> z;
   if (!W.run(nodeArg(a[0]), z)) {
     missing = W.missing;
     return missing ? 5 : 4;
   }
-  const box::BoxOf<E> L = boxOf(a[4], E{}), R = boxOf(a[5], E{});
+  most = W.most;
+  const box::BoxOf<E> L = boxOf(a[2], E{}), R = boxOf(a[3], E{});
   const int64_t code = (box::compare(z.v.hi, R.lo) < 0 ? 1 : 0) + (box::compare(z.v.lo, L.hi) > 0 ? 2 : 0);
   return !answers || code == 0 || code == 3            ? code
          : code == 1 && box::compare(z.v.hi, L.lo) > 0 ? 6
@@ -965,13 +1027,16 @@ template <class E> int64_t boxTells(edoxaTerm **a, edoxaTerm *C, Node *&missing,
                                                        : code;
 }
 int32_t tellsWith(edoxaTerm **a, bool answers) {
-  const bool far = isLong(a[7]);
+  const bool far = isLong(a[4]);
   Node *missing = nullptr;
-  int64_t code = far ? boxTells<box::LongEnd>(a, nullptr, missing, answers) : boxTells<box::End>(a, nullptr, missing, answers);
-  if (code == 0 || code > 5) {
-    code = far ? boxTells<box::LongEnd>(a, a[6], missing, answers) : boxTells<box::End>(a, a[6], missing, answers);
+  int64_t most = -1, code = 0;
+  for (const bool slopes : {false, true}) {
+    if (code == 0 || code > 5) {
+      code = far ? boxTells<box::LongEnd>(a, slopes, missing, most, answers) : boxTells<box::End>(a, slopes, missing, most, answers);
+    }
   }
-  return edoxa_unify(a[8], edoxa_int(code)) && edoxa_unify(a[9], (missing ? missing : nodeArg(a[0]))->term());
+  return edoxa_unify(a[5], edoxa_int(code)) && edoxa_unify(a[6], (missing ? missing : nodeArg(a[0]))->term()) &&
+         (answers || edoxa_unify(a[7], edoxa_int(most)));
 }
 template <class E> edoxaTerm *rationalEnd(const E &x) {
   if constexpr (std::is_same_v<E, box::End>) {
@@ -1005,11 +1070,11 @@ template <class E> bool boxEnds(edoxaTerm **a) {
          edoxa_unify(a[10], edoxa_int(slope)) && edoxa_unify(a[11], Root->term());
 }
 } // namespace
-// box_tells Root Var A B L R M Bits Code N: what is known of Root for all numbers Var in [A, B]: 1 Root < R, 2 Root > L, 3 both, 0 neither, 4 an
-// operation says nothing there. Or 5: first the number N, in which Var does not occur, or not so that it can be seen, has to be
-// asked for with 2^-Bits. M is a place in [A, B] for the slopes, which are only tried if the values alone do not tell
+// box_tells Root Spans L R Bits Code N W: what is known of Root for all numbers V in [A, B], for each span V A B of the list: 1 Root < R, 2 Root > L, 3 both,
+// 0 neither, 4 an operation says nothing there. Or 5: first the number N, in which no V occurs, or not so that it can be seen, has to be asked for with
+// 2^-Bits. The slopes are only tried if the values alone do not tell. W: of several spans the one to be cut in two, counted from 0; or -1, not known
 EDOXA_FN edoxa_node_box_tells(edoxaTerm **a) { return tellsWith(a, false); }
-// box_answers: the same for rtest L R Root. 1 and 2: this answer is right for all Var, and the other one for none. 3: both are right for all. 6: 1 is right for
+// box_answers: the same for rtest L R Root, without W. 1 and 2: this answer is right for all Var, and the other one for none. 3: both are right for all. 6: 1 is right for
 // all, and the other one may be for some; 7: the same with 2. 0, 4 and 5 as above
 EDOXA_FN edoxa_node_box_answers(edoxaTerm **a) { return tellsWith(a, true); }
 // box_ends Root Var A B M Bits Code Lo Hi W S N: Code 0: Root >= Lo for all Var in [A, B], and Root =< Hi for Var = M; W is how far Lo and Hi would be

@@ -1,0 +1,33 @@
+-- A function of several numbers on a whole box: above_in and the like (reference §14.19, PLAN.md "Whole intervals")
+module several_numbers_test.
+accumulate creals, processes.
+func bowl  list creal -> creal.
+bowl Xs = X ^ 2 + Y ^ 2 - X * Y :- Xs = [X, Y].
+func saddle  list creal -> creal.
+saddle Xs = X * Y + Y * Z + Z * X + 1 :- Xs = [X, Y, Z].
+func tested  list creal -> creal.
+tested Xs = ( if rtest 1 (11 / 10) (X + Y) then creal 1 else ~ 1 ) :- Xs = [X, Y].
+func sure  list creal -> creal.
+sure Xs = ( if rtest 1 (11 / 10) (X + Y) then 2 - X - Y else X + Y - 1 / 2 ) :- Xs = [X, Y].
+type t  string -> (extent -> o) -> o.
+t Name G :- start (sigma e\ (G e, print Name, print ": ", print e, nl)) H, await H Z, ( Z = failed Why -> print Name, print ": error: ", print Why, nl ; true ).
+type main  o.
+main :-
+  t "bowl" (e\ above_in [[~ 1, 1], [~ 1, 1]] bowl (~ 1 / 100) (1 / 1000) e),
+  t "bowl at 0" (e\ above_in [[~ 1, 1], [~ 1, 1]] (xs\ bowl xs + 1 / 10) (11 / 100) (1 / 1000) e),
+  t "saddle" (e\ above_in [[~ 1, 1], [~ 1, 1], [~ 1, 1]] saddle (~ 1 / 50) (1 / 1000) e),
+  t "saddle too much" (e\ above_in [[~ 1, 1], [~ 1, 1], [~ 1, 1]] saddle (1 / 50) (1 / 1000) e),
+  t "tested" (e\ above_in [[0, 1], [0, 1]] tested 0 (1 / 10) e),
+  t "sure" (e\ above_in [[0, 1], [0, 1]] sure 0 (1 / 10) e),
+  t "below" (e\ below_in [[0, 1], [0, 3]] bowl 7 (1 / 10) e),
+  t "below 9" (e\ below_in [[0, 1], [0, 3]] bowl (901 / 100) (1 / 1000) e),
+  t "none" (e\ above_in [] (_\ creal 1) 0 1 e),
+  t "one" (e\ above_in [[0, 1]] (xs\ creal 1) 0 1 e),
+  t "points" (e\ above_in [[1, 1], [2, 2]] bowl 2 (1 / 10) e),
+  t "wrong" (e\ above_in [[1, 1], [2, 1]] bowl 2 (1 / 10) e),
+  t "different lengths" (e\ above_in [[1, 1]] bowl 2 (1 / 10) e),
+  t "a number that is not used" (e\ above_in [[0, 1], [0, 1]] (xs\ sin 1) 0 1 e),
+  t "no value" (e\ above_in [[~ 1, 1], [0, 1]] (xs\ log (bowl xs)) (~ 100) 1 e),
+  t "20 places" (e\ above_in [[1, 2], [1, 2]] (xs\ bowl xs - 1) 0 (1 / 10 ^ 20) e),
+  ( surely_above_in [[0, 1], [0, 1]] bowl (~ 1 / 10) (1 / 100) -> print "yes" ; print "no" ), nl,
+  ( surely_below_in [[0, 1], [0, 1]] bowl (1 / 2) (1 / 100) -> print "yes" ; print "no" ), nl.

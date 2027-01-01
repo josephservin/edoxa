@@ -1562,7 +1562,7 @@ A whole request to `creal` with a new argument, from the graph to the digits, no
 
 ### Whole intervals: a function on all numbers from A to B
 
-*Status: designed 2026-12-31, asked for by the user after the robot arm (item 5 above), with a prototype that counts pieces ([pieces.py](dokumentation/prototypes/whole_intervals/pieces.py)). Steps 1 to 3 are built.*
+*Status: designed 2026-12-31, asked for by the user after the robot arm (item 5 above), with a prototype that counts pieces ([pieces.py](dokumentation/prototypes/whole_intervals/pieces.py)). Steps 1 to 4 are built.*
 
 **The aim.** To prove F x > D for *all* x from A to B, and to compute the least value of F there as a `creal`. So far a program can only ask about one number. The robot arm had to work out by hand how far it can move in a part of its way; for another function that is a new piece of mathematics each time, and a mistake in it is not noticed.
 
@@ -1629,6 +1629,13 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - **The proof found a mistake in steps 1 and 2.** Where a piece showed only one answer of an `rtest` to be right for all its numbers, only that one was followed, though the other one may be right for some of them. So `above_on [1/20, 1/5] F 0 (1/10)` said `everywhere` for F x = if rtest 0 (1/10) x then -1 else 1, and F (1/20) may be -1. Of 120 random functions with tests 9 had a wrong answer. Now an answer is left out only if it is proved wrong for the whole piece (`box_answers`, `answers_on`, `code_of_all`); if only such an answer gives a value below D + Tol, the two ends are tried by themselves. If the argument itself is tested, its bounds are compared without rounding.
    - A root whose argument may be a hair below 0 has no slope there: it counts as 0, and the rule for the slope would be another one.
 4. Several variables: `surely_above_on` with a list of intervals and F on a list. Then the arm can be proved clear though each joint is off by up to a tenth of a degree, which is what an engineer asks. The number of pieces grows quickly with the number of variables; two or three are realistic.
+   *Done* (reference §14.19) as `above_in`, `below_in`, `surely_above_in`, `surely_below_in`: names of their own, for F has another type. `spans` in `edoxac/lib/creals.edoxa`, `BoxWalk` in `edoxac/runtime/nodes.cc`; `edoxac/tests/several_numbers_test.edoxa`.
+   - One number is the case of a list with one interval: `above_on` uses the same code, with the same answers as before.
+   - A node has one slope for each argument, all from the middle of the box. The rules are those of step 2, slope by slope. The argument whose slope times its width is the largest is cut; without slopes the longest.
+   - Where an answer of a test is right for only some numbers of a piece, all its corners are tried, as the two ends were.
+   - The arm with both joints off by up to 1/10 degree at any moment: the two ways that are clear without errors are proved clear with them too, in a few hundredths of a second for all four. The other two are blocked without errors already.
+   - 216 random functions of two and three numbers, a third of them with tests, against all allowed values on a grid: none wrong; each deliberate mistake in the slopes was found.
+   - Left: the Lean proof for several slopes; `least` of several numbers.
 
 **Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), and finding all zeros of any function in an interval. The second is near: where the slope does not hold 0, F has at most one zero. It would make `inverse` prove what its caller answers for today.
 
