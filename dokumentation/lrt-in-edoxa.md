@@ -802,6 +802,18 @@ digits (greatest [0, 3] (x\ x * cos x)) 30
 
 That the bounds are right is proved as well. 30 places take 4 ms and 1,000 places 1.5 s, as whole programs.
 
+**All zeros.** The same walk finds every $x$ of $[A,B]$ with $F\,x=0$, and proves that there are no others:
+
+```prolog
+zeros [1/20, 1] (x\ sin (1 / x)) (1 / 1000)      -- 1/(6 pi), 1/(5 pi), ..., 1/pi
+```
+
+A slope as above belongs to the middle $m$ and one other place. If instead $m$ may be any place of the piece, the same rules yield an interval that holds $(F\,x-F\,y)/(x-y)$ for each two places. If $0$ is not in it, $F$ rises on the whole piece, or falls, and has at most one zero there; the signs at the two ends tell whether it has one. Then the zero is a `creal`, computed by `inverse`, which otherwise has to take the caller's word that $F$ rises or falls.
+
+No program can tell a function that touches $0$, such as $x^2$, from one that only comes close. So there is a second kind of answer: an interval, no longer than a given tolerance or a few of these side by side, of which nothing is known. Hence the list is always complete, but may have gaps in what it knows. Likewise a zero just outside $[A,B]$, by less than the tolerance, may be listed.
+
+It is proved in Lean (`Zeros.lean`) that each zero lies in an interval of the list, that each interval with a zero has exactly one, and that they do not overlap. The sign changes, so there is a zero: this step usually rests on the intermediate value theorem. Here it takes only nested intervals, since the slope bounds how fast $F$ changes.
+
 **Several numbers.** $F$ may take a list of numbers, each with its interval. Every number in the run then has one slope for each of them, and the interval that makes $F$ most uncertain is cut. An example is a robot arm with two links that turns past a round obstacle. For one way that is clear, this is proved in 0.2 ms. That it stays clear if each joint is off by up to $\frac1{10}$ degree at any moment is a statement about three numbers, and takes 0.8 ms. The cost grows quickly with the number of arguments, so two or three are realistic.
 
 **What it does not do.** $F$ may test its argument with `rtest` only, and may not use it inside of `limit`, `rcons` or `rtail`. So not every program of LRT can be asked. And where $F$ is almost constant around its least value, the intervals do not show it, and the search for that value gives up.

@@ -1639,8 +1639,16 @@ So it gets a walk of its own over the graph, not the runs of `creal`.
    - Proved in Lean: `proofs/EdoxaProofs/Box.lean` was generalised from one argument to any number, as the code was, so there is one proof for both. In every rule F x - F m is the same sum of multiples of the differences of the operands for all arguments (`steeps_two`).
      Which argument is cut does not matter for the answer. The proof found no mistake this time.
    - Left: `least` of several numbers.
+5. All zeros of F from A to B, built 2027-01-01: `zeros`, `zeros_on` (reference §14.19); `found` in `edoxac/lib/creals.edoxa`, `edoxa_node_box_way` in `edoxac/runtime/nodes.cc`; `edoxac/tests/zeros_test.edoxa`; `proofs/EdoxaProofs/Zeros.lean`.
+   - A piece has no zero if its box is above 0 or below it. It has at most one if F rises or falls on it. The slopes of step 2 do not show that, for they hold for the middle and one other place only. So the walk is run with a middle that may be any place of the piece; then the same
+     rules give a slope for each two places. With the signs at both ends known, there is one zero or none, and `inverse` computes it; what its caller has to answer for is proved then.
+   - Whether F touches 0 cannot be decided. So the answer has a second kind, `unclear P Q`, and the search always ends.
+   - A zero exactly on a cut is in neither half for certain, and cuts at 1/2 meet many of them (x^3 - x on [-1, 1]). So a cut is made where the sign of F is known, out of five places. At A and B the search may look beyond them, by up to Tol.
+   - Proved in Lean: every zero of F from A to B lies in an interval of the list; each `zero_at` has exactly one zero in its interval; they are in order and do not overlap. That there is a zero where the sign changes needs no theory of continuous functions, for the slope bounds how fast F
+     changes. Assumed: F gives one number for each x. That `inverse` finds it is not part of this proof.
+   - 360 random functions, a third of them with tests, against the changes of sign on a fine grid: 354 right with 297 zeros, 6 errors, each for a function that is 0 on a whole interval; none wrong. With the middle of step 2 in place of any place, wrong answers were found at once.
 
-**Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), and finding all zeros of any function in an interval. The second is near: where the slope does not hold 0, F has at most one zero. It would make `inverse` prove what its caller answers for today.
+**Not now:** integrals (with slopes alone, each digit costs about three times as much as the one before), `least` of several numbers, and the zeros of several functions of several numbers.
 
 **Checks.** Each answer `proved` against many points, and `except T` by computing F T; functions whose least value is known; deliberate mistakes in each rule for slopes; pieces on both sides of a corner of `min` and `abs`; the numbers of the prototype.
 

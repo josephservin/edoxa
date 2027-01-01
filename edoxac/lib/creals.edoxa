@@ -319,6 +319,8 @@ extern runtime {
     -- box_ends N V A B M Bits Code Lo Hi W S K: N >= Lo for all V from A to B; for V = M it is =< Hi, and known up to W. S = 1: nowhere
     -- smaller on the right of M than in M; ~1: on the left; 0: not known. Code 0, or 4 or 5 as above
     private type box_ends  creal_node -> creal_node -> rational -> rational -> rational -> int -> int -> rational -> rational -> rational -> int -> creal_node -> o = "edoxa_node_box_ends".
+    -- box_way N V A B Bits Code K: 1: N rises with V from A to B, 2 it falls, 0 not known; 4 or 5 as above
+    private type box_way  creal_node -> creal_node -> rational -> rational -> int -> int -> creal_node -> o = "edoxa_node_box_way".
 }
 private func no_interval  string.
 no_interval = ": an interval is [A, B] with A =< B".
@@ -547,6 +549,71 @@ halved Eps U (known_part (part A B M) E) Ps Ps1 :-
     ; E = ends _ _ _ S, S > 0, M < B -> Ps = [part A M A | Ps1]
     ; E = ends _ _ _ S, S < 0, A < M -> Ps = [part M B B | Ps1]
     ; C = ( if A < M, M < B then M else (A + B) / 2 ), Ps = [part A C ((A + C) / 2), part C B ((C + B) / 2) | Ps1] ).
+
+-- zeros_on [A, B] F Tol Zs: all zeros of F from A to B, from the left, if F gives one number for each x. zero_at X: there is exactly one zero in an
+-- interval around X, and F rises there, or falls. unclear P Q: in between nothing is known, and all pieces were cut down to Tol. A zero close to A or
+-- B may lie outside, by up to Tol. That none is missed, and that each is one, is proved in proofs/EdoxaProofs/Zeros.lean
+kind zero ::= zero_at creal | unclear rational rational.
+type zeros_on  list rational -> (creal -> creal) -> rational -> list zero -> o.
+repeats zeros_on.
+zeros_on Ab F Tol Zs :- zeros_of "zeros_on" Ab F Tol Zs.
+-- zeros [A, B] F Tol: the same, and an error if something is unclear
+func zeros  list rational -> (creal -> creal) -> rational -> list creal.
+repeats zeros.
+zeros Ab F Tol = Xs :- zeros_of "zeros" Ab F Tol Zs, all_clear Zs Xs.
+private type all_clear  list zero -> list creal -> o.
+all_clear Zs Xs :-
+    ( Zs = [zero_at X | Zs1] -> Xs = [X | Xs1], all_clear Zs1 Xs1
+    ; Zs = [unclear P Q | _] -> error ("zeros: not known from " ^ rational_to_decimal P 12 ^ " to " ^ rational_to_decimal Q 12 ^
+        ": the function may touch 0 there without crossing it, or cross it with the slope 0, or have no value, or zeros closer together than the tolerance")
+    ; Xs = [] ).
+-- An end P of a piece. Q is P; but if the sign of F in the end of the whole interval is not known, Q is a little outside. And the sign of F Q, or 0
+private kind place ::= place rational rational int.
+private type zeros_of  string -> list rational -> (creal -> creal) -> rational -> list zero -> o.
+repeats zeros_of.
+zeros_of Name Ab F Tol Zs :-
+    on_one Name Ab F Tol V G, Ab = [A, B], Bits = bits_at (places_of Tol),
+    found Name F V G Tol (outer Name F V G A (A - Tol) Bits) (outer Name F V G B (B + Tol) Bits) 0 0 _ [] Zs0, Zs = Zs0.
+private func outer  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> int -> place.
+repeats outer.
+outer Name F V G A A1 Bits = P :-
+    S = sign_on Name F V G A A Bits, ( S = 0 -> P = place A A1 (sign_on Name F V G A1 A1 Bits) ; P = place A A S ).
+-- The zeros from A to B, in front of Rest. C counts the pieces
+private type found  string -> (creal -> creal) -> creal_node -> graph -> rational -> place -> place -> int -> int -> int -> list zero -> list zero -> o.
+repeats found.
+found Name F V G Tol (place A A1 SA) (place B B1 SB) Depth C C1 Rest Zs :-
+    Bits = bits_at Depth,
+    ( sign_on Name F V G A B Bits \= 0 -> Zs = Rest, C1 = C + 1
+    ; SA \= 0, SB \= 0, is_steep Name F V G A1 B1 Bits -> C1 = C + 1, ( SA = SB -> Zs = Rest ; inverse [A1, B1] F (creal 0) X, Zs = [zero_at X | Rest] )
+    ; B - A =< Tol -> C1 = C + 1, ( Rest = [unclear B2 Q | Zs1], B2 = B -> Zs = [unclear A Q | Zs1] ; Zs = [unclear A B | Rest] )
+    ; C > 100000 -> error (Name ^ ": more than 100000 pieces near " ^ rational_to_decimal A 12 ^ ": the function has no value there, or is too close to 0 for this tolerance")
+    ; cut_at Name F V G A B Bits [1 / 2, 3 / 8, 5 / 8, 7 / 16, 9 / 16] M S,
+      found Name F V G Tol (place M M S) (place B B1 SB) (Depth + 1) C C2 Rest Zs1,
+      found Name F V G Tol (place A A1 SA) (place M M S) (Depth + 1) C2 C1 Zs1 Zs ).
+-- A place where the sign S of F is known, if one of these is: a zero on a cut would be in neither piece for certain
+private type cut_at  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> int -> list rational -> rational -> int -> o.
+repeats cut_at.
+cut_at Name F V G A B Bits Ts M S :-
+    ( Ts = [T | Ts1] -> M0 = A + (B - A) * T, S0 = sign_on Name F V G M0 M0 Bits, ( S0 \= 0 -> M = M0, S = S0 ; cut_at Name F V G A B Bits Ts1 M S )
+    ; M = (A + B) / 2, S = 0 ).
+-- The formula that F is from A to B: each test gets an answer that is right for all of them, and F gives one number, whichever it gets
+private func formula_on  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> list int -> graph.
+repeats formula_on.
+formula_on Name F V G A B As = G1 :-
+    ( G = graph _ -> G1 = G
+    ; graph_on Name (of_one F) [span V A B] As G0, ( G0 = both Certain -> G1 = formula_on Name F V G A B (followed As ( if Certain mod 2 = 1 then 1 else 2 )) ; G1 = G0 ) ).
+-- ~1: F is below 0 from A to B, 1: above, 0: not known
+private func sign_on  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> int -> int.
+repeats sign_on.
+sign_on Name F V G A B Bits = S :-
+    ( formula_on Name F V G A B [] = graph N, tells_on Name N [span V A B] 0 0 Bits K _, K >= 1, K =< 2 -> S = 2 * K - 3 ; S = 0 ).
+-- F rises from A to B, or falls
+private type is_steep  string -> (creal -> creal) -> creal_node -> graph -> rational -> rational -> int -> o.
+repeats is_steep.
+is_steep Name F V G A B Bits :- formula_on Name F V G A B [] = graph N, way_of Name N V A B Bits K, K >= 1, K =< 2.
+private type way_of  string -> creal_node -> creal_node -> rational -> rational -> int -> int -> o.
+way_of Name N V A B Bits Code :-
+    box_way N V A B Bits K M, ( K = 5 -> computed Name M Bits (k\ m\ box_way N V A B Bits k m), way_of Name N V A B Bits Code ; Code = K ).
 
 -- limit under its name among these
 func rlimit  (int -> creal) -> creal.

@@ -313,6 +313,16 @@ open Edoxa
 #print axioms Box.exact_of_errors
 #print axioms Box.pieces_ends
 #print axioms Box.formula_ends
+#print axioms Box.steep_right
+#print axioms Box.goes_up
+#print axioms Box.goes_down
+#print axioms Box.one_zero
+#print axioms Box.has_zero
+#print axioms Box.formulaOn_right
+#print axioms Box.sgn_right
+#print axioms Box.piece_right
+#print axioms Box.unclear_right
+#print axioms Box.zeros_right
 L
 out=$(lake env lean .lake/axioms.lean 2>/dev/null) || { echo "$out"; exit 1; }
 echo "$out"

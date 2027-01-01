@@ -1,0 +1,28 @@
+x^3 - x, zeros on the cuts: -1.00000000000000000000 0.00000000000000000000 1.00000000000000000000
+five on the first cuts: 0.37500000000000000000 0.43750000000000000000 unclear from 0.50000 to 0.50000 0.56250000000000000000 0.62500000000000000000
+sin, from a zero: 0.00000000000000000000 3.14159265358979323846 6.28318530717958647693 9.42477796076937971539
+sin, to a zero: 0.00000000000000000000
+just outside:
+outside:
+touches 0: unclear from 0.00000 to 0.00000
+crosses 0 with slope 0: unclear from 0.00000 to 0.00000
+touches 0 and crosses it: unclear from 0.33333 to 0.33333 1.00000000000000000000
+nearly touches 0:
+two that are close: 0.33330171055673164954 0.33336495610993501713
+a pole: unclear from 0.00000 to 0.00000
+tan: unclear from -1.57080 to -1.57080 0.00000000000000000000 unclear from 1.57080 to 1.57080 3.14159265358979323846
+many: 0.05305164769729844526 0.06366197723675813431 0.07957747154594766788 0.10610329539459689051 0.15915494309189533577 0.31830988618379067154
+abs: -0.50000000000000000000 0.50000000000000000000
+min: -1.00000000000000000000 2.00000000000000000000
+a root at its end: unclear from 0.00000 to 0.00000
+with a test: 0.50000000000000000000
+none:
+a point: 1.00000000000000000000
+another point:
+0 everywhere: error: zeros_on: more than 100000 pieces near 0.994039297104: the function has no value there, or is too close to 0 for this tolerance
+the argument in a limit: error: zeros_on: the argument may not be used in limit, number, cut, inverse, rcons or rtail
+an interval: error: zeros_on: an interval is [A, B] with A =< B
+x = cos x: 0.7390851332151606416553120876738734040134
+x^2 = pi: -1.7724538509055160272981674833411451827975 1.7724538509055160272981674833411451827975
+one is unclear: error: zeros: not known from -0.005859375000 to 0.003906250000: the function may touch 0 there without crossing it, or cross it with the slope 0, or have no value, or zeros closer together than the tolerance
+no tolerance: error: zeros: the tolerance must be above 0

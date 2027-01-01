@@ -855,6 +855,13 @@ template <class E> struct BoxWalk {
     const E one = box::power(0, E{});
     known[V] = {{boxOf(A, E{}).lo, boxOf(B, E{}).hi}, C ? boxOf(C, E{}) : Box{}, {one, one}, false, slopes};
   }
+  // m is any place of [A, B] too. So the slopes hold for each two places, as a derivative would
+  BoxWalk(Node *V, edoxaTerm *A, edoxaTerm *B) : vars{V}, slopes(true) {
+    known.reserve(128);
+    const E one = box::power(0, E{});
+    const Box all{boxOf(A, E{}).lo, boxOf(B, E{}).hi};
+    known[V] = {all, all, {one, one}, false, true};
+  }
   // The same for a list of terms span V A B. m is in the middle of all pieces
   BoxWalk(edoxaTerm *spans, bool withSlopes) : slopes(withSlopes) {
     known.reserve(128);
@@ -1069,6 +1076,16 @@ template <class E> bool boxEnds(edoxaTerm **a) {
          edoxa_unify(a[9], std::abs(width.e) > MostRational ? fractionTerm(width.e < 0 ? 0 : ShortEnd - 1, 1) : rationalEnd(width)) &&
          edoxa_unify(a[10], edoxa_int(slope)) && edoxa_unify(a[11], Root->term());
 }
+// 1 Root rises from A to B, 2 it falls, 0 not known, 4 and 5 as in box_tells
+template <class E> int64_t boxWay(edoxaTerm **a, Node *&missing) {
+  BoxWalk<E> W(nodeArg(a[1]), a[2], a[3]);
+  box::Slope<E> z;
+  if (!W.run(nodeArg(a[0]), z)) {
+    missing = W.missing;
+    return missing ? 5 : 4;
+  }
+  return z.fixed || !z.known ? 0 : box::sign(z.s.lo) > 0 ? 1 : box::sign(z.s.hi) < 0 ? 2 : 0;
+}
 } // namespace
 // box_tells Root Spans L R Bits Code N W: what is known of Root for all numbers V in [A, B], for each span V A B of the list: 1 Root < R, 2 Root > L, 3 both,
 // 0 neither, 4 an operation says nothing there. Or 5: first the number N, in which no V occurs, or not so that it can be seen, has to be asked for with
@@ -1080,6 +1097,13 @@ EDOXA_FN edoxa_node_box_answers(edoxaTerm **a) { return tellsWith(a, true); }
 // box_ends Root Var A B M Bits Code Lo Hi W S N: Code 0: Root >= Lo for all Var in [A, B], and Root =< Hi for Var = M; W is how far Lo and Hi would be
 // apart for M alone; S is 1 if Root is nowhere smaller right of M than in M, -1 if nowhere smaller left of it, else 0. Or 4 or 5 as above
 EDOXA_FN edoxa_node_box_ends(edoxaTerm **a) { return isLong(a[5]) ? boxEnds<box::LongEnd>(a) : boxEnds<box::End>(a); }
+
+// box_way Root Var A B Bits Code N: Code 1: for all x < y in [A, B] the number for Var = x is below the one for y; 2: above it; 0: not known. Or 4 or 5 as above
+EDOXA_FN edoxa_node_box_way(edoxaTerm **a) {
+  Node *missing = nullptr;
+  const int64_t code = isLong(a[4]) ? boxWay<box::LongEnd>(a, missing) : boxWay<box::End>(a, missing);
+  return edoxa_unify(a[5], edoxa_int(code)) && edoxa_unify(a[6], (missing ? missing : nodeArg(a[0]))->term());
+}
 
 // ball was computed for N with so many bits, and contains no variable, bound or not. One with more bits stays
 static void keep(Node *N, int64_t bits, edoxaTerm *ball) {
