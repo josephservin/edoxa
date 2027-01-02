@@ -2589,8 +2589,10 @@ Order proposed for Edoxa:
    the ARM64 program without LLVM, runs there, and compiles itself there to the same file. Next steps:
    - numbers kept in registers: they explain why its programs are slower (counting loops most of all);
    - all mistakes of a clause at once, warnings of unused private predicates, `-g`;
-   - what the small runtime of Apodikt lacks: functions computed from equations, big integers, fractions and exact reals, processes,
-     and a collector. 117 of 185 test programs wait for the first ones.
+   - what the small runtime of Apodikt lacks: exact reals, processes, functions computed from equations, and a collector. 76 of 188 test
+     programs compile for it; most of the others wait for processes, which the exact reals need too. Integers of any size and fractions
+     are there since 2027-01-02 (`user/edoxart_numbers.rs` in Apodikt): as fast as the full runtime up to some ten thousand bits, slower
+     with millions, for they have Karatsuba's products but no transform.
 5. The C++ library out of the runtime, then on Linux the C library too.
 
 ### Becoming a practical general-purpose agent logic language
