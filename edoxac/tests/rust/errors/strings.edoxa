@@ -1,0 +1,5 @@
+module strings.
+extern rust "../range.rs" {
+  func low string -> int.
+}
+main.

@@ -67,6 +67,7 @@ The grammar is in [edoxagrammar.md](edoxagrammar.md).
 | Tabling: `table p.` for predicates and functions; left recursion ends, each call is evaluated once | done 2026-12-27 (`edoxac/src/check/table.cc`, `edoxac/runtime/table.cc`; `edoxac/tests/tabling.edoxa`; reference §13.9) |
 | Kinds without equality: `incomparable t.` | done 2026-12-28 (`edoxac/src/check/infer.cc`, `edoxac/runtime/term.cc`; `edoxac/tests/incomparable_test.edoxa`; reference §13.10) |
 | Constraints over `int`: `constrain`, `domain`, `all_different`, `cumulative`, `label`, `minimize` | done 2026-12-27 (`edoxac/lib/constraints.edoxa`, `edoxac/runtime/constraints.cc`; `edoxac/tests/constraints_test.edoxa`; reference §14.12) |
+| Edoxa calls Rust and Rust calls Edoxa, without the standard library of Rust: `extern rust`, `export rust` | done 2027-01-01 (`edoxac/src/extern/extern.cc`, `edoxac/src/codegen/codegen.cc`; `edoxac/tests/rust.sh`; reference §4; first used in Apodikt's `policy_srv`) |
 | One script to build, test and rebuild the PDFs | done: [update_all.sh](update_all.sh) |
 
 The previous version of Edoxa is archived in
@@ -74,10 +75,8 @@ The previous version of Edoxa is archived in
 
 ## Later
 
-- **`extern rust`** (asked by the user, 2026-12-31). Rust can be called today through C: a `staticlib` with
-  `#[no_mangle] pub extern "C"` functions, a small header, `extern c` and `--link`. A block `extern rust "vec.rs" {…}`
-  could write the header and call `rustc` itself. Harder: Rust's own types (`String`, `Vec`, `Result`, generics), and a
-  panic as an error of Edoxa. It does nothing for `creal`, so it waits.
+- **More for `extern rust`** (reference §4 has what is built). Strings, lists and `Result`; a panic as an error of
+  Edoxa instead of the end of the program; starting the runtime from a `main` in Rust.
 - **Planning and norms**, what the language and its libraries still lack:
   - durations in the syntax of actions (`lasting 60`);
   - quantities (people, litres of water), which real norms need: `constraints` can

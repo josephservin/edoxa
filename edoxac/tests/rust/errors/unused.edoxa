@@ -1,0 +1,5 @@
+module unused.
+extern rust "../range.rs" {
+  func both int -> int -> int = "low($1)".
+}
+main.

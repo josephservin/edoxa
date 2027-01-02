@@ -1,0 +1,6 @@
+module code.
+export rust {
+  func pick int -> int = "pick".
+}
+pick _ = 1.
+main.

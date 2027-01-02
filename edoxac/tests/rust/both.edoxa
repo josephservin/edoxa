@@ -1,0 +1,70 @@
+-- Edoxa calls Rust (extern rust), and Rust calls Edoxa (export rust)
+module both.
+
+extern rust "policy.rs" {
+  func small    int -> int -> int.
+  func half     real -> real.
+  func single   real -> real.
+  func plus     real -> real -> real = "$1 + 2.0 * $2".
+  func seven    int = "match".
+  func largest  int = "(u32::MAX)".
+  type note     det int -> int -> int -> o = "note($1 as u32, $2 as u32, $3 == 1)".
+  type even     semidet int -> o.
+  type root     (in, out) semidet int -> int -> o.
+  type divide   (in, in, out, out) semidet int -> int -> int -> int -> o.
+  type limits   (out, out) det int -> int -> o.
+  func allowed  int -> int -> int.
+  func ask      int -> int.
+}
+extern rust { func distance int -> int = "i64::abs". }
+
+export rust {
+  func decide     int -> int -> int.
+  func twice      real -> real.
+  func version    int.
+  func factorial  semidet int -> int.
+  type split      (in, out, out) semidet int -> int -> int -> o.
+  type is_small   int -> o.
+  type quiet      det int -> o.
+  type named      (in, out) semidet int -> int -> o.
+}
+type permitted int -> int -> o.
+permitted 1 2.
+permitted _ 0.
+decide R A = D :- (permitted R A -> D = 1 ; D = 0).
+twice X = 2.0 * X.
+version = 3.
+factorial N = F :- (N = 0 -> F = 1 ; N > 0, F = N * factorial (N - 1)).
+split N Q R :- N > 1, Q = N div 2, R = N mod 2.
+is_small N :- N < 10.
+quiet _.
+
+-- by way of a list, so that its result is a term
+type names (list int) -> o.
+names (4 :: 5 :: 6 :: nil).
+type at int -> (list int) -> int -> o.
+at N (X :: L) Y :- (N = 0 -> Y = X ; at (N - 1) L Y).
+named N X :- names L, at N L X.
+
+type both_of (int -> int -> o) -> int -> int -> o.
+both_of P X Y :- P X Y.
+
+main :-
+  printf "%d %g %g %g\n" [i(small 200 55), r(half 5.0), r(single 0.5), r(plus 1.0 2.0)],
+  printf "%d %d %d\n" [i(seven), i(largest), i(distance (0 - 5))],
+  note 1 2 1,
+  (even 4 -> print "even\n" ; print "odd\n"), (even 5 -> print "even\n" ; print "odd\n"),
+  (root 49 R -> printf "root %d\n" [i(R)] ; print "no root\n"),
+  (root 50 R2 -> printf "root %d\n" [i(R2)] ; print "no root\n"),
+  (divide 17 5 Q M -> printf "%d %d\n" [i(Q), i(M)] ; print "no\n"),
+  (divide 17 0 Q2 M2 -> printf "%d %d\n" [i(Q2), i(M2)] ; print "no\n"),
+  limits Lo Hi, printf "%d %d\n" [i(Lo), i(Hi)],
+  (both_of root 36 6 -> print "by a variable\n" ; print "no\n"),
+  (both_of root 36 5 -> print "by a variable\n" ; print "no\n"),
+  printf "%d allowed\n" [i(allowed 3 4)],
+  printf "%d\n" [i(ask 5)].
+
+-- a module with an extern block may have checks that do not reach it
+type checked int -> o.
+checked 1.
+check "beside extern" :- checked 1.

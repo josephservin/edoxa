@@ -37,3 +37,8 @@ main :-
     map (x\ y\ y = low_byte x) [1, 2] L, print L, nl,
     shape_free S, shape_free N,
     X = low_byte 256, print X, nl.
+
+-- a module with an extern block may have checks that do not reach it
+type checked int -> o.
+checked 1.
+check "beside extern" :- checked 1.

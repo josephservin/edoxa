@@ -1,0 +1,8 @@
+module twice.
+export rust {
+  func pick int -> int.
+  func pick int -> int -> int.
+}
+pick _ = 1.
+pick _ _ = 2.
+main.

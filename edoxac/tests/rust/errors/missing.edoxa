@@ -1,0 +1,5 @@
+module missing.
+extern rust "../range.rs" {
+  func lost int -> int.
+}
+main.

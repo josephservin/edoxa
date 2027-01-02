@@ -1,0 +1,5 @@
+module argument.
+extern rust "../range.rs" {
+  func lists int -> int.
+}
+main.

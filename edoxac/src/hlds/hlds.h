@@ -272,6 +272,7 @@ struct Module {
     std::vector<bool> In;
     Det D = Det::Nondet;
     int Line = 0;
+    struct PredDecl *Of = nullptr; // known already (an export), or to be found by its name
   };
   std::vector<ModeDecl> ModeDecls;
   // explain p, q.  (in a module of the library) An explanation looks into the
@@ -283,10 +284,20 @@ struct Module {
   // extern c "sqlite3.h" link "sqlite3" { ... }  (see extern/extern.h)
   struct ExternBlock {
     bool C = true; // extern c; false: extern cpp
+    bool Rust = false; // extern rust: Headers are its files
     std::vector<std::string> Headers, Libs, Sources;
     int Line = 0;
   };
   std::vector<ExternBlock> Externs;
+  // export rust { func f int -> int. }  What Rust may call. Each is in ModeDecls too, which
+  // makes it a procedure and checks its determinism
+  struct Export {
+    struct PredDecl *P;
+    std::vector<bool> In;
+    Det D;
+    std::string symbol() const;
+  };
+  std::vector<Export> Exports;
   std::vector<std::pair<std::string, int>> Tabled; // table p, q.  With their lines
   std::vector<std::pair<std::string, int>> Incomparable; // incomparable t, u.  With their lines
   std::vector<std::pair<std::string, int>> Literals;     // literals f, g.  With their lines

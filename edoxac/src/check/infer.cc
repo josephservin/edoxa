@@ -2186,7 +2186,8 @@ public:
         Main = P.get();
       }
     }
-    if (!Main) {
+    // (what is exported is in ModeDecls, and so a procedure without a main)
+    if (!Main && Prog.Main->Exports.empty()) {
       LogErrorAt(Prog.Main->File, 1, "the main module must define main (type main o.)");
       return false;
     }
@@ -2197,7 +2198,9 @@ public:
         }
       }
     }
-    get(Main, {});
+    if (Main) {
+      get(Main, {});
+    }
     for (auto &M : Prog.Modules) {
       for (auto &T : M->Types) {
         if (T->Incomparable) {
@@ -2215,9 +2218,9 @@ public:
     for (auto &M : Prog.Modules) {
       for (auto &MD : M->ModeDecls) {
         std::string Id = MD.Name + "/" + std::to_string(MD.In.size());
-        PredDecl *P = nullptr;
+        PredDecl *P = MD.Of;
         for (auto &Q : M->Preds) {
-          if (Q->Name == MD.Name && Q->arity() == MD.In.size() && !Q->IsLambda) {
+          if (!MD.Of && Q->Name == MD.Name && Q->arity() == MD.In.size() && !Q->IsLambda) {
             P = Q.get();
           }
         }
@@ -2299,7 +2302,10 @@ public:
         callSites(P.get(), B, Sites);
       }
     }
-    std::set<Proc *> Roots{get(Main, {})};
+    std::set<Proc *> Roots;
+    if (Main) {
+      Roots.insert(get(Main, {}));
+    }
     for (auto &D : Decls) {
       Roots.insert(D.P);
     }

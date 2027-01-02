@@ -1,0 +1,5 @@
+module result.
+extern rust "../range.rs" {
+  type status semidet o.
+}
+main.

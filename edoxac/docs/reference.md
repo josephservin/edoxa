@@ -285,6 +285,8 @@ program that used such a helper needs a copy of it.
 | `func f T1 -> … -> T.` | a function, defined by equations | `func square int -> int.` |
 | `typeabbrev a T.` | an abbreviation | `typeabbrev name string.` |
 | `extern c "header.h" link "lib" { … }` | C or C++ code, called without a wrapper (below) | `extern c "math.h" link "m" { func hypot real -> real -> real. }` |
+| `extern rust "file.rs" { … }` | functions of Rust (below) | `extern rust { func distance int -> int = "i64::abs". }` |
+| `export rust { … }` | functions of Edoxa for a Rust program (below) | `export rust { func decide int -> int -> int. }` |
 | `extern runtime { … }` | functions of Edoxa's own runtime (below) | `extern runtime { func size string -> int = "edoxa_str_length". }` |
 | `mode p (modes) det.` | a promise, checked by the compiler (§13.2) | `mode lookup (in, out) semidet.` |
 
@@ -302,7 +304,7 @@ constructor is polymorphic in its type variables.
 
 **Modes and determinism are never declared for Edoxa code.** The compiler infers
 them (§13.2). Only the declarations of `extern` blocks state them, because the compiler
-cannot see the C code. The modes are `in` and `out`. The determinism is one
+cannot see the C or Rust code. The modes are `in` and `out`. The determinism is one
 of:
 
 - `det`, `semidet`, `multi`, `nondet`;
@@ -474,6 +476,88 @@ faster.
 **The older form.** `foreign "edoxa_int_add" + : int -> int -> int.` declares the same as
 an item of `extern runtime`; the modes and the determinism stand before the `:`,
 and the default is `det`. It still works, with a warning, and will be removed.
+
+### Rust: extern rust and export rust
+
+Edoxa calls Rust, and Rust calls Edoxa, by name and with `int` and `real`. Other types
+cannot pass yet. Nothing has to be written in C.
+
+```prolog
+module access.
+extern rust "log.rs" {
+    type note    det int -> int -> o.                     -- fn note(role: u32, act: u32)
+    type root    (in, out) semidet int -> int -> o.       -- fn root(n: u64) -> Option<u64>
+    func scaled  real -> real -> real = "$1 * $2 + 1.0".
+}
+export rust {
+    func decide  int -> int -> int.                       -- edoxa::decide(role, act) -> i64
+    type small   int -> o.                                -- edoxa::small(n) -> bool
+}
+```
+
+**`extern rust`.** The block names one or more Rust files, relative to the module. Each
+is a module of the crate: a function of `log.rs` is `crate::log::note`, and must be
+`pub`. Without a file, a name is one of the crate itself, and a path such as
+`"i64::abs"` works everywhere. The text after `=` is a path, or an expression with `$1`,
+`$2`, … `link "library"` is as in C.
+
+- A result is returned, not written through a pointer. Several are a tuple.
+
+  | | no result | results |
+  |---|---|---|
+  | `det`, and `func` | `()` | the value, or a tuple |
+  | `semidet` (the default of `type`) | `bool` | `Option` of it |
+
+- An `int` goes to any integer type of Rust, and comes back from any. If a number does
+  not fit, the program stops with a message that names the argument; nothing is cut. A
+  `real` is an `f64`. In an expression with `$1`, the argument is an `i64` or `f64` as it
+  is, and the conversion is up to the code.
+- A panic ends the program. What Edoxa has printed and not yet written is lost then.
+- Edoxa and Rust each keep their own buffer for the standard output, so lines that both
+  print may change their order.
+
+**`export rust`.** Each item *is* the declaration of the predicate or function: there is
+no second one. Its clauses follow as usual. Rust calls it as `crate::edoxa::decide(1, 2)`.
+
+- A `func` is `det`: the compiler must prove that it has exactly one answer for each
+  argument. If it may have none, write `func f semidet int -> int.`; Rust then gets an
+  `Option`. A predicate states its modes as in an `extern` block, and is `semidet`
+  unless `det` is written.
+- More than one answer is refused. So rules with a general last clause need a choice:
+
+  ```prolog
+  type permitted int -> int -> o.
+  permitted 1 2.
+  permitted _ 0.
+  decide Role Act = D :- ( permitted Role Act -> D = 1 ; D = 0 ).
+  ```
+
+- In a program with the runtime of Edoxa, Rust may call these functions only while Edoxa is
+  calling Rust, and from the same thread.
+
+`edoxac` calls `rustc` (1.85 or later; the environment variable `EDOXA_RUSTC` names
+another) and links the result. A declaration that does not agree with the Rust code is
+reported at its line in the `.edoxa` file.
+
+**A program in Rust that contains rules of Edoxa.** With `--emit-llvm` or `-c`, `edoxac`
+does not call `rustc`: it writes the Rust module to `<out>.edoxa.rs`, for the crate of
+your own program. The module needs only `core`, so this also works for a kernel or a
+program without an operating system. The main module of Edoxa then needs no `main`.
+
+```rust
+#![no_std]
+#[path = "access.edoxa.rs"]
+mod edoxa;
+mod log;
+
+// once: the runtime, then edoxa::start()
+if edoxa::decide(role, act) == 1 { … }
+```
+
+`edoxa::start()` exists if the module has no `main`. The runtime that comes with
+`edoxac` cannot be started from Rust: it needs a `main` in Edoxa. A program of this kind
+brings a small one, with the functions that the object asks for (`nm -u`). For rules over
+numbers they are few: `edoxac/tests/rust/only_rt.c` has three.
 
 ### Built-in types
 

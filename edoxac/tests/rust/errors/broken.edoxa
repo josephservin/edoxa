@@ -1,0 +1,5 @@
+module broken.
+extern rust "../broken.rs" {
+  func low int -> int.
+}
+main.

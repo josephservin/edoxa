@@ -1,0 +1,7 @@
+module nondet.
+export rust {
+  func pick int -> int.
+}
+pick _ = 1.
+pick _ = 2.
+main.

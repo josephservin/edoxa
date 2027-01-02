@@ -1,0 +1,5 @@
+module nomain.
+export rust {
+  func pick int -> int.
+}
+pick _ = 1.

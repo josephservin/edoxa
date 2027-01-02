@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <deque>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -85,6 +86,7 @@ static void usage() {
           "  --dump         print the inferred procedures\n"
           "  --emit-llvm    write LLVM IR to <out>.ll and stop\n"
           "  -c             write an object file <out>.o and stop\n"
+          "                 (both write the Rust module of extern rust and export rust to <out>.edoxa.rs)\n"
           "  -O0 | -O2      optimization level (default -O2)\n"
           "  -g             for debug/edoxa-lldb and the option --trace (implies -O0)\n"
           "  --run          compile, link and run\n");
@@ -364,6 +366,69 @@ static std::string quote(const std::string &S) {
   return R + "'";
 }
 
+// (nothing if there is no text)
+static bool writeFile(const std::string &Path, const std::string &Text) {
+  if (Text.empty()) {
+    return true;
+  }
+  std::ofstream F(Path);
+  F << Text;
+  if (!F.flush()) {
+    fprintf(stderr, "edoxac: cannot write %s\n", Path.c_str());
+    return false;
+  }
+  return true;
+}
+
+// The Rust files of the extern rust blocks and the module edoxa, as a static library.
+// rustc reports mistakes in the files as usual; those that it finds in the
+// module come from a declaration in the .edoxa file, and are reported there
+static bool compileRust(const Options &O, const ExternGlue &Glue, const std::string &Lib) {
+  std::string Root = O.Output + ".extern.rs", Mod = O.Output + ".extern.edoxa.rs", Log = O.Output + ".extern.log";
+  char *Real = nullptr;
+  bool Ok = writeFile(Mod, Glue.Rust) && (Real = realpath(Mod.c_str(), nullptr));
+  if (Ok) {
+    Mod = Real;
+    free(Real);
+    Ok = writeFile(Root, Glue.RustRoot + "#[path = " + cString(Mod) + "]\nmod edoxa;\n");
+  }
+  if (Ok) {
+    std::string Rustc = commandOr("EDOXA_RUSTC", "rustc", "rustc") + " --edition=2024 --crate-type=staticlib --crate-name edoxa_rust" +
+                        " -C panic=abort -C opt-level=" + (O.OptLevel ? "2" : "0") + (O.Debug ? " -g" : "") + " " + quote(Root) +
+                        " -o " + quote(Lib);
+    Ok = std::system((Rustc + " 2> " + quote(Log)).c_str()) == 0;
+    std::stringstream Said;
+    Said << std::ifstream(Log).rdbuf();
+    std::set<std::string> Seen;
+    if (!Ok) { // once more, with a line for each mistake
+      std::system((Rustc + " --error-format=short 2> " + quote(Log)).c_str());
+      std::ifstream In(Log);
+      for (std::string L; std::getline(In, L);) { // file:line:column: error[E0308]: text
+        size_t At = L.find(Mod + ":"), N = 0;
+        if (At != 0 || !(N = (size_t)atoi(L.c_str() + Mod.size() + 1)) || N > Glue.RustFrom.size()) {
+          continue;
+        }
+        auto &[File, Line] = Glue.RustFrom[N - 1];
+        size_t Text = L.find(": ", Mod.size());
+        if (!File.empty() && Text != std::string::npos && L.compare(Text + 2, 5, "error") == 0 && Seen.insert(L).second) {
+          size_t Colon = L.find(": ", Text + 2);
+          LogErrorAt(File, Line, "extern rust: " + L.substr(Colon == std::string::npos ? Text + 2 : Colon + 2));
+        }
+      }
+    }
+    if (Seen.empty()) {
+      fputs(Said.str().c_str(), stderr);
+    }
+    if (!Ok) {
+      fprintf(stderr, "edoxac: an extern rust block does not agree with its Rust code, or rustc failed (EDOXA_RUSTC names it)\n");
+    }
+  }
+  for (auto &F : {Root, Mod, Log}) {
+    std::remove(F.c_str());
+  }
+  return Ok;
+}
+
 int main(int argc, char **argv) {
   Options O;
   if (!parseArgs(argc, argv, O)) {
@@ -387,6 +452,9 @@ int main(int argc, char **argv) {
   warnUnused(Prog);
   if (O.CompileChecks) {
     checksMain(Prog);
+    for (auto &M : Prog.Modules) { // no Rust calls the program of the checks
+      M->Exports.clear();
+    }
   }
   if (!buffersProgram(Prog) || !repeatsProgram(Prog) || !tabledProgram(Prog) || !rulesProgram(Prog) || !explainProgram(Prog, O.ExplainMain) || (O.CompileChecks && !checksPure(Prog))) {
     return 1;
@@ -428,6 +496,14 @@ int main(int argc, char **argv) {
     O.Output = dirOf(O.Input) + "/" + Prog.Main->Name;
   }
 
+  if (!HasMain && !O.CompileChecks && !O.EmitLLVM && !O.ObjectOnly) {
+    LogErrorAt(Prog.Main->File, 1, "a module that only exports to Rust is compiled with -c or --emit-llvm: a program needs main (type main o.)");
+    return 1;
+  }
+  if ((O.EmitLLVM || O.ObjectOnly) && !writeFile(O.Output + ".edoxa.rs", Glue.Rust)) {
+    return 1;
+  }
+
   InitializeNativeTarget();
   InitializeNativeTargetAsmPrinter();
   InitializeNativeTargetAsmParser();
@@ -453,6 +529,20 @@ int main(int argc, char **argv) {
   TheModule->setDataLayout(TM->createDataLayout());
   if (!generateProgram(Prog, O.Debug, O.WrapInts)) {
     return 1;
+  }
+  if (O.CompileChecks) {
+    // There is no glue, and no check reaches C or Rust (checksPure): the linker only needs the names
+    for (auto &M : Prog.Modules) {
+      for (auto &P : M->Preds) {
+        for (const char *Suffix : {"", "_n"}) {
+          Function *F = P->Extern >= 0 ? TheModule->getFunction(P->Foreign + Suffix) : nullptr;
+          if (F && F->isDeclaration()) {
+            IRBuilder<> B(BasicBlock::Create(TheContext, "entry", F));
+            B.CreateUnreachable();
+          }
+        }
+      }
+    }
   }
   if (verifyModule(*TheModule, &errs())) {
     fprintf(stderr, "edoxac: internal error: the generated LLVM module is invalid\n");
@@ -502,13 +592,8 @@ int main(int argc, char **argv) {
   if (!Glue.Text.empty()) {
     GlueObj = O.Output + ".extern.o";
     std::string Src = O.Output + ".extern.cpp";
-    {
-      std::ofstream F(Src);
-      F << Glue.Text;
-      if (!F.flush()) {
-        fprintf(stderr, "edoxac: cannot write %s\n", Src.c_str());
-        return 1;
-      }
+    if (!writeFile(Src, Glue.Text)) {
+      return 1;
     }
     std::string Compile = Cxx + " -std=c++20 -O2 -c " + quote(Src) + " -o " + quote(GlueObj) + " -I" +
                           quote(runtimeHeaders(Tools));
@@ -528,7 +613,19 @@ int main(int argc, char **argv) {
   if (O.ObjectOnly) {
     return 0;
   }
-  std::string Link = Cxx + " " + quote(Obj) + (GlueObj.empty() ? "" : " " + quote(GlueObj));
+  std::string RustLib;
+  if (!Glue.RustRoot.empty()) {
+    RustLib = O.Output + ".extern.a";
+    if (!compileRust(O, Glue, RustLib)) {
+      std::remove(Obj.c_str());
+      if (!GlueObj.empty()) {
+        std::remove(GlueObj.c_str());
+      }
+      return 1;
+    }
+  }
+  std::string Link = Cxx + " " + quote(Obj) + (GlueObj.empty() ? "" : " " + quote(GlueObj)) +
+                     (RustLib.empty() ? "" : " " + quote(RustLib));
   if (!O.LinkFiles.empty()) {
     // Allow C/C++ foreign files to #include <edoxart.h> directly.
     std::string IncDir = runtimeHeaders(Tools);
@@ -551,9 +648,15 @@ int main(int argc, char **argv) {
   for (auto &L : O.LinkLibs) {
     Link += " -l" + quote(L);
   }
+  if (!RustLib.empty() && !TT.isOSDarwin()) {
+    Link += " -lpthread -ldl -lm"; // what the standard library of Rust needs
+  }
   Link += " -o " + quote(O.Output);
   if (std::system(Link.c_str()) != 0) {
     fprintf(stderr, "edoxac: link failed: %s\n", Link.c_str());
+    if (!RustLib.empty()) {
+      std::remove(RustLib.c_str());
+    }
     return 1;
   }
   if (O.Debug && TT.isOSDarwin()) {
@@ -566,8 +669,10 @@ int main(int argc, char **argv) {
     }
   }
   std::remove(Obj.c_str());
-  if (!GlueObj.empty()) {
-    std::remove(GlueObj.c_str());
+  for (auto &F : {GlueObj, RustLib}) {
+    if (!F.empty()) {
+      std::remove(F.c_str());
+    }
   }
   if (O.Run) {
     std::string Cmd = quote(O.Output.find('/') == std::string::npos ? "./" + O.Output : O.Output);

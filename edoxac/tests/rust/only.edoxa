@@ -1,0 +1,15 @@
+-- A module without main: a program in Rust has it (tests/rust/only.rs)
+module only.
+extern rust { type seen det int -> int -> o. }
+export rust {
+  func decide int -> int -> int.
+  func twice real -> real.
+  type quiet semidet int -> o.
+}
+type permitted int -> int -> o.
+permitted 1 2.
+permitted 2 3.
+permitted _ 0.
+decide R A = D :- (permitted R A -> D = 1 ; D = 0).
+twice X = X + X.
+quiet N :- N > 10, seen N (decide N 0).

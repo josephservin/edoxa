@@ -1,0 +1,6 @@
+module start.
+export rust {
+  func start int -> int.
+}
+start _ = 1.
+main.

@@ -1,0 +1,5 @@
+module hidden.
+extern rust "../range.rs" {
+  func hidden int.
+}
+main.

@@ -85,7 +85,7 @@ end             ::= '.' ( whitespace | comment | eof )
 
 ### Reserved Keywords
 
-- **Module and Type Declarations:** `module`, `accumulate`, `import`, `kind`, `type`, `func`, `typeabbrev`, `foreign`, `extern`.
+- **Module and Type Declarations:** `module`, `accumulate`, `import`, `kind`, `type`, `func`, `typeabbrev`, `foreign`, `extern`, `export` (before `rust {`).
 - **Logic & Quantifiers:** `pi`, `sigma`, `nu`, `not`, `forall`, `once`, `if`, `then`, `else`, `is`, `true`, `fail`.
 - **Processes (π-calculus):** `spawn`, `bang`, `tau`, `stop`.
 - **Agent Blocks (context-sensitive):** `agent`, `template`, `believe`, `unknown`, `action`, `desire`, `derived`, `intend`, `prefer`, `uses`, `receives`, `pre`, `post`, `when`, `worth`, `promotes`, `demotes`, `by`, `on`, `method`, `steps`, `moment`, `obeys`.
@@ -131,10 +131,15 @@ alt         ::= const { typeatom }
 externblock ::= 'extern' ( 'c' | 'cpp' ) string { ',' string }
                 { 'link' string { ',' string } | 'source' string { ',' string } }
                 '{' { externitem } '}' [ '.' ]
+            |   'extern' 'rust' [ string { ',' string } ] { 'link' string { ',' string } }
+                '{' { externitem } '}' [ '.' ]
             |   'extern' 'runtime' '{' { externitem } '}' [ '.' ]
+            |   'export' 'rust' '{' { exportitem } '}' [ '.' ]
 externitem  ::= [ 'private' ] 'kind' name '=' string [ 'free' string ] '.'
             |   [ 'private' ] 'func' const { ',' const } typeexpr [ '=' string ] '.'
             |   [ 'private' ] 'type' const { ',' const } [ '(' xmodes ')' ] [ det ] typeexpr [ '=' string ] '.'
+exportitem  ::= [ 'private' ] 'func' const { ',' const } [ 'det' | 'semidet' ] typeexpr '.'
+            |   [ 'private' ] 'type' const { ',' const } [ '(' modes ')' ] [ 'det' | 'semidet' ] typeexpr '.'
 xmodes      ::= ( mode | 'free' ) { ',' ( mode | 'free' ) }
 
 modes       ::= mode { ',' mode }
@@ -170,6 +175,8 @@ before (see the reference, §13.2).
 | `typeabbrev A T.` | Defines a type abbreviation / alias | `typeabbrev name string.` |
 | `extern runtime { ... }` | Names functions of the runtime | `extern runtime { func + int -> int -> int = "edoxa_int_add". }` |
 | `extern c "header.h" link "lib" { ... }` | Calls C or C++ functions without a wrapper (reference, §4) | `extern c "math.h" link "m" { func hypot real -> real -> real. }` |
+| `extern rust "file.rs" { ... }` | Calls Rust functions (reference, §4) | `extern rust { func distance int -> int = "i64::abs". }` |
+| `export rust { ... }` | Declares what a Rust program may call (reference, §4) | `export rust { func decide int -> int -> int. }` |
 | `mode P (M1, ..., Mn) D.` | States a mode and its determinism, checked by the compiler | `mode lookup (in, out) semidet.` |
 
 ### Constructor Definitions (BNF Style)

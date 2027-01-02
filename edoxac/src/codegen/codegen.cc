@@ -3600,6 +3600,126 @@ public:
     ForeignNatives[{&P, PM.Index}] = N;
   }
 
+  // The number of a term that is one (see ClauseGen::payload)
+  static Value *numberIn(Value *T, char K) {
+    T = Builder.CreateCall(rt("edoxa_deref"), {T});
+    return Builder.CreateLoad(numTy(K), Builder.CreateConstInBoundsGEP1_64(Builder.getInt8Ty(), T, 16));
+  }
+
+  // The glue of an extern rust block has only the function that takes numbers, f_n. The one that
+  // takes terms, for calls through a variable and for -g, is made here, so that the Rust code
+  // needs nothing of the runtime
+  void rustWithTerms(PredDecl &P) {
+    Function *F = foreign(P);
+    F->setLinkage(Function::InternalLinkage);
+    const ProcMode &PM = P.Modes[0];
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
+    std::vector<llvm::Type *> Ts;
+    std::vector<Value *> Vs;
+    std::vector<std::pair<Value *, size_t>> Outs; // the term, the argument
+    for (size_t I = 0; I < P.arity(); ++I) {
+      char K = numKind(expandType(P.ArgTypes[I]));
+      if (!K) {
+        return; // refused by externGlue
+      }
+      Value *T = Builder.CreateLoad(ptrTy(), Builder.CreateConstInBoundsGEP1_64(ptrTy(), F->getArg(0), I));
+      if (!PM.Args[I].In) {
+        Outs.push_back({T, I});
+      }
+      Vs.push_back(PM.Args[I].In ? numberIn(T, K) : Builder.CreateAlloca(numTy(K)));
+      Ts.push_back(Vs.back()->getType());
+    }
+    Value *Status = Builder.CreateCall(TheModule->getOrInsertFunction(P.Foreign + "_n", FunctionType::get(i32Ty(), Ts, false)), Vs);
+    BasicBlock *Fail = BasicBlock::Create(TheContext, "fail", F);
+    for (auto &[T, I] : Outs) {
+      BasicBlock *Ok = BasicBlock::Create(TheContext, "ok", F);
+      Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(0)), Fail, Ok);
+      Builder.SetInsertPoint(Ok);
+      char K = numKind(expandType(P.ArgTypes[I]));
+      Value *R = Builder.CreateCall(rt(K == 'I' ? "edoxa_int" : "edoxa_float"), {Builder.CreateLoad(numTy(K), Vs[I])});
+      Status = Builder.CreateCall(rt("edoxa_unify"), {T, R});
+    }
+    Builder.CreateRet(Status);
+    Builder.SetInsertPoint(Fail);
+    Builder.CreateRet(i32c(0));
+  }
+
+  // export rust: int32_t edoxa_export_m_f_2(int64_t a1, int64_t *a2), as the function f_n of a
+  // foreign predicate, but for a procedure of Edoxa. By $n if it computes all the results, so that
+  // no term is made; else by the entry that takes terms
+  void exported(const ::Module::Export &E) {
+    const PredDecl &P = *E.P;
+    auto PM = std::find_if(P.Modes.begin(), P.Modes.end(), [&](const ProcMode &M) {
+      for (size_t I = 0; I < E.In.size(); ++I) {
+        if (M.Args[I].In != E.In[I]) {
+          return false;
+        }
+      }
+      return true;
+    });
+    std::vector<char> Ks;
+    std::vector<llvm::Type *> Ts;
+    for (size_t I = 0; I < P.arity(); ++I) {
+      Ks.push_back(numKind(expandType(P.ArgTypes[I])));
+      Ts.push_back(E.In[I] && Ks[I] ? numTy(Ks[I]) : (llvm::Type *)ptrTy());
+    }
+    if (PM == P.Modes.end() || std::count(Ks.begin(), Ks.end(), 0)) {
+      return; // refused by externGlue
+    }
+    Function *F = Function::Create(FunctionType::get(i32Ty(), Ts, false), Function::ExternalLinkage, E.symbol(), TheModule.get());
+    Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", F));
+    // What is det has a solution, as infer.cc has proven. Were that wrong, the program stops here
+    // and no answer is invented. (A trap, since the Rust side may have no panic to link.)
+    auto Return = [&](Value *Status) {
+      if (E.D == Det::Det) {
+        BasicBlock *None = BasicBlock::Create(TheContext, "none", F), *Found = BasicBlock::Create(TheContext, "found", F);
+        Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(0)), None, Found);
+        Builder.SetInsertPoint(None);
+        Builder.CreateIntrinsic(Intrinsic::trap, {});
+        Builder.CreateUnreachable();
+        Builder.SetInsertPoint(Found);
+      }
+      Builder.CreateRet(Status);
+    };
+    auto It = Natives.find({&P, PM->Index});
+    const Native *N = It == Natives.end() ? nullptr : &It->second;
+    size_t Results = (size_t)std::count(E.In.begin(), E.In.end(), false);
+    if (N && N->Outs.size() == Results && (N->N || N->B)) {
+      std::vector<Value *> Vs;
+      for (size_t I = 0; I < P.arity(); ++I) {
+        if (E.In[I]) { // $n may want a term for a number that it only passes on
+          Vs.push_back(N->In[I] ? (Value *)F->getArg((unsigned)I) : term(F->getArg((unsigned)I), Ks[I]));
+        }
+      }
+      CallInst *C = Builder.CreateCall(Results ? N->N : N->B, Vs);
+      C->setCallingConv(CallingConv::Tail);
+      for (size_t J = 0; J < N->Outs.size(); ++J) { // 0 if it failed
+        Builder.CreateStore(Builder.CreateExtractValue(C, (unsigned)J + 1), F->getArg((unsigned)N->Outs[J]));
+      }
+      Return(Results ? Builder.CreateExtractValue(C, 0) : (Value *)C);
+      return;
+    }
+    Value *Args = Builder.CreateAlloca(ArrayType::get(ptrTy(), std::max<size_t>(P.arity(), 1)));
+    std::vector<Value *> Terms;
+    for (size_t I = 0; I < P.arity(); ++I) {
+      Terms.push_back(E.In[I] ? term(F->getArg((unsigned)I), Ks[I]) : Builder.CreateCall(rt("edoxa_var")));
+      Builder.CreateStore(Terms[I], Builder.CreateConstInBoundsGEP1_64(ptrTy(), Args, I));
+    }
+    Value *Status = Builder.CreateCall(directOf(&P, PM->Index), {Args});
+    BasicBlock *Ok = BasicBlock::Create(TheContext, "ok", F), *Done = BasicBlock::Create(TheContext, "done", F);
+    Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(0)), Done, Ok);
+    Builder.SetInsertPoint(Ok);
+    for (size_t I = 0; I < P.arity(); ++I) {
+      if (!E.In[I]) {
+        Builder.CreateStore(numberIn(Terms[I], Ks[I]), F->getArg((unsigned)I));
+      }
+    }
+    Builder.CreateBr(Done);
+    Builder.SetInsertPoint(Done);
+    Return(Status);
+  }
+  static Value *term(Value *V, char K) { return Builder.CreateCall(rt(K == 'I' ? "edoxa_int" : "edoxa_float"), {V}); }
+
   // An argument for which every clause has another constructor, or -1
   static int selector(const PredDecl &P, const std::vector<Value *> &Args) {
     for (size_t I = 0; I < Args.size() && P.Clauses.size() > 1; ++I) {
@@ -3932,12 +4052,33 @@ public:
         define(*P, M->IsLibrary);
       }
     }
+    for (auto &M : Prog.Modules) {
+      for (auto &P : M->Preds) {
+        if (P->Extern >= 0 && M->Externs[(size_t)P->Extern].Rust) {
+          rustWithTerms(*P);
+        }
+      }
+      for (auto &E : M->Exports) {
+        exported(E);
+      }
+    }
     // main: run its first solution
     PredDecl *Main = nullptr;
     for (auto &P : Prog.Main->Preds) {
       if (P->Name == "main" && P->arity() == 0 && !P->IsFunc) {
         Main = P.get();
       }
+    }
+    if (!Main && !Prog.Main->Exports.empty()) {
+      // a program in Rust has the main: it calls this function first (generateProgram fills it)
+      Function *Start = Function::Create(FunctionType::get(llvm::Type::getVoidTy(TheContext), false),
+                                         Function::ExternalLinkage, "edoxa_start_" + Prog.Main->Name, TheModule.get());
+      Builder.SetInsertPoint(BasicBlock::Create(TheContext, "entry", Start));
+      if (WrapInts) {
+        Builder.CreateStore(i32c(1), TheModule->getOrInsertGlobal("edoxa_wrap_ints", i32Ty()));
+      }
+      Builder.CreateRetVoid();
+      return ErrorCount == 0;
     }
     if (!Main || Main->Modes.empty()) {
       LogErrorAt(Prog.Main->File, 1, "the main module must define main (type main o.)");
@@ -3983,7 +4124,11 @@ bool generateProgram(Program &P, bool Debug, bool Wrap) {
     Dbg = std::make_unique<DebugInfo>(*TheModule, P.Main->File);
   }
   bool Ok = Generator(P).run();
-  if (Function *CMain = TheModule->getFunction("main")) {
+  Function *CMain = TheModule->getFunction("main");
+  if (!CMain) {
+    CMain = TheModule->getFunction("edoxa_start_" + P.Main->Name);
+  }
+  if (CMain) {
     // the constructors of the program, before anything else (runtime/rt.h)
     std::vector<Constant *> Names, Indexes;
     for (auto &C : CtorList) {

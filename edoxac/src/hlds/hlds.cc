@@ -163,6 +163,10 @@ std::string Goal::str() const {
   return "?";
 }
 
+std::string Module::Export::symbol() const {
+  return "edoxa_export_" + P->Module + "_" + P->Name + "_" + std::to_string(P->arity());
+}
+
 std::string PredDecl::id() const {
   return Module + "." + Name + "/" + std::to_string(IsFunc ? arity() - 1 : arity());
 }

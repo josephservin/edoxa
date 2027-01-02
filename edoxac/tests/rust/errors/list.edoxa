@@ -1,0 +1,6 @@
+module list.
+export rust {
+  func size (list int) -> int.
+}
+size _ = 1.
+main.

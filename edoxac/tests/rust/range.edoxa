@@ -1,0 +1,3 @@
+module range.
+extern rust "range.rs" { func low int -> int.  func far int.  }
+main :- program_args As, (As = nil -> X = low 300 ; X = far), printf "%d\n" [i(X)].

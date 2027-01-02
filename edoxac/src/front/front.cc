@@ -1213,7 +1213,7 @@ public:
   //   }
   //   extern runtime { func + int -> int -> int = "edoxa_int_add". }
   // names functions of the runtime, int32_t f(edoxaTerm **args), without any glue
-  static constexpr int Runtime = -1; // instead of the number of a block
+  static constexpr int Runtime = -1, ToRust = -2; // instead of the number of a block
 
   // The functions of the runtime with an entry f_n that takes numbers as numbers and gives its results without binding
   // variables
@@ -1284,6 +1284,11 @@ public:
     }
     R.advance();
     if (K == "kind") {
+      if (Block == ToRust || (Block >= 0 && M->Externs[(size_t)Block].Rust)) {
+        error(Line, "Rust gets and gives int and real: a kind cannot be declared here");
+        R.skipToEnd();
+        return;
+      }
       if (Block == Runtime) {
         error(Line, "a kind of the runtime has no C type: declare it outside the extern block");
         R.skipToEnd();
@@ -1330,6 +1335,9 @@ public:
       R.skipToEnd();
       return;
     }
+    if (HasCode && Block == ToRust) {
+      error(Line, "what is exported is defined by clauses, not by code");
+    }
     if (HasCode && Ns.size() > 1) {
       error(Line, "C code can be given for one name at a time");
     }
@@ -1350,13 +1358,19 @@ public:
     // the determinism, unless it is a kind of that name: type p det -> o
     Det Given;
     if (R.cur().Kind == tok_name && parseDet(R.cur().Text, Given) && !(R.peek(1).Kind == tok_name && R.peek(1).Text == "->")) {
-      if (K == "func") {
+      if (Block == ToRust) {
+        if (Given != Det::Det && Given != Det::Semidet) {
+          error(Line, "Rust gets at most one solution: " + Ns[0] + " is exported as det or semidet");
+        }
+      } else if (K == "func") {
         error(Line, "the determinism of function " + Ns[0] + " is known: only predicates (type) state it");
       } else if (Block != Runtime && Given != Det::Det && Given != Det::Semidet) {
         error(Line, "C code gives at most one solution: " + Ns[0] + " is det or semidet");
       }
       D = Given;
       R.advance();
+    } else if (Block == ToRust && K == "func") {
+      D = Det::Det;
     }
     TermP TT = rest();
     if (!TT || !end()) {
@@ -1373,6 +1387,10 @@ public:
         error(Line, K == "type" ? "the type of " + N + " must end in o; declare a function with 'func'"
                                 : "the type of function " + N + " ends in o: declare a predicate with 'type' instead");
         return;
+      }
+      if (Block == ToRust) {
+        exported(N, Ty, Line, HasModes ? &Modes : nullptr, Frees, D);
+        continue;
       }
       if (Ty->K == Type::Pred && !HasModes) {
         Modes.assign(Ty->Args.size(), Mode{true, nullptr});
@@ -1397,7 +1415,10 @@ public:
         }
         continue;
       }
-      std::string Sym = "edoxa_x_" + M->Name + "_" + std::to_string(M->Preds.size());
+      // (by name for Rust: whoever links the object with other code can rely on it)
+      std::string Sym = M->Externs[(size_t)Block].Rust
+                            ? "edoxa_rust_" + M->Name + "_" + N + "_" + std::to_string(Ty->Args.size())
+                            : "edoxa_x_" + M->Name + "_" + std::to_string(M->Preds.size());
       PredDecl *P = addPred(N, Ty, Line, Sym, Modes, D, Ty->K == Type::Pred);
       if (P) {
         P->Extern = Block;
@@ -1406,6 +1427,40 @@ public:
         P->Frees = Frees;
         P->Frees.resize(P->arity());
       }
+    }
+  }
+
+  // func f int -> int.  or  type p (in, out) semidet int -> int -> o.  in export rust { ... }:
+  // the declaration of f, and a promise of its mode
+  void exported(const std::string &N, TypeP Ty, int Line, const std::vector<Mode> *Modes, const std::vector<bool> &Frees,
+                Det D) {
+    if (Ty->K != Type::Pred && Ty->K != Type::Func) {
+      Ty = Type::func({Ty});
+    }
+    Module::ModeDecl MD;
+    MD.Name = N;
+    MD.D = D;
+    MD.Line = Line;
+    for (size_t I = 0; I < Ty->Args.size(); ++I) {
+      MD.In.push_back(!(Ty->K == Type::Func && I + 1 == Ty->Args.size()));
+    }
+    if (Modes) {
+      if (Modes->size() != Ty->Args.size()) {
+        error(Line, N + ": " + std::to_string(Modes->size()) + " modes for " + std::to_string(Ty->Args.size()) + " arguments");
+        return;
+      }
+      if (std::count(Frees.begin(), Frees.end(), true)) {
+        error(Line, N + ": the mode of an argument that is exported is in or out");
+        return;
+      }
+      for (size_t I = 0; I < Modes->size(); ++I) {
+        MD.In[I] = (*Modes)[I].In;
+      }
+    }
+    if (PredDecl *P = addPred(N, Ty, Line, "", {}, Det::Det, false)) {
+      MD.Of = P;
+      M->ModeDecls.push_back(MD);
+      M->Exports.push_back({P, MD.In, D});
     }
   }
 
@@ -1418,10 +1473,14 @@ public:
       return;
     }
     B.C = R.cur().Text == "c";
+    B.Rust = R.cur().Text == "rust";
     R.advance();
-    bool Ok = strings(B.Headers, "a header");
+    bool Ok = R.isPunct("{") || strings(B.Headers, B.Rust ? "a Rust file" : "a header");
     while (Ok && (R.isName("link") || R.isName("source"))) {
       bool Link = R.isName("link");
+      if (B.Rust && !Link) {
+        error(Line, "extern rust has no source: name the file after the word rust");
+      }
       R.advance();
       Ok = strings(Link ? B.Libs : B.Sources, Link ? "a library" : "a source file");
     }
@@ -2635,10 +2694,17 @@ public:
         return;
       }
       if (K == "extern" && R.peek(1).Kind == tok_name &&
-          (((R.peek(1).Text == "c" || R.peek(1).Text == "cpp") && R.peek(2).Kind == tok_string) ||
-           (R.peek(1).Text == "runtime" && R.peek(2).Kind == tok_punct && R.peek(2).Text == "{"))) {
+          (((R.peek(1).Text == "c" || R.peek(1).Text == "cpp" || R.peek(1).Text == "rust") && R.peek(2).Kind == tok_string) ||
+           ((R.peek(1).Text == "runtime" || R.peek(1).Text == "rust") && R.peek(2).Kind == tok_punct && R.peek(2).Text == "{"))) {
         R.advance();
         externBlock(Line);
+        return;
+      }
+      if (K == "export" && R.peek(1).Kind == tok_name && R.peek(1).Text == "rust" && R.peek(2).Kind == tok_punct &&
+          R.peek(2).Text == "{") {
+        R.advance();
+        R.advance();
+        externItems(ToRust, Line);
         return;
       }
       // mode name (in, out, ...) det.   (mode(X) :- ... stays a clause)

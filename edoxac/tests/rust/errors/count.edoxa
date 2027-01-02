@@ -1,0 +1,5 @@
+module count.
+extern rust "../range.rs" {
+  func low int -> int -> int.
+}
+main.
