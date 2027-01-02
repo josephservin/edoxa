@@ -15,6 +15,7 @@ extern rust "policy.rs" {
   type limits   (out, out) det int -> int -> o.
   func allowed  int -> int -> int.
   func ask      int -> int.
+  func last     int -> int.
 }
 extern rust { func distance int -> int = "i64::abs". }
 
@@ -27,6 +28,12 @@ export rust {
   type is_small   int -> o.
   type quiet      det int -> o.
   type named      (in, out) semidet int -> int -> o.
+  func down       semidet int -> int -> int.
+  func halves     semidet int -> real -> real.
+  type countdown  semidet int -> o.
+  type above      (in, out) semidet int -> int -> o.
+  type half_above (in, out) semidet int -> real -> o.
+  type say_above  semidet int -> o.
 }
 type permitted int -> int -> o.
 permitted 1 2.
@@ -46,6 +53,32 @@ type at int -> (list int) -> int -> o.
 at N (X :: L) Y :- (N = 0 -> Y = X ; at (N - 1) L Y).
 named N X :- names L, at N L X.
 
+-- their last calls are left to whoever called them: here that is Rust
+func up int -> int -> int.
+down N A = R :- ( N = 0 -> R = A ; N > 0, R = up (N - 1) (A + 2) ).
+up N A = R :- ( N = 0 -> R = A ; N > 0, R = down (N - 1) (A + 3) ).
+func other int -> real -> real.
+halves N A = R :- ( N = 0 -> R = A ; N > 0, R = other (N - 1) (A / 2.0) ).
+other N A = R :- ( N = 0 -> R = A ; N > 0, R = halves (N - 1) (A + 1.0) ).
+type then int -> o.
+countdown N :- printf "%d " [i(N)], then (N - 1).
+then N :- ( N = 0 -> print "go\n" ; N > 0, countdown N ).
+
+-- here the last call has no entry for numbers, so that it cannot become a jump
+type pick int -> o.
+pick 3.
+pick 5.
+pick 700.
+type picked int -> int -> o.
+picked N X :- once (pick X, X * X > N).
+type picked_half int -> real -> o.
+picked_half N H :- once (pick X, X * X > N), H = int_to_real X / 2.0.
+type said int -> int -> o.
+said N D :- once (pick X, X * X > N), printf "%d above %d\n" [i(X + D), i(N)].
+above N X :- N > 0, picked N X.
+half_above N H :- N > 0, picked_half N H.
+say_above N :- N > 0, said N 0.
+
 type both_of (int -> int -> o) -> int -> int -> o.
 both_of P X Y :- P X Y.
 
@@ -62,7 +95,8 @@ main :-
   (both_of root 36 6 -> print "by a variable\n" ; print "no\n"),
   (both_of root 36 5 -> print "by a variable\n" ; print "no\n"),
   printf "%d allowed\n" [i(allowed 3 4)],
-  printf "%d\n" [i(ask 5)].
+  printf "%d\n" [i(ask 5)],
+  printf "%d\n" [i(last 5)].
 
 -- a module with an extern block may have checks that do not reach it
 type checked int -> o.

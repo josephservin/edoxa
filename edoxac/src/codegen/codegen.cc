@@ -3693,10 +3693,29 @@ public:
       }
       CallInst *C = Builder.CreateCall(Results ? N->N : N->B, Vs);
       C->setCallingConv(CallingConv::Tail);
+      Value *Status = Results ? Builder.CreateExtractValue(C, 0) : (Value *)C;
       for (size_t J = 0; J < N->Outs.size(); ++J) { // 0 if it failed
         Builder.CreateStore(Builder.CreateExtractValue(C, (unsigned)J + 1), F->getArg((unsigned)N->Outs[J]));
       }
-      Return(Results ? Builder.CreateExtractValue(C, 0) : (Value *)C);
+      // 2: its last call is still to be done, and its results are variables that this call binds
+      BasicBlock *Now = Builder.GetInsertBlock(), *Pending = BasicBlock::Create(TheContext, "pending", F),
+                 *Bound = BasicBlock::Create(TheContext, "bound", F), *Done = BasicBlock::Create(TheContext, "done", F);
+      Builder.CreateCondBr(Builder.CreateICmpEQ(Status, i32c(2)), Pending, Done);
+      Builder.SetInsertPoint(Pending);
+      Value *Later = Builder.CreateCall(rt("edoxa_run_pending"));
+      Builder.CreateCondBr(Builder.CreateICmpEQ(Later, i32c(0)), Done, Bound);
+      Builder.SetInsertPoint(Bound);
+      for (size_t J = 0; J < N->Outs.size(); ++J) {
+        Value *Bits = Builder.CreateBitCast(Builder.CreateExtractValue(C, (unsigned)J + 1), Builder.getInt64Ty());
+        Builder.CreateStore(numberIn(Builder.CreateIntToPtr(Bits, ptrTy()), Ks[(size_t)N->Outs[J]]), F->getArg((unsigned)N->Outs[J]));
+      }
+      Builder.CreateBr(Done);
+      Builder.SetInsertPoint(Done);
+      PHINode *End = Builder.CreatePHI(i32Ty(), 3);
+      End->addIncoming(Status, Now);
+      End->addIncoming(Later, Pending);
+      End->addIncoming(Later, Bound);
+      Return(End);
       return;
     }
     Value *Args = Builder.CreateAlloca(ArrayType::get(ptrTy(), std::max<size_t>(P.arity(), 1)));
