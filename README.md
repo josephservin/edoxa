@@ -6,6 +6,8 @@ Edoxa is a statically typed, compiled higher-order logic and multi-agent program
 - **π-calculus concurrency:** typed synchronous channels (`!`, `?`), restriction, guarded choice (`+`), and `spawn` executed by a concurrent runtime.
 - **Agent, normative, and modal reasoning:** declarative `agent`, `template`, `system`, and `model` blocks backed by pure-Edoxa standard libraries for Atkinson value-based BDI reasoning, KARO, Bratman plans, Cohen–Levesque intentions, Kelsenian normative systems, intuitionistic hybrid logic (IHL), and multi-agent communication.
 
+**Exact real numbers, built in.** Edoxa has exact real arithmetic as part of the language, based on LRT (Marcial-Romero and Escardó, 2007). You say how exact the answer must be, and the system finds the precision. The arithmetic is Edoxa's own, without GMP or MPFR. The rules of the language and the algorithms for real numbers are proved sound in Lean, for models that are tested against the code. On twelve classic algorithms it takes 0.12 to 1.2 times as long as iRRAM (Apple M3 Max).
+
 ## Building
 
 Requirements: a C++ compiler (`clang++` or `g++`), LLVM (21 or newer), `make`, and `zstd` (when linking LLVM statically).

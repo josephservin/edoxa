@@ -38,6 +38,9 @@ should look like [@MarcialRomeroEscardo2004; @MarcialRomero2004; @MarcialRomeroE
 3. **The reference and the fast type should be two types with one test.** `lrt` follows the papers and is slow. `precise` is
    fast enough to be used, and its programs are still written with the test of LRT (section 6).
 
+Two sources should be kept apart from the start. **LRT is the language**: it says what a program with real numbers means. **The way to compute it fast is the method of iRRAM** [@Mueller2001]: compute with
+intervals of a fixed precision, and repeat the whole computation with more bits if they do not suffice. We use this method, but no code of iRRAM; the program iRRAM itself appears in this paper only as what we measure against (section 6.1).
+
 Section 7 says what is proved, and what is not. Section 8 compares with iRRAM and Arb, and the integers with GMP and FLINT. Section 9 shows how the real numbers
 and the grammar of LRT became a part of the language, and how a program can be asked about a whole interval.
 
@@ -207,12 +210,40 @@ intervals do not become small cannot be seen; the answer is then `unknown`.
 
 # `precise`: the same test, a faster number
 
+## LRT is the language, the method of iRRAM the engine
+
 All this makes LRT usable, but not fast. Its numbers grow by about one bit per `cons`, and each `cons` starts a process. Three facts led to a second type:
 the information in a number is an interval; a whole computation can be repeated; and the test of LRT does not care how the interval was made.
 
+In LRT, $\mathrm{cons}_{[a,b]}(M)$ says that a number lies in $[a,b]$, and that $M$ can say more. A `precise` keeps the interval and drops the program $M$. So the two differ in what happens when too little is known: **LRT continues, `precise` starts again.**
+
+| | LRT | `precise` |
+|:-----|:-------|:-------|
+| What is known of a number | an interval | an interval |
+| $\mathrm{rtest}_{l,r}$ | answers when the interval lies below $r$ or above $l$ | the same |
+| If the interval is too wide | the program of the number runs on | the run stops, and all is computed again with more bits |
+| A sum | a program of `cons`, `tail` and `rtest` | one operation on two intervals, rounded outwards |
+
+Take $\mathrm{rtest}_{0.6,\,0.66}(\frac13+\frac13)$, in decimal numbers for simplicity. With one digit, $\frac13$ is $0.3\pm0.1$, and the sum lies in $[0.4,0.8]$. That is neither below $0.66$ nor above $0.6$, so the run stops. With two digits, $\frac13$ is $0.33\pm0.01$, and the sum lies in $[0.64,0.68]$. That is above $0.6$, and the
+answer is *right*. It is true of the number itself, for every interval on the way holds the exact value.
+
+Starting again is not our idea. It is the method of iRRAM, a C++ library by N. Müller [@Mueller2001]. What comes from where:
+
+| Part | Source |
+|:-------|:---------|
+| The constructs, the test with two right answers, the meaning of a program | LRT |
+| Intervals of a fixed precision, and a new run with more bits | the method of iRRAM |
+| The form of the intervals, a middle and an error | balls, as in Arb [@Johansson2017] |
+| The program: balls, functions, long integers, choice of the next number of bits | our own (section 8.3) |
+| The proofs in Lean | our own (section 7) |
+
+So Edoxa contains no code of iRRAM and does not call it. The same engine computes the constructs of LRT that are now a part of the language (section 9). There one thing has to be added: a new run could answer a test differently, and so a number that is kept remembers its choices (section 9.1).
+
+## The type
+
 A `precise` is a *ball*, $(M \pm R)\cdot 2^E$, with an integer $M$ of a bounded number of bits and a small error $R$. Every operation computes at once and
 rounds outwards. `approximate G Eps` runs the goal `G` with 64 bits. If they do not suffice, it stops the run and repeats it with more, up to $2^{20}$ (section 8.3). This is the method of
-iRRAM [@Mueller2001], and balls are the representation of Arb [@Johansson2017]. We claim neither as new.
+iRRAM, and balls are the representation of Arb. We claim neither as new.
 
 ```edoxa
 type orbit  int -> precise -> precise -> o.
@@ -370,6 +401,9 @@ The programs of `lrt` pass numbers *by value*, which is faster. Soundness should
 LRT paper itself leaves call by value open, since there are no canonical forms for partial real numbers. Sharing by $\mathtt{let}$ is another way out: a number is computed once, and still only when it is asked for.
 
 # Measurements
+
+`precise` and `creal` use the method of iRRAM, but none of its code (section 6.1). So the comparison with iRRAM does not set one method against another. It asks what it costs to offer this method through the constructs of LRT, in a logic programming language, compared with an established implementation in C++. Where Edoxa is faster, that is due to
+the program described in section 8.3, and not to LRT; a number given bit by bit, by `cons`, remains slow.
 
 **Set-up.** Apple M3 Max, macOS 27.4. iRRAM from the branch `iRRAM-2014_01-maintenance` (commit b87335b), built with GMP 6.3.0 [@GMP] and MPFR 4.2.2 [@Fousse2007]; its own seven tests pass. It uses its default settings, with a precision that grows by a factor of 1.25. Arb as part of FLINT 3.6.0, in a loop that doubles the precision from 64 bits. The time is taken inside of each program, without its start, and the programs run in turn.
 
