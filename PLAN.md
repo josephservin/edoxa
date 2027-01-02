@@ -1150,7 +1150,50 @@ In the mean `integer` takes 1.2 times the time of GMP, before 1.6, and at most 3
 | Fibonacci 10,000 | 395 | | 225 | |
 | Fibonacci 100,000 | 20,800 | | 15,800 | |
 
-In place alone gains 1.4, 1.3 and 1.2 for the factorial, below the 1.5 that was asked for, and 1.9, 1.8 and 1.3 for Fibonacci's numbers. `big N` alone gains 1.7, 1.3 and 1.0, and needs no analysis that can go wrong. *It is built (2026-12-31):* `inlineInteger` in `codegen.cc` makes the cell and calls nothing; test `big_of_int_test`. The rest waits.
+In place alone gains 1.4, 1.3 and 1.2 for the factorial, below the 1.5 that was asked for, and 1.9, 1.8 and 1.3 for Fibonacci's numbers. `big N` alone gains 1.7, 1.3 and 1.0, and needs no analysis that can go wrong. *It is built (2026-12-31):* `inlineInteger` in `codegen.cc` makes the cell and calls nothing; test `big_of_int_test`. The rest waited until 2027-01-01: see the next section.
+
+### The weak spot of `integer`: a few hundred to a few thousand bits
+
+*Status: plan of 2027-01-01, asked for by the user on that day; nothing of it is built.* It takes up the section before this one, whose prototype gained less than the factor of 1.5 that was asked for with the factorial, and more with Fibonacci's numbers.
+
+**Where it stands**, with `23e9346`, the cases of the race on an M3 Max, in ms, the median of 11 processes, in turns with GMP:
+
+| | `integer` | GMP | factor |
+|---|---:|---:|---:|
+| factorial of 100 | 0.009 | 0.004 | 2.3 |
+| factorial of 1,000 | 0.090 | 0.031 | 2.9 |
+| factorial of 10,000 | 4.93 | 2.63 | 1.9 |
+| Fibonacci, 1,000 sums | 0.033 | 0.011 | 3.0 |
+| Fibonacci, 10,000 sums | 0.577 | 0.156 | 3.7 |
+| Fibonacci, 100,000 sums | 19.8 | 13.8 | 1.4 |
+| Machin, 1,000 places | 0.293 | 0.139 | 2.1 |
+| Machin, 10,000 places | 22.0 | 12.9 | 1.7 |
+| Lucas and Lehmer, 500 bits | 0.147 | 0.075 | 2.0 |
+| Lucas and Lehmer, 8,000 bits | 67.3 | 63.3 | 1.1 |
+
+**What is known of the cause.** Each result is a new object, while the program for GMP changes one number in place. Fibonacci with 10,000 sums took 395 microseconds in the prototype's measurement, where one process repeats the loop, and takes 577 here, where it runs once. A likely reason is memory that the process touches for the first time. The prototype took 225 in place.
+With Machin and Lucas the share of division is not known.
+
+**Steps**, each measured by itself and committed by itself
+
+0. *Where the time goes.* A profile of the factorial of 1,000, Fibonacci 10,000, Machin 1,000 and Lucas 500: new objects, first use of memory, calls, arithmetic. The same arithmetic in a bare C++ loop shows what can be reached. Steps 1 to 3 are put in order by what this says.
+1. *More numbers that are used once.* `ownIntegers` knows sums, differences and products. A quotient is one as well: in `S + T div big K` the sum can take the place of the quotient. And in `(S * S - 2) mod M` the remainder can be formed in the place of the number that is divided. This is the analysis that exists, so the risk is small.
+2. *The running number of a loop in place*, as designed in the section before: a second version of the loop, which owns its numbers and may overwrite them. Only functions with one equation and an `if`; the first turn leaves the number of the caller alone. In `fibonacci (N - 1) B (A + B)` the sum goes into A, so two numbers take turns. Such a number gets a quarter more room than it needs.
+3. *The arithmetic itself*, if step 0 finds it slower than that of GMP at these lengths: division by one word, and products of 4 to 30 limbs, which are open since 2026-12-28.
+
+**Goal.** Fibonacci at most 2.0 times the time of GMP, the factorial at most 2.2, Machin and Lucas at most 1.5, at all lengths of the race. These are hopes; the prototype speaks for the first two only. No other case slower by more than 5%.
+
+**When to stop.** Step 2 stays only if Fibonacci with 10,000 sums gains at least 1.5 and the factorial of 1,000 at least 1.2. Otherwise it is taken out again, for it is the one step that can make an answer wrong without a message.
+
+**What must not go wrong in step 2**
+
+- a number that the caller, another clause, a closure, a process or a list still holds is never overwritten;
+- nothing that can fail or be tried again stands between the change and the next turn;
+- a number that leaves the loop does not keep much unused room.
+
+**Checks.** `tests/integers_in_place_test.edoxa` with each loop once more, all numbers on the way kept in a list and unchanged at the end; the number of the caller after the loop; choices and failing clauses; `--gc-stress` and 8 workers; all suites on macOS and Linux; `proofs/check.sh`, since balls use the same arithmetic; deliberate mistakes in each of the three rules, which the tests have to notice. Then the race again, and the table of the paper.
+
+**Not part of this:** the gcd of long numbers (a half-gcd, Möller 2008), which helps `rational` and not these cases. All of it stays without external libraries, as the user wishes; for each new algorithm the article it comes from is named, from a journal where there is one.
 
 ### `creal` with short numbers
 

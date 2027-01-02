@@ -8,6 +8,8 @@ Edoxa is a statically typed, compiled higher-order logic and multi-agent program
 
 **Exact real numbers, built in.** Edoxa has exact real arithmetic as part of the language, based on LRT (Marcial-Romero and Escardó, 2007). You say how exact the answer must be, and the system finds the precision. The arithmetic is Edoxa's own, without GMP or MPFR. The rules of the language and the algorithms for real numbers are proved sound in Lean, for models that are tested against the code. On twelve classic algorithms it takes 0.12 to 1.2 times as long as iRRAM (Apple M3 Max).
 
+**Big integers of its own.** Edoxa's integers have no size limit other than memory and use no external library. On eight classic algorithms they take 1.1 times as long as GMP on average, from 0.21 to 3.8 times (Apple M3 Max).
+
 ## Building
 
 Requirements: a C++ compiler (`clang++` or `g++`), LLVM (21 or newer), `make`, and `zstd` (when linking LLVM statically).
