@@ -2547,7 +2547,7 @@ fractions. Every later compiler is tested against it.
 | Backend | LLVM, in `edoxac` only: `src/codegen/codegen.cc` (3,600 of the compiler's 17,000 lines) is the part to replace |
 | Runtime | its own, 13,000 lines of C++: collector, scheduler, long integers, SHA-256, sockets |
 | What compiled programs need | the C and C++ libraries of the system; OpenSSL, loaded only for TLS; SQLite and zlib only for the modules `sqlite` and `zlib` |
-| Compiler in the language itself | no, it is C++; the package manager and the tools of `edoxa` are written in Edoxa |
+| Compiler in the language itself | done 2027-01-02: `edc` (`edoxac/selfhost/`, 7,200 lines of Edoxa) compiles the language and itself, to LLVM text or straight to an ARM64 program for Apodikt, and runs there; `edoxac`, in C++, still makes the faster programs |
 | Assembler and linker | LLVM writes the object file; the C++ compiler of the system links |
 | Core with a written meaning | in part: the models in `proofs/` (CPS scheme, trail, scheduler, unification, scope) |
 | Reference interpreter | no |
@@ -2585,7 +2585,12 @@ Order proposed for Edoxa:
 2. A border in the compiler between the checked program and LLVM, so that a second backend can stand beside the first.
 3. A second backend: QBE, or one of our own for ARM64. To find out first: whether QBE has the guaranteed tail calls that the generated
    code relies on. LLVM stays for speed until the other one is good enough.
-4. The compiler in Edoxa itself, part by part.
+4. The compiler in Edoxa itself. **Done 2027-01-02:** `edc` in `edoxac/selfhost/` compiles the language and itself. For Apodikt it writes
+   the ARM64 program without LLVM, runs there, and compiles itself there to the same file. Next steps:
+   - numbers kept in registers: they explain why its programs are slower (counting loops most of all);
+   - all mistakes of a clause at once, warnings of unused private predicates, `-g`;
+   - what the small runtime of Apodikt lacks: functions computed from equations, big integers, fractions and exact reals, processes,
+     and a collector. 117 of 185 test programs wait for the first ones.
 5. The C++ library out of the runtime, then on Linux the C library too.
 
 ### Becoming a practical general-purpose agent logic language

@@ -1,0 +1,790 @@
+-- edc_modes: modes and determinism. They are inferred, and what the program promises (mode p (in, out) semidet., and the
+-- determinism of what Rust calls) is compared with them. edc compiles without them, so that they are only looked for if
+-- there is something to compare.
+--
+-- 1. A procedure is a predicate with the set of its arguments that are ground when it is called. Calls make them on demand;
+--    a closure uses the one in which only what it captures may be ground.
+-- 2. The arguments that are ground when it succeeds: a greatest fixpoint. A call that succeeds has a finite derivation, and
+--    the claim for a recursive call is about a shorter one. Nothing is claimed for predicates to which => adds clauses.
+-- 3. At most one solution: a greatest fixpoint. The clauses exclude one another, by a ground argument, by the result of the
+--    same call, or by G and not G; and each body has at most one solution. map P L M has if P has: a need of map.
+-- 4. Cannot fail, if the arguments that are not ground are new variables: a greatest fixpoint. It says less than "has a
+--    solution", which is a least fixpoint: a goal that never ends does not fail.
+--
+-- It is the analysis of edoxac (src/check/infer.cc), where the reasons stand in full.
+module edc_modes.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_declared, edc_once, edc_vars, edc_extern, edc_cases.
+
+-- ---------------------------------------------------------------------------
+-- Abstractions become predicates of their own, with the variables that they capture as their first arguments
+
+-- pd Declaration Arguments Function Clauses Lambda: what is known of a predicate; Function is 1 if the last argument is its result
+kind known_pred ::= pd decl int int (list typed_clause) int.
+-- lf Module Predicate Abstractions Become Times: so many so far, what they become, and how often each variable occurs in the clause.
+-- One that occurs in an abstraction only is not captured but made in it (sigma)
+private kind lifted ::= lf string string int (list known_pred) (map string int).
+type times_gl  gl -> map string int -> map string int -> o.
+times_gl G A B :- parts_of G Es Gs, foldl times_ex Es A A1, foldl times_gl Gs A1 B.
+type times_ex  ex -> map string int -> map string int -> o.
+times_ex E A B :-
+    ( E = xv V -> ( get_map V A N -> true ; N = 0 ), put_map V (N + 1) A B ; E = xa _ Es _ -> foldl times_ex Es A B ; E = xl _ _ G -> times_gl G A B ; B = A ).
+private type from_outside  map string int -> gl -> list string -> list string -> o.
+from_outside All G Fs Fs1 :- empty_map E, times_gl G E In, filter (V\ ( get_map V All N, ( get_map V In N1 -> true ; N1 = 0 ), N > N1 )) Fs Fs1.
+
+private type lift_all  (A -> A -> lifted -> lifted -> o) -> list A -> list A -> lifted -> lifted -> o.
+lift_all F Xs Ys L L1 :- ( Xs = X :: Xs1 -> once (F X Y L L2), Ys = Y :: Ys1, lift_all F Xs1 Ys1 L2 L1 ; Ys = nil, L1 = L ).
+private type lift_ex  ex -> ex -> lifted -> lifted -> o.
+lift_ex E E1 L L1 :-
+    ( E = xa D Es P -> lift_all lift_ex Es Es1 L L1, E1 = xa D Es1 P
+    ; E = xl K Vs G ->
+        L = lf M F N Ps0 Tm, N1 = N + 1, free_in Vs G Fs0, from_outside Tm G Fs0 Fs, lift_gl G G1 (lf M F N1 Ps0 Tm) (lf _ _ N2 Ps1 _), map (V\ X\ X = xv V) Fs Xs, map (V1\ X1\ X1 = xv V1) Vs Xs1, append Xs Xs1 Hs, length Hs Ar,
+        Name = concat [F, "__lambda", int_to_string N1], Id = concat [M, ".", Name, "/", int_to_string Ar], ( K = 1 -> So = fn ; So = pred ),
+        D1 = dc Name Id So nil (tc "o" nil) M 0 0 "", L1 = lf M F N2 (pd D1 Ar K [tcl Hs G1 ""] 1 :: Ps1) Tm, E1 = xa D1 Xs ""
+    ; E1 = E, L1 = L ).
+private type lift_gl  gl -> gl -> lifted -> lifted -> o.
+lift_gl G H L L1 :-
+    ( G = gand A B -> lift_gl A A1 L L2, lift_gl B B1 L2 L1, H = gand A1 B1
+    ; G = gor A B -> lift_gl A A1 L L2, lift_gl B B1 L2 L1, H = gor A1 B1
+    ; G = gif A B C -> lift_gl A A1 L L2, lift_gl B B1 L2 L3, lift_gl C C1 L3 L1, H = gif A1 B1 C1
+    ; G = gcall D Es P -> lift_all lift_ex Es Es1 L L1, H = gcall D Es1 P
+    ; G = gho E Es -> lift_all lift_ex (E :: Es) (E1 :: Es1) L L1, H = gho E1 Es1
+    ; G = gap E Es R -> lift_all lift_ex (E :: Es) (E1 :: Es1) L L1, H = gap E1 Es1 R
+    ; G = geq X Y -> lift_ex X X1 L L2, lift_ex Y Y1 L2 L1, H = geq X1 Y1
+    ; G = gid X Y -> lift_ex X X1 L L2, lift_ex Y Y1 L2 L1, H = gid X1 Y1
+    ; G = gat T P A -> lift_gl A A1 L L1, H = gat T P A1
+    ; G = gnew V A -> lift_gl A A1 L L1, H = gnew V A1
+    ; G = gmake Vs A -> lift_gl A A1 L L1, H = gmake Vs A1
+    ; G = gpar Gs -> lift_all lift_gl Gs Hs L L1, H = gpar Hs
+    ; G = gsel Bs -> lift_all lift_branch Bs Bs1 L L1, H = gsel Bs1
+    ; G = gass As B W -> lift_all lift_assumed As As1 L L2, lift_gl B B1 L2 L1, H = gass As1 B1 W
+    ; (G = gwhy _ _ ; G = gleave _ ; G = gforget _) -> H = gtrue, L1 = L
+    ; H = G, L1 = L ).
+private type lift_branch  branch -> branch -> lifted -> lifted -> o.
+lift_branch (br K C M G) (br K C1 M1 G1) L L1 :- lift_ex C C1 L L2, lift_ex M M1 L2 L3, lift_gl G G1 L3 L1.
+private type lift_assumed  assumed -> assumed -> lifted -> lifted -> o.
+lift_assumed (asm D E Es P) (asm D E1 Es P) L L1 :- lift_ex E E1 L L1.
+
+private type lift_proc  proc -> map string known_pred -> map string known_pred -> o.
+lift_proc (proc D Ts) A B :-
+    D = dc F Id So As _ M _ _ _, length As N, ( So = fn -> K = 1 ; K = 0 ),
+    empty_map E0, lift_all lift_clause Ts Ts1 (lf M F 0 nil E0) (lf _ _ _ Ls _), put_map Id (pd D (N + K) K Ts1 0) A A1,
+    foldl (X\ A2\ B2\ ( X = pd (dc _ I _ _ _ _ _ _ _) _ _ _ _, put_map I X A2 B2 )) Ls A1 B.
+private type lift_clause  typed_clause -> typed_clause -> lifted -> lifted -> o.
+lift_clause (tcl Es G P) (tcl Es1 G1 P) (lf M F N Ps _) L1 :- empty_map E, foldl times_ex Es E T0, times_gl G T0 Tm, lift_all lift_ex Es Es1 (lf M F N Ps Tm) L2, lift_gl G G1 L2 L1.
+
+-- ---------------------------------------------------------------------------
+-- Procedures
+
+-- A need: the parameter (from 0) that must have at most one solution when it is called in this pattern
+kind need ::= nd int (list int).
+-- How a call meets a need of the procedure: with the procedure of a closure, with a function of the runtime, with a parameter of
+-- the caller, which then has the need, or not
+kind site ::= by_proc string | by_runtime | passed_on | unmet.
+
+-- Goals with what the analysis found
+--   ac: a call: declaration, arguments, place, procedure, sites, type of a comparison
+--   ax: a call of a function of the runtime, with its determinism and modes     ah: of a predicate value; 1 if that is a parameter
+--   au: an equation, whether its sides are ground, type of a comparison
+kind ag ::= at | af string | ac decl (list ex) string string (list site) string | ax decl (list ex) string string (list int)
+          | ah (list ex) int string | aa (list ex) | au ex ex int int string string | aid ex ex | aj ag ag | ao ag ag string
+          | ai ag ag ag | api (list string) ag | am (list string) ag | as (list ex) ag | ap (list ag) | al (list (pair (list ex) ag)) string.
+
+-- rc Number Id In Out Needs Callers Only Bodies Uses; Only: 1 if it is only analysed, to learn what a closure returns
+kind proc_rec ::= rc int string (list int) (list int) (list need) (list string) int (list ag) (list string).
+-- the procedures, those that wait, how many there are, needs and uses of the one that is looked at
+private kind world ::= wd (map string proc_rec) (list string) int (list need) (list string).
+
+-- where a goal stands: declarations, predicates, dynamic ones, the procedure, 1 if it is only analysed, heads of the clause, incomparable
+-- kinds in the program, place, type of an equation
+private kind here ::= hr (map string (list decl)) (map string known_pred) (map string (list int)) string int (list ex) int string ty.
+
+private func pattern_text  list int -> string.
+pattern_text(In) = S :- map (I\ T\ ( I = 1 -> T = "i" ; T = "o" )) In Ts, concat Ts = S.
+func key_of  string -> list int -> string.
+key_of(Id, In) = concat [Id, " ", pattern_text(In)].
+
+private type get_proc  here -> string -> list int -> int -> world -> world -> string -> o.
+get_proc H Id In0 Only0 W W1 K :-
+    H = hr _ Ps Dy Cur CurOnly _ _ _ _, W = wd Rs Q N Ns Us,
+    ( get_map Id Dy _ -> map (_\ Z\ Z = 0) In0 In, Only = 0 ; In = In0, ( (Only0 = 1 ; CurOnly = 1) -> Only = 1 ; Only = 0 ) ),
+    K0 = key_of(Id, In), ( Only = 1, not (get_map K0 Rs _) -> K = "~" ^ K0 ; K = K0 ),
+    ( get_map K Rs (rc I Id1 In1 Out1 Ns1 Cs Only1 Bs Us1) ->
+        ( (Cur = "" ; memb Cur Cs) -> W1 = W ; put_map K (rc I Id1 In1 Out1 Ns1 (Cur :: Cs) Only1 Bs Us1) Rs Rs1, W1 = wd Rs1 Q N Ns Us )
+    ; ( get_map Id Dy _ -> Out = In ; map (_\ O\ O = 1) In Out ), ( Cur = "" -> Cs1 = nil ; Cs1 = [Cur] ), ( get_map Id Ps _ -> true ; true ),
+      put_map K (rc N Id In Out nil Cs1 Only nil nil) Rs Rs2, append Q [K] Q1, W1 = wd Rs2 Q1 (N + 1) Ns Us ).
+
+private type uses_proc  string -> world -> world -> o.
+uses_proc K (wd Rs Q N Ns Us) (wd Rs Q N Ns Us1) :- ( memb K Us -> Us1 = Us ; Us1 = K :: Us ).
+
+-- ---------------------------------------------------------------------------
+-- What is ground
+
+-- gs Dead Ground Valued Depend: Valued are results of functions of an incomparable type; X depends on Ys: it is ground when they are
+private kind gstate ::= gs int (map string int) (map string int) (list (pair string (list string))).
+
+private type is_ground  gstate -> string -> o.
+is_ground (gs _ G _ _) V :- get_map V G _.
+
+private type closed  ty -> o.                                -- a value of it without variables or functions has none inside
+closed (tc K Ts) :- not (memb K ["->", "o"]), ( K = "channel" -> true ; closed_all Ts ).
+private type closed_all  list ty -> o.
+closed_all Ts :- ( Ts = T :: Ts1 -> closed T, closed_all Ts1 ; true ).
+
+-- ground Here Expression State World World1 Yes
+private type ground  here -> ex -> gstate -> world -> world -> int -> o.
+ground H E S W W1 B :-
+    ( E = xv V -> W1 = W, ( is_ground S V -> B = 1 ; B = 0 )
+    ; E = xa D Es _ -> all_ground H Es S W W2 B1,
+        ( B1 = 0 -> B = 0, W1 = W2 ; D = dc _ _ ctor _ _ _ _ _ _ -> B = 1, W1 = W2 ; length Es N, yields_ground H D N W2 W1 B )
+    ; B = 1, W1 = W ).
+private type all_ground  here -> list ex -> gstate -> world -> world -> int -> o.
+all_ground H Es S W W1 B :- ( Es = E :: Es1 -> ground H E S W W2 B1, ( B1 = 0 -> B = 0, W1 = W2 ; all_ground H Es1 S W2 W1 B ) ; B = 1, W1 = W ).
+private type grounds  here -> list ex -> gstate -> world -> world -> list int -> o.
+grounds H Es S W W1 Bs :- ( Es = E :: Es1 -> ground H E S W W2 B, Bs = B :: Bs1, grounds H Es1 S W2 W1 Bs1 ; Bs = nil, W1 = W ).
+
+-- A closure of which all that it captures is ground: does a call make the other arguments ground? Only such a one is called ground
+private type yields_ground  here -> decl -> int -> world -> world -> int -> o.
+yields_ground H D N W W1 B :-
+    H = hr _ Ps _ _ _ _ _ _ _, D = dc _ Id So Ts _ _ _ _ Sym,
+    ( not (Sym = "") -> W1 = W, ( So = fn -> B = 1 ; behind N Ts Rest, closed_all Rest -> B = 1 ; B = 0 )
+    ; get_map Id Ps (pd _ Ar Fn _ _) -> captured 0 N Ar Fn In, get_proc H Id In 1 W W2 K, W2 = wd Rs _ _ _ _, get_map K Rs (rc _ _ _ Out _ _ _ _ _), W1 = W2, ( memb 0 Out -> B = 0 ; B = 1 )
+    ; B = 0, W1 = W ).
+-- the first N are ground, and the others too if it is a function, but for the result
+private type captured  int -> int -> int -> int -> list int -> o.
+captured I N Ar Fn In :- ( I < Ar -> ( (I < N ; Fn = 1, I < Ar - 1) -> In = 1 :: In1 ; In = 0 :: In1 ), captured (I + 1) N Ar Fn In1 ; In = nil ).
+
+private type make_ground  list string -> gstate -> gstate -> o.
+make_ground Vs S S1 :-
+    S = gs D G Va Ds, filter (V\ not (get_map V G _)) Vs Ns,
+    ( Ns = nil -> S1 = S
+    ; foldl (V1\ A\ B\ put_map V1 1 A B) Ns G G1, filter (X\ ( X = pr Y _, not (get_map Y G1 _) )) Ds Ds1,
+      filter (X1\ ( X1 = pr _ Zs, all_in_map Zs G1 )) Ds1 Rs, map (X2\ Y2\ X2 = pr Y2 _) Rs More, make_ground More (gs D G1 Va Ds1) S1 ).
+private type all_in_map  list string -> map string int -> o.
+all_in_map Vs G :- ( Vs = V :: Vs1 -> get_map V G _, all_in_map Vs1 G ; true ).
+
+-- the variables of an expression outside of closures: those that a closure captures are not bound by matching it
+private type plain_vars  ex -> list string -> list string -> o.
+plain_vars E A B :- ( E = xv V -> add V A B ; E = xa (dc _ _ ctor _ _ _ _ _ _) Es _ -> foldl plain_vars Es A B ; B = A ).
+private type ground_ex  ex -> gstate -> gstate -> o.
+ground_ex E S S1 :- plain_vars E nil Vs, make_ground Vs S S1.
+private type all_vars  ex -> list string -> list string -> o.
+all_vars E A B :- ( E = xv V -> add V A B ; E = xa _ Es _ -> foldl all_vars Es A B ; B = A ).
+
+-- what holds after one of several goals, each of which began in the same state
+private type meet  list gstate -> gstate -> gstate -> o.
+meet Ss0 S S1 :-
+    filter (X\ X = gs 0 _ _ _) Ss0 Ss,
+    ( Ss = nil -> S = gs _ G V D, S1 = gs 1 G V D
+    ; Ss = [S2] -> S1 = S2
+    ; Ss = S3 :: Ss3, S3 = gs _ G3 V3 D3,
+      map_keys G3 Ks, filter (K\ ground_in_all K Ss3) Ks Ks1, empty_map E, foldl (K1\ A\ B\ put_map K1 1 A B) Ks1 E G1,
+      map_keys V3 Vs, filter (K2\ valued_in_all K2 Ss3) Vs Vs1, foldl (K3\ A1\ B1\ put_map K3 1 A1 B1) Vs1 E Va1,
+      foldl (X1\ A2\ B2\ ( X1 = gs _ _ _ D1, foldl (common_dependence G1 Ss) D1 A2 B2 )) Ss (pr nil nil) (pr _ Ds0),
+      filter (Y\ ( Y = pr Z _, not (get_map Z G1 _), dependence_in_all Y Ss3 )) D3 Ds1, append Ds0 Ds1 Ds2, S1 = gs 0 G1 Va1 Ds2 ).
+private type ground_in_all  string -> list gstate -> o.
+ground_in_all K Ss :- ( Ss = gs _ G _ _ :: Ss1 -> get_map K G _, ground_in_all K Ss1 ; true ).
+private type valued_in_all  string -> list gstate -> o.
+valued_in_all K Ss :- ( Ss = gs _ G V _ :: Ss1 -> ( get_map K V _ -> true ; get_map K G _ ), valued_in_all K Ss1 ; true ).
+private type dependence_in_all  pair string (list string) -> list gstate -> o.
+dependence_in_all D Ss :- ( Ss = gs _ _ _ Ds :: Ss1 -> memb D Ds, dependence_in_all D Ss1 ; true ).
+-- Every alternative must bear out a dependence. If they say different things, a variable is ground when what any of them needs is
+private type common_dependence  map string int -> list gstate -> pair string (list string) -> pair (list string) (list (pair string (list string))) -> pair (list string) (list (pair string (list string))) -> o.
+common_dependence G1 Ss (pr X _) (pr Seen Ds) R :-
+    ( (get_map X G1 _ ; memb X Seen) -> R = pr Seen Ds
+    ; needs_of X Ss nil Ns -> R = pr (X :: Seen) (pr X Ns :: Ds)
+    ; R = pr (X :: Seen) Ds ).
+private type needs_of  string -> list gstate -> list string -> list string -> o.
+needs_of X Ss A B :-
+    ( Ss = gs _ G _ Ds :: Ss1 -> ( depends_on X Ds Ns -> foldl add Ns A A1 ; get_map X G _, A1 = A ), needs_of X Ss1 A1 B ; B = A ).
+private type depends_on  string -> list (pair string (list string)) -> list string -> o.
+depends_on X (pr Y Ns0 :: Ds) Ns :- ( X = Y -> Ns = Ns0 ; depends_on X Ds Ns ).
+
+-- ---------------------------------------------------------------------------
+-- Equations between terms of incomparable types
+
+private type incomparable_kind  map string (list decl) -> string -> o.
+incomparable_kind Ds K :- get_map ("kind " ^ K) Ds Cs, memb (dc _ _ _ _ _ _ _ I _) Cs, I >= incomparable_index.
+private type valued  gstate -> ex -> o.                      -- certainly a complete term
+valued S E :- ( E = xv V -> S = gs _ G Va _, ( get_map V G _ -> true ; get_map V Va _ ) ; E = xa _ Es _ -> all_valued S Es ; true ).
+private type all_valued  gstate -> list ex -> o.
+all_valued S Es :- ( Es = E :: Es1 -> valued S E, all_valued S Es1 ; true ).
+
+-- compares Declarations A B Type State Text: the incomparable type of which A = B compares two complete terms. What only may do so,
+-- such as L = M between lists, is left to the runtime
+private type compares  map string (list decl) -> ex -> ex -> ty -> gstate -> string -> o.
+compares Ds A B T S Text :-
+    not (open_type T), T = tc K _, not (A = xv V, B = xv V),
+    ( incomparable_kind Ds K -> not (A = xa (dc _ _ ctor _ _ _ _ _ _) nil _), not (B = xa (dc _ _ ctor _ _ _ _ _ _) nil _), valued S A, valued S B, Text = show_type T
+    ; A = xa D Es _, B = xa D1 Es1 _, D = dc F _ ctor _ _ M _ _ _, D1 = dc F _ ctor _ _ M _ _ _, same_length Es Es1, instance D Ts T, some_compare Ds Es Es1 Ts S Text ).
+private type some_compare  map string (list decl) -> list ex -> list ex -> list ty -> gstate -> string -> o.
+some_compare Ds (A :: As) (B :: Bs) (T :: Ts) S Text :- ( compares Ds A B T S Text0 -> Text = Text0 ; some_compare Ds As Bs Ts S Text ).
+
+-- ---------------------------------------------------------------------------
+-- A goal from left to right: walk Here Goal State State1 World World1 Goal1
+
+private type parameter  here -> ex -> int -> o.              -- an argument of the head by itself
+parameter (hr _ _ _ _ _ Hs _ _ _) (xv V) I :- place_of V Hs 0 I.
+private type place_of  string -> list ex -> int -> int -> o.
+place_of V (E :: Es) I J :- ( E = xv V -> J = I ; place_of V Es (I + 1) J ).
+
+-- the procedures of the closures in a term. Nothing is known of the arguments that they are called with
+private type closures_in  here -> gstate -> ex -> world -> world -> o.
+closures_in H S E W W1 :-
+    ( E = xa D Es _ ->
+        H = hr _ Ps _ _ Only _ _ _ _, D = dc _ Id So _ _ _ _ _ Sym,
+        ( (So = ctor ; Only = 1 ; not (Sym = "")) -> W2 = W
+        ; get_map Id Ps (pd _ Ar _ _ _) -> grounds H Es S W W3 Bs, length Bs N, zeros (Ar - N) Zs, append Bs Zs In, get_proc H Id In 0 W3 W4 K, uses_proc K W4 W2
+        ; W2 = W ),
+        foldl (closures_in H S) Es W2 W1
+    ; W1 = W ).
+private type zeros  int -> list int -> o.
+zeros N Zs :- ( N > 0 -> Zs = 0 :: Zs1, zeros (N - 1) Zs1 ; Zs = nil ).
+
+private type walk  here -> gl -> gstate -> gstate -> world -> world -> ag -> o.
+walk H G S S1 W W1 A :-
+    ( G = gand X Y -> walk H X S S2 W W2 X1, walk H Y S2 S1 W2 W1 Y1, A = aj X1 Y1
+    ; G = gtrue -> A = at, S1 = S, W1 = W
+    ; G = gfail -> A = af (spot H ""), S = gs _ Gr Va De, S1 = gs 1 Gr Va De, W1 = W
+    ; G = gat T P X -> H = hr Ds Ps Dy K O Hs In _ _, walk (hr Ds Ps Dy K O Hs In P T) X S S1 W W1 A
+    ; G = geq Ex Ey -> equate H Ex Ey S S1 W W1 A
+    ; G = gcall D Es P -> D = dc _ _ _ _ _ _ _ _ Sym, foldl (closures_in H S) Es W W2, ( Sym = "" -> call_proc H D Es (spot H P) S S1 W2 W1 A ; call_runtime H D Es (spot H P) S S1 W2 W1 A )
+    ; G = gho E Es -> Xs = E :: Es, foldl (closures_in H S) Xs W W2,
+        ( parameter H E I -> grounds H Es S W2 W3 Pat, W3 = wd Rs Q N Ns Us, Nd = nd I Pat, ( memb Nd Ns -> W4 = W3 ; W4 = wd Rs Q N (Nd :: Ns) Us ), Is = 1 ; W4 = W2, Is = 0 ),
+        ground H E S W4 W1 B, ( B = 1 -> foldl ground_ex Xs S S1 ; S1 = S ), A = ah Xs Is (spot H "")
+    ; G = gap E Es R -> foldl (closures_in H S) (E :: Es) W W2, all_ground H (E :: Es) S W2 W1 B, ( B = 1 -> ground_ex R S S1 ; S1 = S ), append Es [R] Es1, A = aa (E :: Es1)
+    ; G = gid Ix Iy -> A = aid Ix Iy, S1 = S, W1 = W
+    ; G = gnew V X -> make_ground [V] S S2, walk H X S2 S1 W W1 X1, A = api [V] X1
+    ; G = gmake Vs X -> walk H X S S1 W W1 X1, A = am Vs X1
+    ; G = gor X Y -> walk H X S S2 W W2 X1, walk H Y S S3 W2 W1 Y1, meet [S2, S3] S S1, A = ao X1 Y1 (spot H "")
+    ; G = gif X Y Z -> walk H X S S2 W W2 X1, walk H Y S2 S3 W2 W3 Y1, walk H Z S S4 W3 W1 Z1, meet [S3, S4] S S1, A = ai X1 Y1 Z1
+    ; G = gpar Gs -> walk_all H Gs S S1 W W1 As, A = ap As
+    ; G = gass As0 X _ -> map (Q\ E1\ Q = asm _ E1 _ _) As0 Es2, empty_map E0, foldl (closures_in H (gs 0 E0 E0 nil)) Es2 W W2, walk H X S S1 W2 W1 X1, A = as Es2 X1
+    ; G = gsel Bs -> walk_branches H Bs S W W1 Ss Bs1, meet Ss S S1, A = al Bs1 (spot H "")
+    ; A = at, S1 = S, W1 = W ).
+private func spot  here -> string -> string.
+spot(hr _ _ _ _ _ _ _ P0 _, P) = ( if P = "" then P0 else P ).
+private type walk_all  here -> list gl -> gstate -> gstate -> world -> world -> list ag -> o.
+walk_all H Gs S S1 W W1 As :- ( Gs = G :: Gs1 -> walk H G S S2 W W2 A, As = A :: As1, walk_all H Gs1 S2 S1 W2 W1 As1 ; As = nil, S1 = S, W1 = W ).
+private type walk_branches  here -> list branch -> gstate -> world -> world -> list gstate -> list (pair (list ex) ag) -> o.
+walk_branches H Bs S W W1 Ss As :-
+    ( Bs = br K C M G :: Bs1 ->
+        empty_map E0, foldl (closures_in H (gs 0 E0 E0 nil)) [C, M] W W2, ( K = 0 -> ground_ex M S S2 ; S2 = S ),      -- messages are ground
+        walk H G S2 S3 W2 W3 A, Ss = S3 :: Ss1, As = pr [C, M] A :: As1, walk_branches H Bs1 S W3 W1 Ss1 As1
+    ; Ss = nil, As = nil, W1 = W ).
+
+private type equate  here -> ex -> ex -> gstate -> gstate -> world -> world -> ag -> o.
+equate H X Y S S1 W W1 A :-
+    H = hr Ds _ _ _ _ _ Inc _ T, foldl (closures_in H S) [X, Y] W W2, ground H X S W2 W3 GX, ground H Y S W3 W1 GY,
+    ( Inc = 1 -> ( compares Ds X Y T S Cmp0 -> Cmp = Cmp0 ; Cmp = "" ), now_valued X Y S S2, now_valued Y X S2 S3 ; Cmp = "", S3 = S ),
+    ( GX = 1, GY = 0 -> ground_ex Y S3 S1
+    ; GY = 1, GX = 0 -> ground_ex X S3 S1
+    ; GX = 1 -> S1 = S3
+    ; all_vars X nil VX, all_vars Y nil VY, depend X VX Y VY S3 S4, depend Y VY X VX S4 S1 ),
+    A = au X Y GX GY Cmp (spot H "").
+private type now_valued  ex -> ex -> gstate -> gstate -> o.
+now_valued X Y S S1 :- ( valued S X -> plain_vars Y nil Vs, S = gs D G V De, foldl (K\ A\ B\ put_map K 1 A B) Vs V V1, S1 = gs D G V1 De ; S1 = S ).
+private type depend  ex -> list string -> ex -> list string -> gstate -> gstate -> o.
+depend X VX Y VY S S1 :-
+    ( X = xv V -> S = gs D G Va De, ( Y = xv _ -> Ps = nil ; plain_vars Y nil Vs, map (P\ Q\ Q = pr P VX) Vs Ps ), append De (pr V VY :: Ps) De1, S1 = gs D G Va De1 ; S1 = S ).
+
+private type call_runtime  here -> decl -> list ex -> string -> gstate -> gstate -> world -> world -> ag -> o.
+call_runtime H D Es P S S1 W W1 A :-
+    H = hr Ds _ _ _ _ _ _ _ _, D = dc _ Id So Ts0 R _ _ _ _, ( So = fn -> append Ts0 [R] Ts ; Ts = Ts0 ),
+    ( get_map ("modes " ^ Id) Ds (dc De0 Ms _ _ _ _ _ _ _ :: _) -> De = De0, letters Ms 0 In ; De = "semidet", map (_\ I\ I = 1) Ts In ),
+    grounds H Es S W W1 Bs, ( some_out In Bs -> All = 0 ; All = 1 ), known_after Es Ts In All S S2,
+    ( memb De ["erroneous", "failure"] -> S2 = gs _ Gr Va Dp, S1 = gs 1 Gr Va Dp ; S1 = S2 ), A = ax D Es P De In.
+private type letters  string -> int -> list int -> o.
+letters Ms I In :- ( I < size Ms -> ( substring Ms I 1 = "i" -> In = 1 :: In1 ; In = 0 :: In1 ), letters Ms (I + 1) In1 ; In = nil ).
+private type some_out  list int -> list int -> o.            -- an argument that is in and not ground
+some_out (I :: In) (B :: Bs) :- ( I = 1, B = 0 -> true ; some_out In Bs ).
+-- A result can hold variables if an input does and the type lets it pass them on (findall). A number or a string was used, so it is known
+private type known_after  list ex -> list ty -> list int -> int -> gstate -> gstate -> o.
+known_after Es Ts In All S S1 :-
+    ( Es = E :: Es1, Ts = T :: Ts1, In = I :: In1 ->
+        ( ( I = 1 -> T = tc K nil, memb K ["int", "real", "string"] ; All = 1 -> true ; closed T ) -> ground_ex E S S2 ; S2 = S ), known_after Es1 Ts1 In1 All S2 S1
+    ; S1 = S ).
+
+private type call_proc  here -> decl -> list ex -> string -> gstate -> gstate -> world -> world -> ag -> o.
+call_proc H D Es P S S1 W W1 A :-
+    H = hr Ds _ _ _ _ _ Inc _ T, D = dc _ Id So _ R _ _ _ _, grounds H Es S W W2 Pat0,
+    ( Inc = 1, So = fn, R = tc K0 _, incomparable_kind Ds K0 ->
+        rev Es (X :: _), ( not (T = tc "" nil), valued S X -> Cmp = show_type R, rev Pat0 (_ :: Rp), rev (0 :: Rp) Pat ; Cmp = "", Pat = Pat0 ),
+        ( X = xv Vx -> S = gs Dd G Va De, put_map Vx 1 Va Va1, S2 = gs Dd G Va1 De ; S2 = S )
+    ; Cmp = "", Pat = Pat0, S2 = S ),
+    get_proc H Id Pat 0 W2 W3 K, uses_proc K W3 W4, W4 = wd Rs _ _ _ _, get_map K Rs (rc _ _ _ Out Ns _ _ _ _),
+    sites H Es S2 Ns W4 W1 Ss, marked Es Out Os, foldl ground_ex Os S2 S1, A = ac D Es P K Ss Cmp.
+private type marked  list ex -> list int -> list ex -> o.
+marked Es Bs Os :- ( Es = E :: Es1, Bs = B :: Bs1 -> ( B = 1 -> Os = E :: Os1 ; Os = Os1 ), marked Es1 Bs1 Os1 ; Os = nil ).
+private type at_most_one_det  string -> o.
+at_most_one_det D :- memb D ["det", "semidet", "erroneous", "failure", "cc_multi", "cc_nondet"].
+private type sites  here -> list ex -> gstate -> list need -> world -> world -> list site -> o.
+sites H Es S Ns W W1 Ss :-
+    ( Ns = nd I Pat :: Ns1 ->
+        nth (I + 1) Es E, H = hr Ds Ps _ _ _ _ _ _ _,
+        ( E = xa (dc _ Id So _ _ _ _ _ Sym) Cs _, not (So = ctor) ->
+            ( not (Sym = "") -> W2 = W, ( get_map ("modes " ^ Id) Ds (dc De _ _ _ _ _ _ _ _ :: _), at_most_one_det De -> X = by_runtime ; X = unmet )
+            ; So = pred, get_map Id Ps (pd _ Ar _ _ _), length Cs Nc, length Pat Np, Nc + Np = Ar -> grounds H Cs S W W3 Bs, append Bs Pat In, get_proc H Id In 1 W3 W2 K, X = by_proc K
+            ; X = unmet, W2 = W )
+        ; parameter H E J -> X = passed_on, W = wd Rs Q N Nds Us, Nd = nd J Pat, ( memb Nd Nds -> W2 = W ; W2 = wd Rs Q N (Nd :: Nds) Us )
+        ; X = unmet, W2 = W ),
+        Ss = X :: Ss1, sites H Es S Ns1 W2 W1 Ss1
+    ; Ss = nil, W1 = W ).
+
+-- ---------------------------------------------------------------------------
+-- The procedures, until nothing changes
+
+private type analysed  here -> world -> map string proc_rec -> o.
+analysed H W Rs1 :-
+    ( W = wd Rs (K :: Q) N _ _ -> look_at H K (wd Rs Q N nil nil) W1, analysed H W1 Rs1 ; W = wd Rs1 _ _ _ _ ).
+private type look_at  here -> string -> world -> world -> o.
+look_at H K W W1 :-
+    H = hr Ds Ps Dy _ _ _ Inc _ _, W = wd Rs0 _ _ _ _, get_map K Rs0 (rc _ Id In _ _ _ Only _ _),
+    ( get_map Id Ps (pd _ _ _ Cs _) -> true ; Cs = nil ), map (_\ O\ O = 1) In All, look_at_clauses (hr Ds Ps Dy K Only nil Inc "" (tc "" nil)) Cs In All Out0 W W2 Bs,
+    W2 = wd Rs Q N Ns Us, get_map K Rs (rc I _ _ Out1 Ns1 Cl _ _ _), out_now In Out0 Out1 Out2, ( get_map Id Dy _ -> Out = In ; Out = Out2 ),
+    put_map K (rc I Id In Out Ns Cl Only Bs Us) Rs Rs2,
+    ( Out = Out1, same_needs Ns Ns1 -> Q1 = Q ; filter (C\ not (memb C Q)) Cl Cl1, append Q Cl1 Q1 ), W1 = wd Rs2 Q1 N nil nil.
+private type same_needs  list need -> list need -> o.
+same_needs A B :- sort_unique A S1, sort_unique B S2, S1 = S2.
+private type out_now  list int -> list int -> list int -> list int -> o.
+out_now In A B Out :- ( In = I :: In1, A = X :: A1, B = Y :: B1 -> ( I = 1 -> O = 1 ; X = 1, Y = 1 -> O = 1 ; O = 0 ), Out = O :: Out1, out_now In1 A1 B1 Out1 ; Out = nil ).
+private type look_at_clauses  here -> list typed_clause -> list int -> list int -> list int -> world -> world -> list ag -> o.
+look_at_clauses H Cs In Out0 Out W W1 Bs :-
+    ( Cs = tcl Hs G P :: Cs1 ->
+        H = hr Ds Ps Dy K O _ Inc _ T, H1 = hr Ds Ps Dy K O Hs Inc P T, empty_map E, S0 = gs 0 E E nil, foldl (closures_in H1 S0) Hs W W2,
+        marked Hs In Gs, foldl ground_ex Gs S0 S1, walk H1 G S1 S2 W2 W3 B, Bs = B :: Bs1,
+        ( S2 = gs 1 _ _ _ -> Out1 = Out0, W4 = W3 ; grounds H1 Hs S2 W3 W4 Gr, both Out0 Gr Out1 ),
+        look_at_clauses H Cs1 In Out1 Out W4 W1 Bs1
+    ; Out = Out0, W1 = W, Bs = nil ).
+private type both  list int -> list int -> list int -> o.
+both As Bs Cs :- ( As = A :: As1, Bs = B :: Bs1 -> ( A = 1, B = 1 -> Cs = 1 :: Cs1 ; Cs = 0 :: Cs1 ), both As1 Bs1 Cs1 ; Cs = nil ).
+
+-- ---------------------------------------------------------------------------
+-- At most one solution
+
+-- what the later steps need: declarations, predicates, dynamic ones, procedures
+kind found ::= fd (map string (list decl)) (map string known_pred) (map string (list int)) (map string proc_rec).
+-- the procedures for which something does not hold
+-- many: more than one solution; many_if: even if their needs are met
+kind many ::= mn (map string int) (map string int).
+
+private type distinct  ex -> ex -> o.
+distinct A B :-
+    ( (A = xv _ ; B = xv _) -> fail
+    ; A = xa (dc F _ So _ _ _ _ _ _) As _, B = xa (dc G _ So1 _ _ _ _ _ _) Bs _ -> So = ctor, So1 = ctor, ( F = G, same_length As Bs -> some_distinct As Bs ; true )
+    ; A = xi N -> not (B = xi N)
+    ; A = xf N1 -> not (B = xf N1)
+    ; A = xs T -> not (B = xs T)
+    ; A = xa _ _ _ ).
+private type some_distinct  list ex -> list ex -> o.
+some_distinct (A :: As) (B :: Bs) :- ( distinct A B -> true ; some_distinct As Bs ).
+private type exclusive  list ex -> list ex -> list int -> o.
+exclusive (A :: As) (B :: Bs) (I :: In) :- ( I = 1, distinct A B -> true ; exclusive As Bs In ).
+
+private type top_goals  ag -> list ag -> list ag -> o.       -- with an open end
+top_goals A Gs Gs1 :- ( A = aj X Y -> top_goals X Gs Gs2, top_goals Y Gs2 Gs1 ; Gs = A :: Gs1 ).
+
+-- the variables of a goal; "?" stands for any
+type ag_vars  ag -> list string -> list string -> o.
+ag_vars A L M :-
+    ( (A = aj X Y ; A = ao X Y _) -> ag_vars X L L1, ag_vars Y L1 M
+    ; A = ai X Y Z -> ag_vars X L L1, ag_vars Y L1 L2, ag_vars Z L2 M
+    ; (A = ac _ Es _ _ _ _ ; A = ax _ Es _ _ _ ; A = ah Es _ _ ; A = aa Es) -> foldl all_vars Es L M
+    ; (A = au X1 Y1 _ _ _ _ ; A = aid X1 Y1) -> all_vars X1 L L3, all_vars Y1 L3 M
+    ; (A = api Vs X2 ; A = am Vs X2) -> foldl add Vs L L4, ag_vars X2 L4 M
+    ; A = as Es1 X3 -> foldl all_vars Es1 L L5, ag_vars X3 ("?" :: L5) M
+    ; A = ap As -> foldl ag_vars As L M
+    ; A = al Bs _ -> foldl (B\ L6\ M6\ ( B = pr Es2 X4, foldl all_vars Es2 L6 L7, ag_vars X4 L7 M6 )) Bs L M
+    ; M = L ).
+-- the arguments A and B of calls in two clauses with the heads Xs and Ys have the same ground value
+private type same_input  list ex -> ex -> list ex -> ex -> list int -> o.
+same_input Xs A Ys B In :-
+    ( A = xv V, B = xv V1 -> same_place Xs V Ys V1 In
+    ; A = xa (dc F _ ctor _ _ _ _ _ _) As _, B = xa (dc F _ ctor _ _ _ _ _ _) Bs _ -> same_inputs Xs As Ys Bs In
+    ; A = xi N -> B = xi N ; A = xf N1 -> B = xf N1 ; A = xs T, B = xs T ).
+private type same_place  list ex -> string -> list ex -> string -> list int -> o.
+same_place (X :: Xs) V (Y :: Ys) V1 (I :: In) :- ( I = 1, X = xv V, Y = xv V1 -> true ; same_place Xs V Ys V1 In ).
+private type same_inputs  list ex -> list ex -> list ex -> list ex -> list int -> o.
+same_inputs Xs As Ys Bs In :- ( As = A :: As1 -> Bs = B :: Bs1, same_input Xs A Ys B In, same_inputs Xs As1 Ys Bs1 In ; Bs = nil ).
+
+-- among the goals after the call, a test V = T: T, with what later tests say of its variables
+private type test_of  list ag -> string -> ex -> o.
+test_of (G :: Gs) V T :-
+    ( G = au (xv V) B _ _ _ _, not (all_vars B nil Vs, memb V Vs) -> T = B
+    ; G = au B1 (xv V) _ _ _ _, not (all_vars B1 nil Vs1, memb V Vs1) -> T = B1
+    ; test_of Gs V T ).
+private type expanded  int -> list ag -> ex -> ex -> o.
+expanded N Gs T T1 :-
+    ( N =< 0 -> T1 = T
+    ; T = xv V -> ( test_of Gs V U -> expanded (N - 1) Gs U T1 ; T1 = T )
+    ; T = xa (dc F I ctor Ts R M P Ix S) Es Q -> map (expanded (N - 1) Gs) Es Es1, T1 = xa (dc F I ctor Ts R M P Ix S) Es1 Q
+    ; T1 = T ).
+
+-- the goals before one (the last one first), itself, and those after it
+private type split_at_calls  list ag -> list ag -> list (pair (list ag) (list ag)) -> o.
+split_at_calls Gs Before Ss :-
+    ( Gs = G :: Gs1 -> ( G = ac _ _ _ _ _ _ -> Ss = pr Before Gs :: Ss1 ; Ss = Ss1 ), split_at_calls Gs1 (G :: Before) Ss1 ; Ss = nil ).
+-- a call with at most one solution whose arguments are each an input or a new variable: these, or ""
+private type result_call  found -> many -> list ex -> pair (list ag) (list ag) -> string -> list int -> list string -> o.
+result_call (fd _ _ _ Rs) (mn Many _) Hs (pr Before (ac _ Es _ K _ _ :: _)) K1 In New :-
+    K1 = K, not (get_map K Many _), get_map K Rs (rc _ _ In Out _ _ _ _ _), foldl all_vars Hs nil Vs0, foldl ag_vars Before Vs0 Vs, new_ones Es In Out Vs New.
+private type new_ones  list ex -> list int -> list int -> list string -> list string -> o.
+new_ones Es In Out Vs New :-
+    ( Es = E :: Es1, In = I :: In1, Out = O :: Out1 -> ( I = 1 -> New = "" :: New1, Vs1 = Vs ; O = 1, E = xv V, not (memb V Vs), not (memb "?" Vs), New = V :: New1, Vs1 = V :: Vs ), new_ones Es1 In1 Out1 Vs1 New1 ; New = nil ).
+private type body_exclusive  found -> many -> list ex -> ag -> list ex -> ag -> list int -> o.
+body_exclusive Fd Mn Hx X Hy Y In :-
+    top_goals X Gx nil, top_goals Y Gy nil, split_at_calls Gx nil Sx, split_at_calls Gy nil Sy, some_result Fd Mn Hx Sx Hy Sy In.
+private type some_result  found -> many -> list ex -> list (pair (list ag) (list ag)) -> list ex -> list (pair (list ag) (list ag)) -> list int -> o.
+some_result Fd Mn Hx (S :: Sx) Hy Sy In :- ( result_call Fd Mn Hx S K KIn New, other_result Fd Mn Hx S K KIn New Hy Sy In -> true ; some_result Fd Mn Hx Sx Hy Sy In ).
+private type other_result  found -> many -> list ex -> pair (list ag) (list ag) -> string -> list int -> list string -> list ex -> list (pair (list ag) (list ag)) -> list int -> o.
+other_result Fd Mn Hx S K KIn New Hy (T :: Sy) In :-
+    ( T = pr _ (ac _ Et _ K _ _ :: After), result_call Fd Mn Hy T K _ New1, S = pr _ (ac _ Es _ _ _ _ :: After0), marked Es KIn Is, marked Et KIn It, same_inputs Hx Is Hy It In,
+      results_differ New After0 New1 After -> true
+    ; other_result Fd Mn Hx S K KIn New Hy Sy In ).
+private type results_differ  list string -> list ag -> list string -> list ag -> o.
+results_differ (V :: Vs) Gx (V1 :: Vs1) Gy :-
+    ( not (V = ""), test_of Gx V T0, test_of Gy V1 U0, expanded 4 Gx T0 T, expanded 4 Gy U0 U, distinct T U -> true ; results_differ Vs Gx Vs1 Gy ).
+
+-- one needs a ground call of which the other needs that it fails
+private type guard_exclusive  list ex -> ag -> list ex -> ag -> list int -> o.
+guard_exclusive Hx X Hy Y In :- top_goals X Gx nil, top_goals Y Gy nil, ( some_guard Hx Gx Hy Gy In -> true ; some_guard Hy Gy Hx Gx In ).
+private type some_guard  list ex -> list ag -> list ex -> list ag -> list int -> o.
+some_guard Hx (X :: Gx) Hy Gy In :- ( X = ai C (af _) at, called_with C D Es, some_same_call Hx D Es Hy Gy In -> true ; some_guard Hx Gx Hy Gy In ).
+private type called_with  ag -> decl -> list ex -> o.
+called_with A D Es :- ( A = ac D0 Es0 _ _ _ _ -> D = D0, Es = Es0 ; A = ax D Es _ _ _ ).
+private type some_same_call  list ex -> decl -> list ex -> list ex -> list ag -> list int -> o.
+some_same_call Hx D Es Hy (Y :: Gy) In :- ( called_with Y D Es1, same_inputs Hx Es Hy Es1 In -> true ; some_same_call Hx D Es Hy Gy In ).
+
+type pair_exclusive  found -> many -> typed_clause -> ag -> typed_clause -> ag -> list int -> o.
+pair_exclusive Fd Mn (tcl Hx _ _) X (tcl Hy _ _) Y In :-
+    ( exclusive Hx Hy In -> true ; body_exclusive Fd Mn Hx X Hy Y In -> true ; guard_exclusive Hx X Hy Y In ).
+
+-- one_solution Many If Goal. If is 1 where the needs of the procedure count as met
+type one_solution  many -> int -> ag -> o.
+one_solution Mn If A :-
+    ( A = ac _ _ _ K Ss _ -> Mn = mn Many ManyIf, ( not (get_map K Many _) -> true ; not (get_map K ManyIf _), sites_met Mn If Ss )
+    ; A = ax _ _ _ De _ -> at_most_one_det De
+    ; A = ah _ P _ -> If = 1, P = 1
+    ; A = aj X Y -> one_solution Mn If X, one_solution Mn If Y
+    ; A = ao _ _ _ -> fail
+    ; A = ai _ Y1 Z1 -> one_solution Mn If Y1, one_solution Mn If Z1
+    ; (A = api _ X2 ; A = am _ X2 ; A = as _ X2) -> one_solution Mn If X2
+    ; A = ap As -> all_one_solution Mn If As
+    ; A = al Bs _ -> map (B\ X3\ B = pr _ X3) Bs Xs, all_one_solution Mn If Xs
+    ; true ).
+private type all_one_solution  many -> int -> list ag -> o.
+all_one_solution Mn If As :- ( As = A :: As1 -> one_solution Mn If A, all_one_solution Mn If As1 ; true ).
+private type sites_met  many -> int -> list site -> o.
+sites_met Mn If Ss :- ( Ss = S :: Ss1 -> ( S = by_runtime -> true ; S = by_proc K -> Mn = mn Many _, not (get_map K Many _) ; S = passed_on, If = 1 ), sites_met Mn If Ss1 ; true ).
+
+private type clauses_exclude  found -> many -> list typed_clause -> list ag -> list int -> o.
+clauses_exclude Fd Mn Cs Bs In :- ( Cs = C :: Cs1, Bs = B :: Bs1 -> excludes_all Fd Mn C B Cs1 Bs1 In, clauses_exclude Fd Mn Cs1 Bs1 In ; true ).
+private type excludes_all  found -> many -> typed_clause -> ag -> list typed_clause -> list ag -> list int -> o.
+excludes_all Fd Mn C B Cs Bs In :- ( Cs = C1 :: Cs1, Bs = B1 :: Bs1 -> pair_exclusive Fd Mn C B C1 B1 In, excludes_all Fd Mn C B Cs1 Bs1 In ; true ).
+private type proc_one_solution  found -> many -> int -> proc_rec -> o.
+proc_one_solution Fd Mn If (rc _ Id In _ _ _ _ Bs _) :-
+    Fd = fd _ Ps Dy _, not (get_map Id Dy _), get_map Id Ps (pd _ _ _ Cs _), all_one_solution Mn If Bs, clauses_exclude Fd Mn Cs Bs In.
+private type find_many  found -> list (pair string proc_rec) -> many -> many -> o.
+find_many Fd Rs Mn Mn1 :-
+    foldl (more_many Fd) Rs (pr Mn 0) (pr Mn2 Changed), ( Changed = 0 -> Mn1 = Mn2 ; find_many Fd Rs Mn2 Mn1 ).
+private type more_many  found -> pair string proc_rec -> pair many int -> pair many int -> o.
+more_many Fd (pr K R) (pr Mn Ch) (pr Mn2 Ch2) :-
+    Mn = mn A B, ( (get_map K B _ ; proc_one_solution Fd Mn 1 R) -> Mn1 = Mn, Ch1 = Ch ; put_map K 1 B B1, Mn1 = mn A B1, Ch1 = 1 ),
+    Mn1 = mn A2 B2, ( (get_map K A2 _ ; proc_one_solution Fd Mn1 0 R) -> Mn2 = Mn1, Ch2 = Ch1 ; put_map K 1 A2 A3, Mn2 = mn A3 B2, Ch2 = 1 ).
+
+-- ---------------------------------------------------------------------------
+-- At least one solution (a least fixpoint: the procedures in the map have one)
+
+private type has_solution  map string int -> ag -> o.
+has_solution Ok A :-
+    ( A = at -> true
+    ; A = aj X Y -> has_solution Ok X, has_solution Ok Y
+    ; A = ao X1 Y1 _ -> ( has_solution Ok X1 -> true ; has_solution Ok Y1 )
+    ; A = ai X2 Y2 Z2 -> has_solution Ok Y2, ( has_solution Ok X2 -> true ; has_solution Ok Z2 )
+    ; (A = api _ X3 ; A = am _ X3 ; A = as _ X3) -> has_solution Ok X3
+    ; A = au _ _ GX GY _ _ -> ( GX = 0 -> true ; GY = 0 )
+    ; A = ax _ _ _ De _ -> memb De ["det", "multi"]
+    ; A = ac _ _ _ K _ _, get_map K Ok _ ).
+private type heads_where  (ag -> list ex -> o) -> list typed_clause -> list ag -> list (list ex) -> o.
+heads_where F Cs Bs Hs :- ( Cs = tcl H _ _ :: Cs1, Bs = B :: Bs1 -> ( F B H -> Hs = H :: Hs1 ; Hs = Hs1 ), heads_where F Cs1 Bs1 Hs1 ; Hs = nil ).
+private type find_solved  found -> list (pair string proc_rec) -> map string int -> map string int -> o.
+find_solved Fd Rs Ok Ok1 :-
+    foldl (X\ A\ B\ ( X = pr K (rc _ Id In _ _ _ _ Bs _), A = pr M _, Fd = fd Ds Ps _ _,
+        ( not (get_map K M _), get_map Id Ps (pd _ _ _ Cs _), heads_where (G\ H\ has_solution M G) Cs Bs Hs, cover_all Ds Hs In -> put_map K 1 M M1, B = pr M1 1 ; B = A ) )) Rs (pr Ok 0) (pr Ok2 Changed),
+    ( Changed = 0 -> Ok1 = Ok2 ; find_solved Fd Rs Ok2 Ok1 ).
+
+private type always_fails  ag -> o.
+always_fails A :-
+    ( A = af _ -> true ; A = aj X Y -> ( always_fails X -> true ; always_fails Y ) ; A = ao X1 Y1 _ -> always_fails X1, always_fails Y1
+    ; A = ai X2 Y2 Z2 -> always_fails Z2, ( always_fails X2 -> true ; always_fails Y2 )
+    ; (A = api _ X3 ; A = am _ X3 ; A = as _ X3) -> always_fails X3
+    ; A = ax _ _ _ De _, memb De ["failure", "erroneous"] ).
+private type all_fail  list ag -> o.
+all_fail As :- ( As = A :: As1 -> always_fails A, all_fail As1 ; true ).
+
+-- ---------------------------------------------------------------------------
+-- Cannot fail. Seen: the variables of the clause that are not new, and so may have a value
+
+private type see  list ex -> list string -> list string -> o.
+see Es L M :- foldl all_vars Es L M.
+private type is_new  ex -> list string -> o.
+is_new (xv V) Seen :- not (memb V Seen).
+private type only_constructor  map string (list decl) -> decl -> o.
+only_constructor Ds D :- D = dc _ _ ctor _ _ _ _ _ _, brothers Ds D [_].
+private type always_matches  map string (list decl) -> ex -> list string -> list string -> o.
+always_matches Ds E Seen Seen1 :- ( is_new E Seen -> see [E] Seen Seen1 ; E = xa D Es _, only_constructor Ds D, all_match Ds Es Seen Seen1 ).
+private type all_match  map string (list decl) -> list ex -> list string -> list string -> o.
+all_match Ds Es Seen Seen1 :- ( Es = E :: Es1 -> always_matches Ds E Seen Seen2, all_match Ds Es1 Seen2 Seen1 ; Seen1 = Seen ).
+type new_results  list ex -> list int -> list string -> o.   -- the arguments that are not in are different new variables
+new_results Es In Seen :- marked Es In Is, see Is Seen Seen1, map (I\ J\ J = 1 - I) In Ot, marked Es Ot Rs, all_new Rs Seen1.
+private type all_new  list ex -> list string -> o.
+all_new Es Seen :- ( Es = E :: Es1 -> is_new E Seen, see [E] Seen Seen1, all_new Es1 Seen1 ; true ).
+
+-- no_fail Found Failing Goal Seen: Failing are the procedures that may fail
+type no_fail  found -> map string int -> ag -> list string -> o.
+no_fail Fd Fl A Seen :-
+    ( A = at -> true
+    ; A = aj X Y -> no_fail Fd Fl X Seen, ag_vars X Seen Seen1, no_fail Fd Fl Y Seen1
+    ; A = ao X1 Y1 _ -> ( no_fail Fd Fl X1 Seen -> true ; no_fail Fd Fl Y1 Seen )
+    ; A = ai X2 Y2 Z2 -> ag_vars X2 Seen Seen2, no_fail Fd Fl Y2 Seen2, ( no_fail Fd Fl X2 Seen -> true ; no_fail Fd Fl Z2 Seen )
+    ; (A = am _ X3 ; A = as _ X3) -> no_fail Fd Fl X3 Seen
+    ; A = au P Q _ _ _ _ -> Fd = fd Ds _ _ _, ( see [Q] Seen S1, always_matches Ds P S1 _ -> true ; see [P] Seen S2, always_matches Ds Q S2 _ )
+    ; A = ax _ Es _ De In -> memb De ["det", "multi", "erroneous"], new_results Es In Seen
+    ; A = aa _ -> fail
+    ; A = ac _ Es1 _ K _ _, not (get_map K Fl _), Fd = fd _ _ _ Rs, get_map K Rs (rc _ _ In1 _ _ _ _ _ _), new_results Es1 In1 Seen ).
+
+-- the variables of the head that are not new in the body: a result that is a variable of its own is
+type head_names  list ex -> list int -> list string -> o.
+head_names Hs In Seen :- names_of_head Hs In nil nil Seen.
+private type names_of_head  list ex -> list int -> list string -> list string -> list string -> o.
+names_of_head Hs In Once S S1 :-
+    ( Hs = E :: Hs1, In = I :: In1 ->
+        ( I = 0, E = xv V -> ( memb V Once -> add V S S2, Once1 = Once ; S2 = S, Once1 = V :: Once ) ; see [E] S S2, Once1 = Once ), names_of_head Hs1 In1 Once1 S2 S1
+    ; S1 = S ).
+private type proc_no_fail  found -> map string int -> proc_rec -> o.
+proc_no_fail Fd Fl (rc _ Id In _ _ _ _ Bs _) :-
+    Fd = fd Ds Ps Dy _, not (get_map Id Dy _), get_map Id Ps (pd D _ _ Cs _), D = dc F _ _ _ _ M _ _ _, not (get_map "$table" Ds Ts, memb (dc F _ _ _ _ M _ _ _) Ts),
+    heads_where (G\ H\ ( head_names H In Seen, no_fail Fd Fl G Seen )) Cs Bs Hs, cover_all Ds Hs In.
+private type find_failing  found -> list (pair string proc_rec) -> map string int -> map string int -> o.
+find_failing Fd Rs Fl Fl1 :-
+    foldl (X\ A\ B\ ( X = pr K R, A = pr M _, ( (get_map K M _ ; proc_no_fail Fd M R) -> B = A ; put_map K 1 M M1, B = pr M1 1 ) )) Rs (pr Fl 0) (pr Fl2 Changed),
+    ( Changed = 0 -> Fl1 = Fl2 ; find_failing Fd Rs Fl2 Fl1 ).
+
+-- ---------------------------------------------------------------------------
+-- Texts
+
+private func in_out  list int -> string.
+in_out(In) = S :- map (I\ T\ ( I = 1 -> T = "in" ; T = "out" )) In Ts, S = join ", " Ts.
+-- as the variable stands in the program: x'12 is a parameter x, V$3 one of edc_buffers, f'4 the result of a call in a term
+private func written_name  string -> string.
+written_name(V) = W :-
+    split "`" V = V1 :: _, split "$" V1 = V2 :: _, rev (split "'" V2) Ps,
+    ( V2 = "" -> W = V1 ; Ps = N :: Q :: Qs, string_to_int N _ -> ( Q = "f", Qs = nil -> W = "V__" ^ N ; rev (Q :: Qs) Rs, W = join "'" Rs ) ; W = V2 ).
+func ex_text  ex -> string.
+ex_text(E) = S :-
+    ( E = xv V -> V1 = written_name(V), ( string_index "_" V1 0, not (V1 = "_") -> S = "_$" ^ substring V1 1 (size V1 - 1) ; S = V1 )
+    ; (E = xi S0 ; E = xf S0) -> S = S0
+    ; E = xs T -> S = concat ["\"", T, "\""]
+    ; E = xa (dc "::" _ _ _ _ _ _ _ _) [X, L] _ -> S = concat ["[", ex_text X, rest_of_list(L)]
+    ; E = xa (dc F _ _ _ _ _ _ _ _) Es _ -> ( F = "nil" -> S = "[]" ; Es = nil -> S = F ; map (X1\ T1\ T1 = ex_text X1) Es Ts, S = concat ["(", join " " (F :: Ts), ")"] )
+    ; S = "(x\\ ...)" ).
+-- the variables _ of a text, from 1 on
+func renumbered  string -> string.
+renumbered(S) = T :- split "_$" S = X :: Xs, renumber Xs nil Ys, T = concat (X :: Ys).
+private type renumber  list string -> list string -> list string -> o.
+renumber Xs Seen Ys :-
+    ( Xs = X :: Xs1 ->
+        digits_end X 0 I, N = substring X 0 I, ( memb N Seen -> Seen1 = Seen ; append Seen [N] Seen1 ), position N Seen1 1 J,
+        Ys = concat ["_$", int_to_string J, substring X I (size X - I)] :: Ys1, renumber Xs1 Seen1 Ys1
+    ; Ys = nil ).
+private type digits_end  string -> int -> int -> o.
+digits_end S I J :- ( I < size S, substring S I 1 = D, string_index D "0123456789" _ -> digits_end S (I + 1) J ; J = I ).
+private type position  string -> list string -> int -> int -> o.
+position N (X :: Xs) I J :- ( X = N -> J = I ; position N Xs (I + 1) J ).
+private func rest_of_list  ex -> string.
+rest_of_list(E) = S :-
+    ( E = xa (dc "::" _ _ _ _ _ _ _ _) [X, L] _ -> S = concat [", ", ex_text X, rest_of_list(L)] ; E = xa (dc "nil" _ _ _ _ _ _ _ _) _ _ -> S = "]" ; S = concat [" | ", ex_text E, "]"] ).
+func call_text  decl -> list ex -> string.
+call_text(dc F _ _ _ _ _ _ _ _, Es) = S :- ( Es = nil -> S = F ; map (X\ T\ T = ex_text X) Es Ts, S = concat [F, "(", join ", " Ts, ")"] ).
+func at_line  string -> string.                              -- " at line 12" for file.edoxa:12
+at_line(P) = S :- ( P = "" -> S = "" ; rev (split ":" P) (L :: _), S = " at line " ^ L ).
+private func short_id  known_pred -> string.                -- m.p/2
+short_id(pd (dc F _ _ _ _ M _ _ _) Ar _ _ _) = concat [M, ".", F, "/", int_to_string Ar].
+
+-- the first goal that may have several solutions, described. Calls of Skip are passed over, so that a recursive call does not hide the cause
+private type why_many  found -> many -> string -> ag -> string -> string -> o.
+why_many Fd Mn Skip A P0 W :-
+    not (one_solution Mn 0 A),
+    ( A = ac D Es P K Ss _ ->
+        not (K = Skip), Fd = fd _ Ps _ Rs, get_map K Rs (rc _ Id In _ Ns _ _ _ _), get_map Id Ps Kn, Head = concat [short_id Kn, "(", in_out(In), ") is nondet"],
+        ( Mn = mn _ ManyIf, not (get_map K ManyIf _), blamed Fd Mn Ns Ss More -> Detail = Head ^ More ; Detail = Head ), W = several ("the call " ^ call_text(D, Es)) P Detail
+    ; A = ax D1 Es1 P1 De _ -> W = several ("the call " ^ call_text(D1, Es1)) P1 ("declared " ^ De)
+    ; A = ah (E :: _) _ P2 -> W = several ("the call of the predicate value " ^ ex_text E) (at_or P2 P0) ""
+    ; A = ao _ _ P3 -> W = several "the disjunction (;)" (at_or P3 P0) "one for each branch that succeeds"
+    ; A = aj X Y -> ( why_many Fd Mn Skip X P0 W0 -> W = W0 ; why_many Fd Mn Skip Y P0 W )
+    ; A = ai _ Y1 Z1 -> ( why_many Fd Mn Skip Y1 P0 W1 -> W = W1 ; why_many Fd Mn Skip Z1 P0 W )
+    ; (A = api _ X2 ; A = am _ X2 ; A = as _ X2) -> why_many Fd Mn Skip X2 P0 W
+    ; A = ap As -> why_some Fd Mn Skip As P0 W
+    ; A = al Bs _, map (B\ X3\ B = pr _ X3) Bs Xs, why_some Fd Mn Skip Xs P0 W ).
+private func at_or  string -> string -> string.
+at_or(P, P0) = ( if P = "" then P0 else P ).
+private func several  string -> string -> string -> string.
+several(What, P, Detail) = S :- ( Detail = "" -> D = "" ; D = concat [" (", Detail, ")"] ), S = concat [What, at_line P, " may have several solutions", D].
+private type why_some  found -> many -> string -> list ag -> string -> string -> o.
+why_some Fd Mn Skip (A :: As) P0 W :- ( why_many Fd Mn Skip A P0 W0 -> W = W0 ; why_some Fd Mn Skip As P0 W ).
+private type blamed  found -> many -> list need -> list site -> string -> o.
+blamed Fd Mn (nd I _ :: Ns) (S :: Ss) W :-
+    Mn = mn Many _, Arg = "argument " ^ int_to_string (I + 1),
+    ( S = by_proc K, get_map K Many _ -> Fd = fd _ Ps _ Rs, get_map K Rs (rc _ Id In _ _ _ _ _ _), get_map Id Ps Kn, W = concat [" with its ", Arg, ", ", short_id Kn, "(", in_out(In), "), which is nondet"]
+    ; (S = unmet ; S = passed_on) -> W = concat [" unless its ", Arg, " is a closure with at most one solution, written at the call"]
+    ; blamed Fd Mn Ns Ss W ).
+
+private type overlaps  found -> many -> list typed_clause -> list ag -> list int -> list (pair string string) -> o.
+overlaps Fd Mn Cs Bs In Ps :-
+    ( Cs = C :: Cs1, Bs = B :: Bs1 -> overlaps_with Fd Mn C B Cs1 Bs1 In Ps0, overlaps Fd Mn Cs1 Bs1 In Ps1, append Ps0 Ps1 Ps ; Ps = nil ).
+private type overlaps_with  found -> many -> typed_clause -> ag -> list typed_clause -> list ag -> list int -> list (pair string string) -> o.
+overlaps_with Fd Mn C B Cs Bs In Ps :-
+    ( Cs = C1 :: Cs1, Bs = B1 :: Bs1 -> ( pair_exclusive Fd Mn C B C1 B1 In -> Ps = Ps1 ; C = tcl _ _ P, C1 = tcl _ _ Q, Ps = pr P Q :: Ps1 ), overlaps_with Fd Mn C B Cs1 Bs1 In Ps1 ; Ps = nil ).
+private func line_of  string -> string.
+line_of(P) = L :- rev (split ":" P) (L :: _).
+
+private type why_proc  found -> many -> string -> string -> o.
+why_proc Fd Mn K W :-
+    Fd = fd _ Ps _ Rs, get_map K Rs (rc _ Id In _ _ _ _ Bs _), get_map Id Ps (pd _ _ _ Cs _), overlaps Fd Mn Cs Bs In Os,
+    ( Os = pr P Q :: _ ->
+        length Os N, ( memb 1 In -> W1 = ": no input argument has different constants or constructors in them" ; W1 = ": no argument is input, so nothing tells them apart" ),
+        ( N > 1 -> ( N > 2 -> Pl = "s" ; Pl = "" ), W2 = concat [" (and ", int_to_string (N - 1), " more pair", Pl, " of clauses)"] ; W2 = "" ),
+        W = concat ["the clauses at lines ", line_of P, " and ", line_of Q, " can both match", W1, W2]
+    ; why_body Fd Mn K Cs Bs W0 -> W = W0 ; why_body Fd Mn "" Cs Bs W ).
+private type why_body  found -> many -> string -> list typed_clause -> list ag -> string -> o.
+why_body Fd Mn Skip (tcl _ _ P :: Cs) (B :: Bs) W :- ( why_many Fd Mn Skip B P W0 -> W = W0 ; why_body Fd Mn Skip Cs Bs W ).
+
+-- the fewest inputs that tell the clauses apart; only the heads are looked at
+private type hint  found -> many -> string -> string -> o.
+hint Fd Mn K W :-
+    Fd = fd _ Ps _ Rs, get_map K Rs (rc _ Id In _ _ _ _ Bs _), get_map Id Ps (pd _ Ar _ Cs _), Ar > 0, overlaps Fd Mn Cs Bs In (_ :: _),
+    map (_\ I\ I = 1) In All,
+    ( first_overlap Cs All P Q -> W = concat ["no mode tells apart the heads of the clauses at lines ", line_of P, " and ", line_of Q, ": no argument has different constants or constructors in them"]
+    ; upto 1 3 N, N =< Ar, findall (S\ ( subset 1 Ar N S, pattern 1 Ar S In1, not (first_overlap Cs In1 _ _) )) Ss, Ss = _ :: _ ->
+        map (S1\ T\ T = arguments_named(S1)) Ss Ts, ( N = 1 -> V = " is input" ; V = " are input" ), map (T1\ U\ U = T1 ^ V) Ts Us, W = "the clauses are told apart when " ^ join ", or " Us
+    ; W = "the clauses are told apart only when more than three arguments are input" ).
+private type upto  int -> int -> int -> o.
+upto I N I :- I =< N.
+upto I N J :- I < N, upto (I + 1) N J.
+private type subset  int -> int -> int -> list int -> o.     -- N of the numbers from I to Ar, in order
+subset _ _ 0 nil.
+subset I Ar N (J :: S) :- N > 0, upto I Ar J, subset (J + 1) Ar (N - 1) S.
+private type pattern  int -> int -> list int -> list int -> o.
+pattern I Ar S In :- ( I =< Ar -> ( memb I S -> In = 1 :: In1 ; In = 0 :: In1 ), pattern (I + 1) Ar S In1 ; In = nil ).
+private func arguments_named  list int -> string.
+arguments_named(S) = T :-
+    map (I\ X\ X = int_to_string I) S Xs, ( Xs = [X1] -> T = "argument " ^ X1 ; rev Xs (L :: Rs), rev Rs Fs, T = concat ["arguments ", join ", " Fs, " and ", L] ).
+private type first_overlap  list typed_clause -> list int -> string -> string -> o.
+first_overlap (C :: Cs) In P Q :- ( overlap_with C Cs In P0 Q0 -> P = P0, Q = Q0 ; first_overlap Cs In P Q ).
+private type overlap_with  typed_clause -> list typed_clause -> list int -> string -> string -> o.
+overlap_with C (C1 :: Cs) In P Q :- C = tcl H _ P0, C1 = tcl H1 _ Q0, ( not (exclusive H H1 In) -> P = P0, Q = Q0 ; overlap_with C Cs In P Q ).
+
+-- the first goal that is not certain
+private type first_failing  found -> map string int -> ag -> list string -> string -> string -> o.
+first_failing Fd Fl A Seen P0 W :-
+    not (no_fail Fd Fl A Seen),
+    ( A = aj X Y -> ( first_failing Fd Fl X Seen P0 W0 -> W = W0 ; ag_vars X Seen Seen1, first_failing Fd Fl Y Seen1 P0 W )
+    ; A = ai X1 Y1 Z1 -> ag_vars X1 Seen Seen2, ( first_failing Fd Fl Y1 Seen2 P0 W1 -> W = W1 ; first_failing Fd Fl Z1 Seen P0 W )
+    ; A = ao X2 _ _ -> first_failing Fd Fl X2 Seen P0 W
+    ; (A = am _ X3 ; A = as _ X3) -> first_failing Fd Fl X3 Seen P0 W
+    ; ( A = au L R _ _ _ P1 -> T = concat [ex_text L, " = ", ex_text R], P = at_or P1 P0 ; A = ac D Es P2 _ _ _ -> T = call_text(D, Es), P = at_or P2 P0 ; A = ax D1 Es1 P3 _ _ -> T = call_text(D1, Es1), P = at_or P3 P0
+      ; A = af P4 -> T = "a goal", P = at_or P4 P0 ; T = "a goal", P = P0 ), W = concat [T, at_line P, " may fail"] ).
+private type why_fails  found -> map string int -> string -> string -> o.
+why_fails Fd Fl K W :- Fd = fd _ Ps _ Rs, get_map K Rs (rc _ Id In _ _ _ _ Bs _), get_map Id Ps (pd _ _ _ Cs _), failing_clause Fd Fl Cs Bs In W.
+private type failing_clause  found -> map string int -> list typed_clause -> list ag -> list int -> string -> o.
+failing_clause Fd Fl (tcl H _ P :: Cs) (B :: Bs) In W :- head_names H In Seen, ( first_failing Fd Fl B Seen P W0 -> W = renumbered(W0) ; failing_clause Fd Fl Cs Bs In W ).
+
+-- ---------------------------------------------------------------------------
+-- What the program promises
+
+-- pm Place Name In Determinism Declaration
+private kind promise ::= pm string string (list int) string decl.
+
+private type promises  map string (list decl) -> map string (list clause) -> list promise -> o.
+promises Ds Cs Ps :-
+    records Cs "$modes" Ms, foldl (one_promise Ds) Ms nil Ps0, rev Ps0 Ps1,
+    exports Ds Cs Es, map (E\ P\ ( E = pr D (cl F [Ms1, D0, _, _, _] _ Pl), in_list (texts_of Ms1) In, P = pm Pl F In (text_of D0) D )) Es Ps2, append Ps1 Ps2 Ps.
+private type in_list  list string -> list int -> o.
+in_list Ws In :- map (W\ I\ ( W = "in" -> I = 1 ; I = 0 )) Ws In.
+private type one_promise  map string (list decl) -> clause -> list promise -> list promise -> o.
+one_promise Ds (cl N [Ms, De, Mo] _ P) A B :-
+    M = text_of Mo, texts_of Ms = Ws, length Ws Ar,
+    ( own Ds M, get_map N Ds L, filter (D\ ( D = dc _ _ So Ts _ M1 _ _ _, M1 = M, not (So = ctor), length Ts N0, ( So = fn -> Ar = N0 + 1 ; Ar = N0 ) )) L (D1 :: _) ->
+        ( D1 = dc _ _ _ _ _ _ _ _ "" -> in_list Ws In, B = pm P N In (text_of De) D1 :: A
+        ; wrong_here P (format "mode %s/%d: a predicate implemented in C states its modes where it is declared" [s N, i Ar]), B = A )
+    ; B = A ).
+
+private type kept  found -> many -> map string int -> map string int -> promise -> o.
+kept Fd Mn Ok Fl (pm P N In De D) :-
+    Fd = fd Ds Ps Dy Rs, Mn = mn Many _, D = dc _ Id _ _ _ _ _ _ _, ( get_map Id Dy _ -> map (_\ Z\ Z = 0) In In1 ; In1 = In ), K = key_of(Id, In1), length In Ar,
+    get_map K Rs (rc _ _ _ _ _ _ _ Bs _), get_map Id Ps (pd _ _ _ Cs _), Head = concat [N, "/", int_to_string Ar, " is declared ", De, ", but "], Mode = concat ["in mode (", in_out(In), ") it is "],
+    ( memb De ["semidet", "det"], get_map K Many _ ->
+        ( get_map Id Dy _ -> wrong_here P (Head ^ "=> may add clauses to it, so it may have several solutions")
+        ; ( why_proc Fd Mn K W0 -> W = ":\n  because " ^ W0 ; W = "" ), ( hint Fd Mn K H0 -> H = "\n  hint: " ^ H0 ; H = "" ), wrong_here P (concat [Head, Mode, "nondet", W, H]) )
+    ; memb De ["det", "multi", "cc_multi"], not (get_map K Ok _, not (get_map K Fl _)) ->
+        map (C\ Hs\ C = tcl Hs _ _) Cs Heads, ( get_map Id Dy _ -> Miss = "" ; missing_cases Ds D Heads In Miss ),
+        ( not (Miss = "") -> W2 = ":\n  because it has no clause for " ^ Miss
+        ; not (get_map K Fl _) -> W2 = ":\n  because it may call itself without end, or stop with an error"
+        ; not (get_map Id Dy _), why_fails Fd Fl K W3 -> W2 = ":\n  because " ^ W3 ; W2 = "" ),
+        wrong_here P (concat [Head, Mode, "not proven to always succeed (try semidet/nondet)", W2])
+    ; memb De ["failure", "erroneous"], not (all_fail Bs) -> wrong_here P (concat [Head, Mode, "not proven to never succeed"])
+    ; true ).
+
+-- ---------------------------------------------------------------------------
+-- = between incomparable terms, in the procedures that run
+
+private type reached_from  map string proc_rec -> list string -> map string int -> map string int -> o.
+reached_from Rs Ks Seen Seen1 :-
+    ( Ks = K :: Ks1 -> ( get_map K Seen _ -> reached_from Rs Ks1 Seen Seen1 ; get_map K Rs (rc _ _ _ _ _ _ _ _ Us) -> put_map K 1 Seen Seen2, append Us Ks1 Ks2, reached_from Rs Ks2 Seen2 Seen1 ; reached_from Rs Ks1 Seen Seen1 ) ; Seen1 = Seen ).
+private type comparisons  ag -> list (pair string string) -> list (pair string string) -> o.          -- place and type
+comparisons A L M :-
+    ( A = au _ _ _ _ T P -> ( T = "" -> M = L ; M = pr P T :: L ) ; A = ac _ _ P1 _ _ T1 -> ( T1 = "" -> M = L ; M = pr P1 T1 :: L )
+    ; parts_of_ag A As, foldl comparisons As L M ).
+type parts_of_ag  ag -> list ag -> o.
+parts_of_ag A As :-
+    ( (A = aj X Y ; A = ao X Y _) -> As = [X, Y] ; A = ai X1 Y1 Z1 -> As = [X1, Y1, Z1] ; (A = api _ X2 ; A = am _ X2 ; A = as _ X2) -> As = [X2]
+    ; A = ap Bs -> As = Bs ; A = al Bs1 _ -> map (B\ X3\ B = pr _ X3) Bs1 As ; As = nil ).
+private type calls_in  string -> ag -> list (pair string ag) -> list (pair string ag) -> o.
+calls_in K A L M :- ( A = ac _ _ _ K1 _ _ -> M = pr K1 (ai A (af K) at) :: L ; parts_of_ag A As, foldl (calls_in K) As L M ).
+-- the first call from another procedure
+private type called_by  found -> string -> list (pair string ag) -> string -> o.
+called_by (fd _ Ps _ Rs) K Calls T :-
+    filter (C\ ( C = pr K _, not (C = pr _ (ai _ (af K) _)) )) Calls Cs, Cs = pr _ (ai (ac D Es P _ _ _) (af By) _) :: Cs1, get_map By Rs (rc _ Id _ _ _ _ _ _ _), get_map Id Ps Kn, length Cs1 N,
+    ( N = 0 -> More = "" ; N = 1 -> More = " (and 1 more call)" ; More = concat [" (and ", int_to_string N, " more calls)"] ), T = concat ["called in this mode by ", call_text(D, Es), at_line P, ", in ", short_id Kn, More].
+private type refused  found -> map string int -> list (pair string ag) -> pair string proc_rec -> list string -> list string -> o.
+refused Fd Run Calls (pr K (rc _ Id In _ _ _ Only Bs _)) Said Said1 :-
+    Fd = fd Ds Ps _ _,
+    ( Only = 0, get_map K Run _, get_map Id Ps Kn, Kn = pd (dc _ _ _ _ _ M _ _ _) _ _ _ La, own Ds M ->
+        foldl comparisons Bs nil Cs0, rev Cs0 Cs,
+        foldl (C\ A\ B\ ( C = pr P T, ( memb P A -> B = A
+            ; ( La = 0, memb 1 In, called_by Fd K Calls By -> W = concat ["\n  (", short_id Kn, " is ", By, ")"] ; W = "" ), B = P :: A,
+              wrong_here P (concat ["= cannot tell whether two terms of type ", T, " are equal: the type is incomparable, and both sides have a value here", W]) ) )) Cs Said Said1
+    ; Said1 = Said ).
+
+-- ---------------------------------------------------------------------------
+
+type wants_modes  map string (list decl) -> map string (list clause) -> o.
+wants_modes Ds Cs :-
+    ( get_map "$incomparable" Ds _ -> true ; get_map "$exports" Cs _ -> true ; get_map "library buffers" Ds _ -> true
+    ; records Cs "$modes" Ms, filter (M\ ( M = cl _ [_, _, Mo] _ _, own Ds (text_of Mo) )) Ms (_ :: _) ).
+
+-- modes Declarations Clauses Procedures Assumed Main More: says which promises are not kept. Main is the Id of main, or ""
+type modes  map string (list decl) -> map string (list clause) -> list proc -> map string (list int) -> string -> (found -> many -> map string int -> list (pair string proc_rec) -> map string int -> o) -> o.
+modes Ds Cs Ps As Main More :-
+    empty_map E, empty_map Er, empty_map Ep, foldl lift_proc Ps Ep Kn, promises Ds Cs Pm, ( get_map "$incomparable" Ds _ -> Inc = 1 ; Inc = 0 ),
+    H = hr Ds Kn As "" 0 nil Inc "" (tc "" nil), W0 = wd Er nil 0 nil nil, ( Main = "" -> W1 = W0, Ks0 = nil ; get_proc H Main nil 0 W0 W1 K0, Ks0 = [K0] ),
+    foldl (P\ A\ B\ ( P = pm _ _ In _ (dc _ Id _ _ _ _ _ _ _), A = pr Wa Ka, get_proc H Id In 0 Wa Wb K, B = pr Wb (K :: Ka) )) Pm (pr W1 Ks0) (pr W2 Roots), analysed H W2 Rs,
+    Fd = fd Ds Kn As Rs, map_pairs Rs Rl0, map (X\ Y\ ( X = pr Kx R, R = rc I _ _ _ _ _ _ _ _, Y = pr I (pr Kx R) )) Rl0 Rl1, sort_unique Rl1 Rl2, map (Y1\ X1\ Y1 = pr _ X1) Rl2 Rl,
+    find_many Fd Rl (mn E E) Mn,
+    filter (X2\ X2 = pr _ (rc _ _ _ _ _ _ 0 _ _)) Rl Real, find_failing Fd Real E Fl, ( some_det Pm -> find_solved Fd Real E Ok ; Ok = E ),
+    reached_from Rs Roots E Run, More Fd Mn Fl Real Run,
+    ( Inc = 1 -> foldl (X3\ A3\ B3\ ( X3 = pr K3 (rc _ _ _ _ _ _ _ Bs3 _), foldl (calls_in K3) Bs3 A3 B3 )) Real nil Calls0, rev Calls0 Calls, foldl (refused Fd Run Calls) Real nil _ ; true ),
+    each (kept Fd Mn Ok Fl) Pm.
+private type some_det  list promise -> o.
+some_det (pm _ _ _ D _ :: Ps) :- ( memb D ["det", "multi", "cc_multi"] -> true ; some_det Ps ).
+private type map_pairs  map string A -> list (pair string A) -> o.
+map_pairs M Ps :- map_keys M Ks, map (K\ P\ ( get_map K M X, P = pr K X )) Ks Ps.

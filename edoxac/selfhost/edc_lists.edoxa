@@ -1,0 +1,46 @@
+-- edc_lists: the predicates on lists that the compiler uses. Each has at most one solution, also where the elements
+-- hold variables, so that no alternative stays open and the stack does not grow with the program that is compiled.
+-- They go through a list that is given; the ones of the module lists also find lists.
+module edc_lists.
+
+extern runtime { private type first_solutions (in, in, out) det  int -> (A -> o) -> list A -> o = "edoxa_first_solutions". }
+-- alone P X: the first X with P X, as a copy. What is made on the way is given back, which matters where nothing collects it
+type alone  (A -> o) -> A -> o.
+alone P X :- first_solutions 1 P [X].
+
+-- for what a goal prints or stops; it gives no value
+type freed  o -> o.
+freed G :- alone (X\ ( G, X = 0 )) _.
+
+type memb    A -> list A -> o.
+memb X (Y :: L) :- ( X = Y -> true ; memb X L ).
+
+type append  list A -> list A -> list A -> o.
+append L M N :- ( L = X :: L1 -> N = X :: N1, append L1 M N1 ; N = M ).
+
+type length  list A -> int -> o.
+length L N :- count L 0 N.
+private type count  list A -> int -> int -> o.
+count L N0 N :- ( L = _ :: L1 -> count L1 (N0 + 1) N ; N = N0 ).
+
+type rev  list A -> list A -> o.
+rev L R :- turn L nil R.
+private type turn  list A -> list A -> list A -> o.
+turn L A R :- ( L = X :: L1 -> turn L1 (X :: A) R ; R = A ).
+
+type nth  int -> list A -> A -> o.                      -- from 1
+nth N (X :: L) Y :- ( N = 1 -> Y = X ; nth (N - 1) L Y ).
+
+type map  (A -> B -> o) -> list A -> list B -> o.
+map P L M :- ( L = X :: L1 -> once (P X Y), M = Y :: M1, map P L1 M1 ; M = nil ).
+
+type filter  (A -> o) -> list A -> list A -> o.
+filter P L M :- ( L = X :: L1 -> ( P X -> M = X :: M1 ; M = M1 ), filter P L1 M1 ; M = nil ).
+
+type foldl  (A -> B -> B -> o) -> list A -> B -> B -> o.
+foldl P L A B :- ( L = X :: L1 -> once (P X A A1), foldl P L1 A1 B ; B = A ).
+
+type remove_dups  list A -> list A -> o.
+remove_dups L M :- first_ones L nil M.
+private type first_ones  list A -> list A -> list A -> o.
+first_ones L Seen M :- ( L = X :: L1 -> ( memb X Seen -> first_ones L1 Seen M ; M = X :: M1, first_ones L1 (X :: Seen) M1 ) ; M = nil ).

@@ -1,0 +1,55 @@
+-- edc_vars: the variables of expressions and goals.
+module edc_vars.
+accumulate edc_lists, edc_read, edc_load, edc_check, edc_once.
+
+type add  string -> list string -> list string -> o.
+add V L M :- ( memb V L -> M = L ; M = V :: L ).
+
+-- the variables of an expression or a goal, added to a list. Deep 0: not those inside abstractions
+type in_ex  int -> ex -> list string -> list string -> o.
+in_ex D E L M :-
+    ( E = xv V -> add V L M
+    ; E = xa _ Es _ -> foldl (in_ex D) Es L M
+    ; E = xl _ Vs G -> ( D = 0 -> M = L ; free_in Vs G Fs, foldl add Fs L M )
+    ; M = L ).
+type free_in  list string -> gl -> list string -> o.
+free_in Vs G Fs :- in_gl 1 G nil L, filter (V\ not (memb V Vs)) L Fs.
+
+type in_gl  int -> gl -> list string -> list string -> o.
+in_gl D G L M :-
+    ( G = gand A B -> in_gl D A L L1, in_gl D B L1 M
+    ; G = gor A B -> in_gl D A L L1, in_gl D B L1 M
+    ; G = gif A B C -> in_gl D A L L1, in_gl D B L1 L2, in_gl D C L2 M
+    ; G = gcall _ Es _ -> foldl (in_ex D) Es L M
+    ; G = gho E Es -> foldl (in_ex D) (E :: Es) L M
+    ; G = gap E Es R -> foldl (in_ex D) (E :: R :: Es) L M
+    ; G = geq X Y -> in_ex D X L L1, in_ex D Y L1 M
+    ; G = gid X Y -> in_ex D X L L1, in_ex D Y L1 M
+    ; G = gnew V A -> in_gl D A nil L1, filter (W\ not (W = V)) L1 L2, foldl add L2 L M
+    ; G = gat _ _ A -> in_gl D A L M
+    ; G = gmake Vs A -> in_gl D A nil L1, filter (W\ not (memb W Vs)) L1 L2, foldl add L2 L M
+    ; G = gpar Gs -> foldl (in_gl D) Gs L M
+    ; G = gsel Bs -> foldl (in_branch D) Bs L M
+    ; G = gass As A1 _ -> foldl (in_assumed D) As L L4, in_gl D A1 L4 M
+    ; G = gleave V2 -> add V2 L M
+    ; M = L ).
+
+type in_branch  int -> branch -> list string -> list string -> o.
+in_branch D (br _ X Y G) L M :- in_ex D X L L1, in_ex D Y L1 L2, in_gl D G L2 M.
+type in_assumed  int -> assumed -> list string -> list string -> o.
+in_assumed D (asm _ E _ _) L M :- in_ex D E L M.
+
+-- the declarations that a clause names
+type clause_names  typed_clause -> list decl -> list decl -> o.
+clause_names (tcl Es G _) A B :- foldl ex_names Es A A1, goal_names G A1 B.
+
+type ex_names  ex -> list decl -> list decl -> o.
+ex_names E A B :-
+    ( E = xa D Es _ -> foldl ex_names Es (D :: A) B
+    ; E = xl _ _ G -> goal_names G A B
+    ; B = A ).
+
+type goal_names  gl -> list decl -> list decl -> o.
+goal_names G A B :-
+    parts_of G Es Gs, foldl ex_names Es A A1, foldl goal_names Gs A1 A2,
+    ( G = gcall D _ _ -> B = D :: A2 ; G = gass As _ _ -> foldl (S\ A3\ B3\ ( S = asm D1 _ _ _, B3 = D1 :: A3 )) As A2 B ; B = A2 ).

@@ -1,0 +1,457 @@
+-- edc_blocks: agent, template, system and model blocks (reference, 14.1 to 14.8). The items of a block are read as terms;
+-- this module makes of them the declarations and clauses for which the block stands. Names of the library stand there as
+-- N`M, the N that the module M sees (edc_macro), so that a program can have names like them.
+module edc_blocks.
+accumulate edc_lists, edc_read, edc_macro.
+
+-- What a block makes: dcl Name Type Place declares a predicate, cls Clause Place is a clause, lib Module a module that it needs
+kind made_thing ::= dcl string tm string | cls tm string | lib string.
+
+-- it Kind Key Term: what a block says. A later one with the same kind and key takes the place of the first, except for
+-- those of order, obeys, moment, prefer and on, which are all kept
+kind said ::= it string string tm.
+-- template Name Message Items
+kind template ::= template string (list tm) (list said).
+
+-- ---------------------------------------------------------------------------
+-- Operators inside the blocks. Left -1: a prefix operator
+
+func agent_operators  list op.
+agent_operators = [
+    op "uses" 1190 1189 1189, op "receives" 1180 1179 1179, op "post" 1170 1169 1169, op "steps" 1170 1169 1169,
+    op "under" 1165 1164 1164, op "costing" 1163 1162 1162, op "worth" 1163 1162 1162, op "upon" 1162 1161 1161,
+    op "pre" 1160 1159 1159, op "when" 1160 1159 1159, op "obliges" 1110 1109 1109, op "permits" 1110 1109 1109,
+    op "forbids" 1110 1109 1109, op "after" 1105 1104 1104, op "within" 1100 1099 1099, op "promotes" 700 699 699,
+    op "demotes" 700 699 699, op "does" 700 699 699, op "by" 650 649 649,
+    op "believe" 1150 (~ 1) 1150, op "unknown" 1150 (~ 1) 1150, op "prefer" 1150 (~ 1) 1150, op "basic" 1150 (~ 1) 1150,
+    op "precedence" 1150 (~ 1) 1150, op "obeys" 1150 (~ 1) 1150, op "action" 1155 (~ 1) 1154, op "desire" 1155 (~ 1) 1154,
+    op "derived" 1155 (~ 1) 1154, op "intend" 1155 (~ 1) 1154, op "method" 1155 (~ 1) 1154, op "moment" 1155 (~ 1) 1154,
+    op "norm" 1155 (~ 1) 1154].
+
+func model_operators  list op.
+model_operators = [
+    op "knows" 1170 1169 1169, op "in" 1170 1169 1169, op "extends" 1140 1139 1139, op "implies" 1120 1119 1120,
+    op "at" 1105 1104 1104, op "or" 1100 1099 1100, op "and" 1000 999 1000, op "sees" 700 699 699,
+    op "state" 1155 (~ 1) 1154, op "same" 1155 (~ 1) 1154, op "holds" 1155 (~ 1) 1154, op "nominal" 1155 (~ 1) 1154,
+    op "formula" 1155 (~ 1) 1154, op "box" 200 (~ 1) 200, op "dia" 200 (~ 1) 200, op "single" 200 (~ 1) 200].
+
+-- ---------------------------------------------------------------------------
+-- Terms
+
+-- the parts of A Op B Op C
+private type parts  string -> tm -> list tm -> list tm -> o.
+parts Op T Ps Rest :- ( T = fu Op [A, B] _ -> parts Op A Ps Ps1, parts Op B Ps1 Rest ; Ps = T :: Rest ).
+private func parts_of  string -> tm -> list tm.
+parts_of(Op, T) = Ps :- parts Op T Ps nil.
+
+private func listed  list tm -> string -> tm.
+listed(Xs, P) = T :- ( Xs = X :: Xs1 -> T = fu "::" [X, listed(Xs1, P)] P ; T = fu "nil" nil P ).
+
+-- the N that the module M sees
+private func of_lib  string -> string -> list tm -> string -> tm.
+of_lib(M, N, Xs, P) = fu (N ^ "`" ^ M) Xs P.
+private func ag  string -> list tm -> string -> tm.
+ag(N, Xs, P) = of_lib("agents", N, Xs, P).
+private func ke  string -> list tm -> string -> tm.
+ke(N, Xs, P) = of_lib("kelsen", N, Xs, P).
+private func ih  string -> list tm -> string -> tm.
+ih(N, Xs, P) = of_lib("ihl", N, Xs, P).
+private func pair_of  string -> string -> string -> tm.
+pair_of(A, B, P) = fu "pr`builtin" [st A P, st B P] P.
+
+private func name_of  tm -> string.
+name_of(T) = N :- ( T = fu N0 nil _ -> plain N0 N ; T = st N _ -> true ; fault (place T) ("expected a name, found " ^ term_str T) ).
+private func names_of  string -> tm -> list string.
+names_of(Op, T) = Ns :- map (X\ N\ N = name_of X) (parts_of Op T) Ns.
+private func texts  list string -> string -> tm.
+texts(Ns, P) = listed(Xs, P) :- map (N\ X\ X = st N P) Ns Xs.
+
+-- a number as a real
+private func real_of  tm -> tm.
+real_of(T) = R :- ( T = fl _ _ -> R = T ; T = nu N P -> R = fl (N ^ ".0") P ; fault (place T) ("expected a number, found " ^ term_str T) ).
+private func minus  tm -> tm.
+minus(T) = R :- T = fl X P, ( string_index "-" X 0 -> R = fl (substring X 1 (size X - 1)) P ; R = fl ("-" ^ X) P ).
+
+-- opened Op T A Bs: T is A Op B and Bs is [B], or T is A and Bs is []
+private type opened  string -> tm -> tm -> list tm -> o.
+opened Op T A Bs :- ( T = fu Op [A1, B] _ -> A = A1, Bs = [B] ; A = T, Bs = nil ).
+
+-- ---------------------------------------------------------------------------
+-- Conditions, effects and beliefs
+
+-- p, not p, p >= 0.5, p =< -0.5
+private func conditions  list tm -> string -> tm.
+conditions(Ts, P) = L :- ( Ts = [T] -> map condition_ (parts_of "," T) Cs, L = listed(Cs, place T) ; L = listed(nil, P) ).
+private type condition_  tm -> tm -> o.
+condition_ C D :-
+    P = place C,
+    ( C = fu "not" [X] _ -> D = ag("cond", [X, fl "-1.0" P], P)
+    ; (C = fu ">=" [X, N] _ ; C = fu "=<" [X, N] _) -> D = ag("cond", [X, real_of N], P)
+    ; D = ag("cond", [C, fl "1.0" P], P) ).
+
+-- p, not p, p = 0.5
+private func effects  list tm -> string -> tm.
+effects(Ts, P) = L :- ( Ts = [T] -> map effect_ (parts_of "," T) Cs, L = listed(Cs, place T) ; L = listed(nil, P) ).
+private type effect_  tm -> tm -> o.
+effect_ E D :-
+    P = place E,
+    ( E = fu "not" [X] _ -> D = ag("effect", [X, fl "-1.0" P], P)
+    ; E = fu "=" [X, N] _ -> D = ag("effect", [X, real_of N], P)
+    ; D = ag("effect", [E, fl "1.0" P], P) ).
+
+-- belief Default B Item: p, not p, unknown p, p = 0.5
+private type belief_  string -> tm -> said -> o.
+belief_ Default B I :-
+    P = place B,
+    ( B = fu "not" [Y] _ -> X = Y, V = fl "-1.0" P
+    ; B = fu "unknown" [Y] _ -> X = Y, V = fl "0.0" P
+    ; B = fu "=" [Y, N] _ -> X = Y, V = real_of N
+    ; X = B, V = fl Default P ),
+    I = it "belief" (term_text X) (ag("belief", [X, V], P)).
+
+private type is_formula  tm -> o.
+is_formula T :- ( (T = fu "," [_, _] _ ; T = fu ";" [_, _] _ ; T = fu "not" [_] _ ; T = fu "some" [_] _ ; T = fu "check" [_] _) -> true ).
+
+-- the condition of a desire or of a norm, a goal formula (kind formula, module agents)
+private func formula_of  list tm -> string -> tm.
+formula_of(Ts, P) = F :- ( Ts = [T] -> formula_ T F ; F = ag("all_of", [listed(nil, P)], P) ).
+private type formula_  tm -> tm -> o.
+formula_ T F :-
+    P = place T,
+    ( (T = fu Op [_, _] _, (Op = "," ; Op = ";")) -> map formula_ (parts_of Op T) Fs, F = ag(if Op = "," then "all_of" else "any_of", [listed(Fs, P)], P)
+    ; T = fu "not" [X] _ ->
+        ( (is_formula X ; X = fu ">=" [_, _] _ ; X = fu "=<" [_, _] _) -> formula_ X G, F = ag("neg", [G], P) ; F = ag("lit", [X, fl "-1.0" P], P) )
+    ; (T = fu ">=" [Y, N] _ ; T = fu "=<" [Y, N] _) -> F = ag("lit", [Y, real_of N], P)
+    ; T = fu "some" [fu "\\" [V, B] _] _ ->
+        V = va Vn _, W = va (Vn ^ "w") P, formula_ B G1,
+        F = ag("check", [fu "\\" [W, fu "sigma" [fu "\\" [V, ag("true_in", [W, G1], P)] P] P] P], P)
+    ; T = fu "check" [X1] _ -> F = ag("check", [X1], P)
+    ; F = ag("lit", [T, fl "1.0" P], P) ).
+
+-- ---------------------------------------------------------------------------
+-- Norms. it "norm" Id (fu "norm" [Modality, Target, Condition, Under, Upon, Cost]); Condition and the lists are fu "" Parts
+
+private type norm_item  tm -> list said -> o.                     -- fails if it is none
+norm_item T0 Is :-
+    P = place T0,
+    ( T0 = fu "basic" [B] _ -> map (N\ I\ I = it "basic" N (st N P)) (names_of "," B) Is
+    ; T0 = fu "precedence" [B1] _ ->
+        Ns = names_of ">" B1, ( Ns = _ :: _ :: _ -> true ; fault P "precedence needs at least two norms: precedence n1 > n2" ), steps_down Ns P Is
+    ; opened "under" T0 T1 Us, opened "costing" T1 T2 Cs, opened "upon" T2 T3 Ds, opened "when" T3 T4 Ws,
+      T4 = fu "norm" [B2] _,
+      ( B2 = fu O [I0, Target] _, memb O ["obliges", "permits", "forbids"] -> true
+      ; fault P "a norm is 'norm Id obliges|permits|forbids Target [when Condition] [upon Norm] [costing N] [under Norm]'" ),
+      ( O = "obliges" -> Mo = "obliged" ; O = "permits" -> Mo = "permitted" ; Mo = "forbidden" ),
+      ( Cs = nil -> Cost = nu "0" P
+      ; Cs = [Cost], ( Cost = nu D _, not (string_index "-" D 0) -> true ; fault P ("costing takes a number, 0 or more: what breaking the norm costs, not " ^ term_str Cost) ),
+        ( Mo = "permitted" -> fault P "a permission cannot be broken: costing goes with obliges and forbids" ; true ) ),
+      Id = name_of I0, Is = [it "norm" Id (fu "norm" [st Mo P, Target, fu "" Ws P, listed_names Us P, listed_names Ds P, Cost] P)] ).
+private func listed_names  list tm -> string -> tm.
+listed_names(Ts, P) = fu "" Xs P :- ( Ts = [T] -> map (N\ X\ X = st N P) (names_of "," T) Xs ; Xs = nil ).
+private type steps_down  list string -> string -> list said -> o.
+steps_down Ns P Is :- ( Ns = A :: Ns1, Ns1 = B :: _ -> Is = it "order" "" (pair_of A B P) :: Is1, steps_down Ns1 P Is1 ; Is = nil ).
+
+-- a formula of actions: a, (a ; b), (a, b), (not a)
+private type acts  tm -> tm -> o.
+acts T F :-
+    P = place T,
+    ( (T = fu Op [_, _] _, (Op = "," ; Op = ";")) -> map acts (parts_of Op T) Fs, F = ag(if Op = "," then "all_of" else "any_of", [listed(Fs, P)], P)
+    ; T = fu "not" [X] _ -> ( X = fu _ nil _ -> F = ag("lit", [st (name_of X) P, fl "-1.0" P], P) ; acts X G, F = ag("neg", [G], P) )
+    ; T = fu _ nil _ -> F = ag("lit", [st (name_of T) P, fl "1.0" P], P)
+    ; fault P ("after does: the name of an action, or (a ; b), (a, b), (not a): " ^ term_str T) ).
+
+private type addressees  tm -> tm -> o.
+addressees W L :-
+    P = place W,
+    ( W = fu N0 nil _ -> plain N0 N, ( (N = "anyone" ; N = "nil") -> L = listed(nil, P) ; L = texts([N], P) )
+    ; W = fu "::" [A, B] _ -> L = fu "::" [st (name_of A) P, L1] P, addressees B L1
+    ; fault P ("the addressees of a norm are a name, a list of names, or anyone: " ^ term_str W) ).
+
+private type norm_term  string -> said -> tm -> o.
+norm_term Sys (it _ Id (fu _ [st Mo _, T0, fu _ Ws _, _, fu _ Ds _, Cost] P)) R :-
+    opened "after" T0 T1 C0,
+    ( C0 = [fu "within" [C1, N1] _] -> Cs = [C1], Ns = [N1], T2 = T1 ; Cs = C0, opened "within" T1 T2 Ns ),
+    ( T2 = fu "does" [W, A] _ ->
+        addressees W Who,
+        ( Cs = nil, Ns = nil -> ( A = fu _ nil _ -> T3 = ke("to_do", [st (name_of A) P], P) ; acts A F, T3 = ke("to_act", [F], P) )
+        ; ( Ns = nil -> D = nu "0" P ; Ns = [D], ( D = nu X _, not (string_index "-" X 0), not (X = "0") -> true ; fault P ("within takes a number of actions greater than 0: " ^ term_str D) ) ),
+          ( Cs = nil -> Tr = "" ; Cs = [C], one_act C P, Tr = name_of C ), one_act A P,
+          ( Mo = "permitted" -> fault P "a permission has no deadline: within and after go with obliges and forbids" ; true ),
+          T3 = ke("timed", [st Tr P, st (name_of A) P, D], P) )
+    ; Cs = nil, Ns = nil -> Who = listed(nil, P), formula_ T2 G, T3 = ke("to_be", [G], P)
+    ; fault P "within and after are about actions: 'Who does Action within N after Action'" ),
+    ( Ds = nil -> T = T3 ; T = ke("upon", [listed(Ds, P), T3], P) ),
+    R = ke("norm", [st Id P, st Sys P, Who, ke(Mo, nil, P), T, formula_of(Ws, P), Cost], P).
+private type one_act  tm -> string -> o.
+one_act A P :- ( A = fu _ nil _ -> true ; fault P ("a norm with within or after is about one action, after one action, not " ^ term_str A) ).
+
+-- lorder Norms Precedence Links Basic
+private func order_term  list said -> string -> string -> tm.
+order_term(Is, Sys, P) = ke("lorder", [listed(Ns, P), listed(Os, P), listed(concat_lists(Ls), P), listed(Bs, P)], P) :-
+    filter (of_kind "norm") Is Is1, map (norm_term Sys) Is1 Ns, Os = terms_of("order", Is),
+    map (I\ L\ links I P L) Is1 Ls, map (X\ B\ ( X = st N _, B = pair_of N Sys P )) (terms_of "basic" Is) Bs.
+private type links  said -> string -> list tm -> o.
+links (it _ Id (fu _ [_, _, _, fu _ Us _, _, _] _)) P Ls :- map (U\ L\ ( U = st N _, L = pair_of N Id P )) Us Ls.
+private func concat_lists  list (list A) -> list A.
+concat_lists(Ls) = L :- ( Ls = X :: Ls1 -> append X (concat_lists Ls1) L ; L = nil ).
+
+private type of_kind  string -> said -> o.
+of_kind K (it K _ _).
+private func terms_of  string -> list said -> list tm.
+terms_of(K, Is) = Ts :- filter (of_kind K) Is Is1, map (I\ T\ I = it _ _ T) Is1 Ts.
+
+-- norm_names_known All Items: every norm that Items name is one of All
+type norms_known  list said -> list said -> o.
+norms_known All Is :-
+    map (I\ N\ I = it _ N _) Is _, filter (I\ ( of_kind "norm" I -> true ; of_kind "basic" I )) All Ks, map (I\ N\ I = it _ N _) Ks Known,
+    filter (of_kind "basic") Is Bs, map (I\ N\ I = it _ N _) Bs Basic, map (I\ U\ ( norm_known Known Basic I, U = 0 )) Is _.
+private type norm_known  list string -> list string -> said -> o.
+norm_known Known Basic (it K Id T) :-
+    ( K = "norm" ->
+        T = fu _ [_, _, _, fu _ Us _, fu _ Ds _, _] P,
+        map (U\ Z\ ( U = st N _, Z = 0, ( memb N Known -> true ; fault P ("norm " ^ Id ^ " is under " ^ N ^ ", which is not a norm or basic norm") ) )) Us _,
+        map (U\ Z\ ( U = st N _, Z = 0, ( memb N Known, not (memb N Basic) -> true ; fault P ("norm " ^ Id ^ " is upon " ^ N ^ ", which is not a norm") ) )) Ds _
+    ; K = "order" -> T = fu _ Ns P1, map (U\ Z\ ( U = st N _, Z = 0, ( memb N Known -> true ; fault P1 ("precedence names " ^ N ^ ", which is not a norm or basic norm") ) )) Ns _
+    ; true ).
+
+-- ---------------------------------------------------------------------------
+-- Agents
+
+private func kept  list string.
+kept = ["order", "obeys", "moment", "prefer", "on", "my prefer", "my on"].
+private type put_item  said -> list said -> list said -> o.
+put_item I Is Is1 :-
+    I = it K Key _,
+    ( memb K kept -> append Is [I] Is1
+    ; Is = J :: Js -> ( J = it K Key _ -> Is1 = I :: Js ; Is1 = J :: Js1, put_item I Js Js1 )
+    ; Is1 = [I] ).
+
+private func value_key  string -> string -> string.
+value_key(A, B) = A ^ "/" ^ B.
+
+private type agent_item  tm -> list said -> list said -> o.
+agent_item T Is Is1 :-
+    P = place T,
+    ( T = fu "moment" [_] _ -> moment_item T nil Is Is1
+    ; T = fu "@" [_] _ -> moment_item T nil Is Is1
+    ; T = fu ":" [M, B] _, (M = fu "moment" [_] _ ; M = fu "@" [_] _) -> moment_item M (parts_of "," B) Is Is1
+    ; agent_items T P New, foldl put_item New Is Is1 ).
+private type moment_item  tm -> list tm -> list said -> list said -> o.
+moment_item (fu _ [X] P) Bs Is Is1 :-
+    N = name_of X,
+    ( memb (it "moment" N _) Is -> fault P ("the moment " ^ N ^ " is declared twice: a nominal names one moment only") ; true ),
+    append Is [it "moment" N (fu "" Bs P)] Is1.
+
+private type agent_items  tm -> string -> list said -> o.
+agent_items T P Is :-
+    ( (T = fu "on" _ _ ; T = fu ":-" [fu "on" _ _, _] _) -> Is = [it "my on" "" T]
+    ; norm_item T Is0 -> Is = Is0
+    ; T = fu "obeys" [X] _ -> map (N\ I\ I = it "obeys" N (st N P)) (names_of "," X) Is
+    ; T = fu "believe" [X] _ -> map (belief_ "1.0") (parts_of "," X) Is
+    ; T = fu "unknown" [X] _ -> map (belief_ "0.0") (parts_of "," X) Is
+    ; opened "steps" T T1 Ss, opened "pre" T1 T2 Cs, T2 = fu "method" [H] _ ->
+        ( H = fu Task0 [N0] _, Ss = [S] -> true ; fault P "a method is 'method Task Name [pre Conditions] steps s1, s2, ...'" ),
+        plain Task0 Task, Mn = name_of N0,
+        Is = [it "method" (value_key Task Mn) (of_lib "bratman" "method" [st Task P, st Mn P, conditions(Cs, P), texts(names_of "," S, P)] P)]
+    ; opened "post" T T3 Es, opened "pre" T3 T4 Cs1, T4 = fu "action" [A] _ ->
+        An = name_of A, Is = [it "action" An (ag("action", [st An P, conditions(Cs1, P), effects(Es, P)], P))]
+    ; opened "worth" T T5 Ws, opened "when" T5 T6 Fs, (T6 = fu "desire" [D] _, St = "active" ; T6 = fu "derived" [D] _, St = "derived") ->
+        Dn = name_of D,
+        ( Ws = nil -> V = nu "0" P ; Ws = [V], ( V = nu X1 _, not (string_index "-" X1 0), not (X1 = "0") -> true ; fault P ("worth takes a number greater than 0: what reaching the desire is worth, not " ^ term_str V) ) ),
+        Is = [it "desire" Dn (ag("desire", [st Dn P, formula_of(Fs, P), ag(St, nil, P), V], P))]
+    ; T = fu "intend" [X2] _ ->
+        opened "by" X2 D2 Pl, In = name_of D2, ( Pl = [L] -> plan L Steps ; Steps = listed(nil, P) ),
+        Is = [it "intention" In (ag("intention", [st In P, Steps], P))]
+    ; T = fu Op [D3, V3] _, (Op = "promotes" ; Op = "demotes") ->
+        opened "by" V3 V4 Xs, ( Xs = [X3] -> R = real_of X3 ; R = fl "1.0" P ), ( Op = "demotes" -> R1 = minus R ; R1 = R ),
+        D4 = name_of D3, V5 = name_of V4, Is = [it "value" (value_key V5 D4) (ag("vlink", [st V5 P, st D4 P, R1], P))]
+    ; T = fu "prefer" [X4] _ -> Is = [it "my prefer" "" (texts(names_of ">" X4, P))]
+    ; fault P ("unknown agent item: " ^ term_str T ^ " (expected believe, unknown, action, desire, derived, intend, promotes, demotes, prefer, method, moment, norm, basic, precedence, obeys or on)") ).
+private type plan  tm -> tm -> o.
+plan T L :- P = place T, ( T = fu "::" [A, B] _ -> L = fu "::" [st (name_of A) P, L1] P, plan B L1 ; L = listed(nil, P) ).
+
+-- own handlers come first; own preferences replace those of the templates
+private type settled_items  list said -> list said -> o.
+settled_items Is Is1 :-
+    map (T\ I\ I = it "on" "" T) (terms_of "my on" Is) Mine, map (T\ I\ I = it "prefer" "" T) (terms_of "my prefer" Is) Ps,
+    filter (I\ not (of_kind "my on" I ; of_kind "my prefer" I ; of_kind "prefer" I, Ps = _ :: _)) Is Js, append Mine Ps Ks, append Ks Js Is1.
+
+-- agent_block Kind Header Items Place Templates Templates1 Norms Things: Kind is agent or template; Norms is what it says of norms
+type agent_block  string -> tm -> list tm -> string -> list template -> list template -> list said -> list made_thing -> o.
+agent_block K H Ts P Tms Tms1 Ns Made :-
+    opened "uses" H H1 Us0, opened "receives" H1 H2 Ms,
+    ( H2 = fu ":" [fu N0 nil _, Prop] _ -> plain N0 N ; fault P "expected 'name : type' in the agent header" ),
+    ( Us0 = [U] -> Us = names_of "," U ; Us = nil ),
+    foldl (from_template Tms P) Us (template N Ms nil) (template _ Ms1 Is0), foldl agent_item Ts Is0 Is1, settled_items Is1 Is,
+    ( K = "template" -> Tms1 = template N Ms1 Is :: Tms, Ns = nil, Made = [lib "agents"]
+    ; Tms1 = Tms, filter (I\ ( of_kind "norm" I -> true ; of_kind "basic" I -> true ; of_kind "order" I )) Is Ns, agent_made N Prop Ms1 Is P Ns Made ).
+private type from_template  list template -> string -> string -> template -> template -> o.
+from_template Tms P U (template N Ms Is) (template N Ms1 Is1) :-
+    ( memb (template U Mt It) Tms -> true ; fault P ("unknown template " ^ U ^ " (a template must precede its use)") ),
+    ( Ms = nil -> Ms1 = Mt ; Ms1 = Ms ), foldl put_item It Is Is1.
+
+private func agent_term  string -> list said -> list said -> string -> tm.
+agent_term(N, Bs, Is, P) =
+    ag("agent", [st N P, listed(terms_of "belief" Bs, P), listed(terms_of "action" Is, P), listed(terms_of "desire" Is, P),
+                 listed(terms_of "value" Is, P), listed(terms_of "prefer" Is, P), listed(terms_of "intention" Is, P)], P).
+
+private func type_o  list tm -> string -> tm.
+type_o(Ts, P) = T :- ( Ts = A :: Ts1 -> T = fu "->" [A, type_o(Ts1, P)] P ; T = fu "o" nil P ).
+private func rule  tm -> list tm -> string -> made_thing.
+rule(H, Gs, P) = cls T P :- ( Gs = nil -> T = H ; T = fu ":-" [H, all_goals(Gs, P)] P ).
+private func all_goals  list tm -> string -> tm.
+all_goals(Gs, P) = T :- ( Gs = [G] -> T = G ; Gs = G1 :: Gs1, T = fu "," [G1, all_goals(Gs1, P)] P ).
+
+private type agent_made  string -> tm -> list tm -> list said -> string -> list said -> list made_thing -> o.
+agent_made N Prop Ms Is P Ns Made :-
+    AgentT = ag("agent", [Prop], P), K = va "K" P,
+    filter (of_kind "desire") Is Ds, map (I\ D\ I = it _ D _) Ds Dns, map (intended N Dns P) (terms_of "intention" Is) _,
+    M1 = [lib "agents", dcl N (type_o [AgentT] P) P, rule (fu N [agent_term(N, Is, Is, P)] P) nil P],
+    Me = terms_of("method", Is),
+    ( Me = nil -> M2 = nil
+    ; Nm = N ^ "_methods", Ni = N ^ "_mind",
+      M2 = [lib "bratman", dcl Nm (type_o [fu "list" [of_lib "bratman" "method" [Prop] P] P] P) P, dcl Ni (type_o [of_lib "bratman" "mind" [Prop] P] P) P,
+            rule (fu Nm [listed(Me, P)] P) nil P,
+            rule (fu Ni [va "M" P] P) [fu N [K] P, fu Nm [va "Ms" P] P, fu "=" [va "M" P, of_lib "bratman" "mind" [K, va "Ms" P, listed(nil, P)] P] P] P] ),
+    filter (of_kind "moment") Is Mo,
+    ( Mo = nil -> M3 = nil
+    ; Nt = N ^ "_timeline", filter (of_kind "belief") Is Bs, timeline N Is P Mo Bs Ks,
+      M3 = [lib "hybrid", dcl Nt (type_o [fu "list" [of_lib "hybrid" "moment" [Prop] P] P] P) P, rule (fu Nt [listed(Ks, P)] P) nil P] ),
+    map (I\ O\ I = it _ O _) (only "obeys" Is) Obs,
+    ( Ns = nil, Obs = nil -> M4 = nil
+    ; No = N ^ "_order", obeyed Obs 1 P Gs Os, append Gs [ke("merge_orders", [listed(order_term(Ns, N, P) :: Os, P), va "O" P], P)] Gs1,
+      M4 = [lib "kelsen", dcl No (type_o [ke("lorder", [Prop], P)] P) P, rule (fu No [va "O" P] P) Gs1 P,
+            dcl (N ^ "_model") (type_o [ke("kframe", nil, P), ih("ihl_model", nil, P)] P) P,
+            rule (fu (N ^ "_model") [va "F" P, va "M" P] P)
+                 [fu N [K] P, fu No [va "O" P] P, ke("kelsen_model", [va "O" P, listed([K], P), va "F" P, va "M" P], P)] P] ),
+    Hs = terms_of("on", Is),
+    ( Ms = nil -> M5 = nil, ( Hs = nil -> true ; fault P ("agent " ^ N ^ " has handlers (on ...) but no 'receives' type") )
+    ; Ms = [Msg], Nh = N ^ "_handle", map (handler Nh) Hs Rs,
+      append [dcl Nh (type_o [Msg, AgentT, AgentT] P) P, dcl (N ^ "_start") (type_o [fu "channel" [Msg] P] P) P] Rs M6,
+      append M6 [rule (fu (N ^ "_start") [va "Inbox" P] P) [fu N [K] P, ag("serve_agent", [fu Nh nil P, K, va "Inbox" P], P)] P] M5 ),
+    Made = concat_lists [M1, M2, M3, M4, M5].
+private func only  string -> list said -> list said.
+only(K, Is) = Js :- filter (of_kind K) Is Js.
+private type intended  string -> list string -> string -> tm -> int -> o.
+intended N Ds P (fu _ (st D _ :: _) _) 0 :- ( memb D Ds -> true ; fault P ("agent " ^ N ^ " intends " ^ D ^ ", which is not one of its desires") ).
+private type obeyed  list string -> int -> string -> list tm -> list tm -> o.
+obeyed Ns I P Gs Os :-
+    ( Ns = N :: Ns1 -> V = va ("O" ^ int_to_string I) P, Gs = fu N [V] P :: Gs1, Os = V :: Os1, obeyed Ns1 (I + 1) P Gs1 Os1 ; Gs = nil, Os = nil ).
+private type handler  string -> tm -> made_thing -> o.
+handler N T (cls T1 P) :-
+    P = place T, ( T = fu ":-" [H, B] _ -> T1 = fu ":-" [H1, B] P ; H = T, T1 = H1 ),
+    ( H = fu _ [A, B1, C] _ -> H1 = fu N [A, B1, C] P ; fault P "a handler is 'on Message Self NewSelf :- Body'" ).
+-- the beliefs of each moment are those of the one before, changed by its own
+private type timeline  string -> list said -> string -> list said -> list said -> list tm -> o.
+timeline N Is P Mo Bs Ks :-
+    ( Mo = it _ Mn (fu _ Cs _) :: Mo1 ->
+        map (belief_ "1.0") Cs New, foldl put_item New Bs Bs1, Ks = of_lib("hybrid", "moment", [st Mn P, agent_term(N, Bs1, Is, P)], P) :: Ks1, timeline N Is P Mo1 Bs1 Ks1
+    ; Ks = nil ).
+
+-- ---------------------------------------------------------------------------
+-- Systems of norms
+
+type system_block  tm -> list tm -> string -> list said -> list made_thing -> o.
+system_block H Ts P Is Made :-
+    ( H = fu ":" [fu N0 nil _, Prop] _ -> plain N0 N ; fault P "expected a system header: system name : type {" ),
+    foldl system_item Ts nil Is,
+    Made = [lib "kelsen", dcl N (type_o [ke("lorder", [Prop], P)] P) P, rule (fu N [order_term(Is, N, P)] P) nil P,
+            dcl (N ^ "_model") (type_o [fu "list" [ag("agent", [Prop], P)] P, ke("kframe", nil, P), ih("ihl_model", nil, P)] P) P,
+            rule (fu (N ^ "_model") [va "Ks" P, va "F" P, va "M" P] P) [fu N [va "O" P] P, ke("kelsen_model", [va "O" P, va "Ks" P, va "F" P, va "M" P], P)] P].
+private type system_item  tm -> list said -> list said -> o.
+system_item T Is Is1 :-
+    ( norm_item T New -> foldl put_item New Is Is1 ; fault (place T) ("unknown system item: " ^ term_str T ^ " (expected basic, norm or precedence)") ).
+
+-- ---------------------------------------------------------------------------
+-- Models of intuitionistic hybrid logic
+
+-- ms Name Parents [Worlds, Same, Sees, Holds]
+private kind mstate ::= ms string (list string) (list (list tm)).
+-- md States Nominals Formulas
+private kind model ::= md (list mstate) (list tm) (list (pair string tm)).
+
+private type state_named  list mstate -> string -> mstate -> o.
+state_named (S :: Ss) N S1 :- ( S = ms N _ _ -> S1 = S ; state_named Ss N S1 ).
+
+-- what a state has at the place I: its own, and before it what the states have that it extends
+private type grown  list mstate -> int -> mstate -> list tm -> list tm -> o.
+grown Ss I (ms _ Ps Fs) L0 L :- foldl (grown_from Ss I) Ps L0 L1, nth I Fs Own, foldl add_term Own L1 L.
+private type grown_from  list mstate -> int -> string -> list tm -> list tm -> o.
+grown_from Ss I N L0 L :- state_named Ss N S, grown Ss I S L0 L.
+private type add_term  tm -> list tm -> list tm -> o.
+add_term X L L1 :- ( has_term X L -> L1 = L ; append L [X] L1 ).
+private type has_term  tm -> list tm -> o.
+has_term X (Y :: L) :- ( same_term X Y -> true ; has_term X L ).
+
+private type world_of  list mstate -> mstate -> string -> string -> o.
+world_of Ss S P W :- S = ms N _ _, grown Ss 1 S nil Ws, ( has_term (st W P) Ws -> true ; fault P (W ^ " is not a world of the state " ^ N) ).
+
+private type put_in  list mstate -> string -> int -> list tm -> list mstate -> o.
+put_in (S :: Ss) N I New Ss1 :-
+    ( S = ms N Ps Fs -> put_at I New Fs Fs1, Ss1 = ms N Ps Fs1 :: Ss ; Ss1 = S :: Ss2, put_in Ss N I New Ss2 ).
+private type put_at  int -> list tm -> list (list tm) -> list (list tm) -> o.
+put_at I New (F :: Fs) Fs1 :- ( I = 1 -> append F New F1, Fs1 = F1 :: Fs ; Fs1 = F :: Fs2, put_at (I - 1) New Fs Fs2 ).
+
+private type model_item  tm -> model -> model -> o.
+model_item T (md Ss Ns Fs) M :-
+    P = place T,
+    ( opened "knows" T T1 Ks, T1 = fu "state" [X] _ ->
+        opened "extends" X X1 Es, N = name_of X1, ( Es = [E] -> Ps = names_of "," E ; Ps = nil ),
+        ( Ks = [K] -> map (W\ Y\ Y = st W P) (names_of "," K) Ws ; Ws = nil ),
+        ( state_named Ss N _ -> fault P ("the state " ^ N ^ " is declared twice") ; true ),
+        map (Q\ Z\ ( Z = 0, ( state_named Ss Q _ -> true ; fault P ("state " ^ N ^ " extends " ^ Q ^ ", which is not declared before it") ) )) Ps _,
+        append Ss [ms N Ps [Ws, nil, nil, nil]] Ss1, M = md Ss1 Ns Fs
+    ; T = fu "in" [B, Sn] _ ->
+        N1 = name_of Sn, ( state_named Ss N1 S -> true ; fault P ("unknown state " ^ N1) ),
+        ( B = fu "same" [X2] _ -> Xs = names_of("," , X2), worlds_known Ss S P Xs, chain Xs P New, I = 2
+        ; B = fu "holds" [fu "at" [Q1, X3] _] _ -> Ys = names_of("," , X3), worlds_known Ss S P Ys, Pn = name_of Q1, map (W\ Y\ Y = pair_of Pn W P) Ys New, I = 4
+        ; map (seen_by Ss S P) (parts_of "," B) New, I = 3 ),
+        put_in Ss N1 I New Ss2, M = md Ss2 Ns Fs
+    ; T = fu "nominal" [X4] _ -> map (nominal_of Ss P) (parts_of "," X4) New4, append Ns New4 Ns1, M = md Ss Ns1 Fs
+    ; T = fu ":" [fu "formula" [Fn] _, F] _ -> append Fs [pr (name_of Fn) F] Fs1, M = md Ss Ns Fs1
+    ; fault P ("unknown model item: " ^ term_str T ^ " (expected state, sees, same, holds, nominal or formula)") ).
+private type worlds_known  list mstate -> mstate -> string -> list string -> o.
+worlds_known Ss S P Ws :- map (W\ Z\ ( Z = 0, world_of Ss S P W )) Ws _.
+private type chain  list string -> string -> list tm -> o.
+chain Ws P Ps :- ( Ws = A :: Ws1, Ws1 = B :: _ -> Ps = pair_of A B P :: Ps1, chain Ws1 P Ps1 ; Ps = nil ).
+private type seen_by  list mstate -> mstate -> string -> tm -> tm -> o.
+seen_by Ss S P X Y :-
+    ( X = fu "sees" [A, B] _ -> true ; fault P "expected 'w1 sees w2, ... in s', 'same w1, w2 in s' or 'holds p at w1, ... in s'" ),
+    An = name_of A, Bn = name_of B, worlds_known Ss S P [An, Bn], Y = pair_of An Bn P.
+private type nominal_of  list mstate -> string -> tm -> tm -> o.
+nominal_of Ss P X Y :-
+    ( X = fu "=" [A, B] _ -> true ; fault P "expected 'nominal a = w, ...'" ), An = name_of A, W = name_of B, Y = pair_of An W P,
+    map (S\ Z\ ( Z = 0, S = ms N _ _, grown Ss 1 S nil Ws, ( has_term (st W P) Ws -> true ; fault P ("the nominal " ^ An ^ " names " ^ W ^ ", which is not a world of the state " ^ N) ) )) Ss _.
+
+private type ihl_word  string -> int -> string -> o.
+ihl_word "and" 2 "iand".
+ihl_word "or" 2 "ior".
+ihl_word "implies" 2 "iimp".
+ihl_word "not" 1 "ineg".
+ihl_word "box" 1 "ibox".
+ihl_word "dia" 1 "idia".
+
+private type ihl_formula  list string -> tm -> tm -> o.
+ihl_formula Ns T F :-
+    P = place T,
+    ( T = fu Op Xs _, length Xs N, N > 0, ihl_word Op N W -> map (ihl_formula Ns) Xs Fs, F = ih(W, Fs, P)
+    ; T = fu "single" [X] _ -> F = ih("isingle", [st (name_of X) P], P)
+    ; T = fu "@" (fu A0 nil _ :: Rest) _ ->
+        plain A0 A, ( memb A Ns -> true ; fault P (A ^ " in @" ^ A ^ " is not a declared nominal") ),
+        ( Rest = [Y] -> ihl_formula Ns Y G, F = ih("iat", [st A P, G], P) ; F = ih("inom", [st A P], P) )
+    ; T = fu N0 nil _ -> plain N0 N1, ( N1 = "top" -> F = ih("itop", nil, P) ; N1 = "bot" -> F = ih("ibot", nil, P) ; memb N1 Ns -> F = ih("inom", [st N1 P], P) ; F = ih("iprop", [st N1 P], P) )
+    ; fault P ("not a formula of intuitionistic hybrid logic: " ^ term_str T) ).
+
+type model_block  string -> list tm -> string -> list made_thing -> o.
+model_block N Ts P Made :-
+    foldl model_item Ts (md nil nil nil) (md Ss Ns Fs),
+    map (X\ A\ X = fu _ (st A _ :: _) _) Ns Nn,
+    map (S\ L\ ( S = ms Sn Ps _, map (Q\ O\ O = pair_of Q Sn P) Ps L )) Ss Os,
+    map (state_term Ss P) Ss Sts, Nf = N ^ "_formula",
+    map (F\ R\ formula_rule Nf Nn P F R) Fs Rs,
+    append [lib "ihl", dcl N (type_o [ih("ihl_model", nil, P)] P) P, rule (fu N [ih("ihl", [listed(concat_lists Os, P), listed(Sts, P), listed(Ns, P)], P)] P) nil P,
+            dcl Nf (type_o [fu "string" nil P, ih("ihf", nil, P)] P) P] Rs Made.
+private type state_term  list mstate -> string -> mstate -> tm -> o.
+state_term Ss P S (ih("kstate", st N P :: Ls, P)) :- S = ms N _ _, map (I\ L\ ( grown Ss I S nil Xs, L = listed Xs P )) [1, 2, 3, 4] Ls.
+private type formula_rule  string -> list string -> string -> pair string tm -> made_thing -> o.
+formula_rule Nf Nn P (pr Fn F) (rule (fu Nf [st Fn P, G] P) nil P) :- ihl_formula Nn F G.

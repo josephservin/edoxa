@@ -1,0 +1,171 @@
+-- edc_meta: the rules of a program as data. rules_of (liable _) Rs gives the clauses of a predicate as terms (kind
+-- clause of lib/meta.edoxa), and theory_of also those of all that it calls. p$rule has a solution for each clause of p,
+-- so that every use has new variables, and p$theory one for each clause that p needs:
+--
+--   p$rule (rule "p" [X] (atom "q" [X, Y]) "file.edoxa:12" []).
+--
+-- In this form an abstraction is a predicate with a name of its own, p__lambda1, and arguments for the variables of the
+-- clause that it uses. They are numbered through the module, as edoxac does it: first those that stand in clauses, then
+-- those inside others.
+module edc_meta.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_once, edc_vars, edc_explain.
+
+-- a predicate: its identity, its clauses as terms, and what they call, each with its module
+private kind item ::= item string (list ex) (list (pair string string)).
+-- an abstraction that became a predicate: its name, the arguments of its clause, its body, its place
+private kind lifted ::= lifted string (list string) gl string.
+-- what the translation of a clause collects: the last number, the new predicates, the calls; the last come first
+private kind found ::= found int (list lifted) (list (pair string string)).
+-- where a clause stands: Declarations Module Predicate Place, and its variables outside of abstractions
+private kind wh ::= wh (map string (list decl)) string string string (list string).
+
+private func lib_term  map string (list decl) -> string -> list ex -> ex.
+lib_term(Ds, F, Es) = xa D Es "" :- get_map F Ds L, D = dc _ _ ctor _ _ "meta" _ _ _, memb D L.
+private func said  wh -> string -> list ex -> ex.
+said(wh Ds _ _ _ _, F, Es) = lib_term(Ds, F, Es).
+
+-- the name in rules: with its module only if another module has the same
+private func rule_name  map string (list decl) -> decl -> string.
+rule_name(Ds, D) = N :-
+    D = dc F _ So Ts _ M _ _ _,
+    ( not (M = "builtin"), get_map F Ds L, filter (same_kind So Ts M) L (_ :: _) -> N = M ^ "." ^ F ; N = F ).
+private type same_kind  sort -> list ty -> string -> decl -> o.
+same_kind So Ts M (dc _ _ So1 Us _ M1 _ _ _) :- So1 = So, not (M1 = M), same_length Ts Us.
+
+private type calls  decl -> found -> found -> o.
+calls (dc _ Id _ _ _ M _ _ Sym) (found N Ls Cs) (found N Ls Cs1) :- ( (not (Sym = "") ; M = "builtin" ; M = "meta") -> Cs1 = Cs ; Cs1 = pr Id M :: Cs ).
+
+-- ---------------------------------------------------------------------------
+-- Terms and goals
+
+private type term_of  wh -> ex -> found -> found -> ex -> o.
+term_of W E S S1 T :-
+    ( E = xi _ -> S1 = S, T = said(W, "num", [E])
+    ; E = xf _ -> S1 = S, T = said(W, "dec", [E])
+    ; E = xs _ -> S1 = S, T = said(W, "txt", [E])
+    ; E = xa (dc F _ ctor _ _ _ _ _ _) Es _ -> terms_of W Es S S1 Ts, T = said(W, "app", [xs F, ex_list Ts])
+    ; E = xa D Es1 _ -> W = wh Ds _ _ _ _, calls D S S2, terms_of W Es1 S2 S1 Ts1, T = said(W, "pred", [xs (rule_name Ds D), ex_list Ts1])
+    ; E = xl _ Vs G -> lift W E Vs G S S1 T
+    ; S1 = S, T = E ).
+private type terms_of  wh -> list ex -> found -> found -> list ex -> o.
+terms_of W Es S S1 Ts :- ( Es = E :: Es1 -> term_of W E S S2 T, terms_of W Es1 S2 S1 Ts1, Ts = T :: Ts1 ; S1 = S, Ts = nil ).
+
+private type lift  wh -> ex -> list string -> gl -> found -> found -> ex -> o.
+lift W E Vs G (found N Ls Cs) (found N1 (lifted F Hs G P :: Ls) (pr F M :: Cs)) T :-
+    W = wh _ M Cur P Out, N1 = N + 1, F = Cur ^ "__lambda" ^ int_to_string N1,
+    in_ex 1 E nil Is, filter (V\ memb V Out, not (memb V Vs)) Is Ks, sort_unique Ks Ks1, append Ks1 Vs Hs,
+    map (V1\ X\ X = xv V1) Ks1 Xs, T = said(W, "pred", [xs F, ex_list Xs]).
+
+private type goal_of  wh -> gl -> found -> found -> ex -> o.
+goal_of W G S S1 T :-
+    ( (G = gand _ _ ; G = gtrue ; G = gsome _ _ ; G = gmake _ _ ; G = gforget _ ; G = gleave _) ->
+        conjuncts_in G Gs nil, goals_of W Gs S S1 Ts, ( Ts = [T1] -> T = T1 ; T = said(W, "both", [ex_list Ts]) )
+    ; G = gfail -> S1 = S, T = said(W, "either", [ex_list nil])
+    ; G = gor _ _ -> disjuncts_of G Gs1 nil, goals_of W Gs1 S S1 Ts1, T = said(W, "either", [ex_list Ts1])
+    ; G = gif Q gfail gtrue -> goal_of W Q S S1 T2, T = said(W, "neg", [T2])
+    ; G = gif Q1 A B -> goals_of W [Q1, A, B] S S1 Ts2, T = said(W, "cond", Ts2)
+    ; G = geq X Y -> terms_of W [X, Y] S S1 Ts3, T = said(W, "same", Ts3)
+    ; G = gid X1 Y1 -> terms_of W [X1, Y1] S S1 Ts4, T = said(W, "atom", [xs "==", ex_list Ts4])
+    ; G = gcall D Es _ ->
+        W = wh Ds _ _ _ _, F = xs (rule_name Ds D), calls D S S2, terms_of W Es S2 S1 Ts5,
+        ( D = dc _ _ fn _ _ _ _ _ _ -> last_of Ts5 Us V, T = said(W, "value", [V, F, ex_list Us]) ; T = said(W, "atom", [F, ex_list Ts5]) )
+    ; (G = gho E Es1 ; G = gap E Es0 R, append Es0 [R] Es1) ->
+        term_of W E S S3 T3, terms_of W Es1 S3 S1 Ts6, T = said(W, "apply", [T3, ex_list Ts6])
+    ; G = gass As A1 _ ->
+        -- the numbers of the assumed clauses come first, what they call comes last
+        S = found N Ls Cs, assumed_of W As (found N Ls nil) (found N1 Ls1 Ca) Ts7, goal_of W A1 (found N1 Ls1 Cs) (found N2 Ls2 Cb) T4,
+        append Ca Cb Cc, S1 = found N2 Ls2 Cc, T = said(W, "under", [ex_list Ts7, T4])
+    ; S1 = S, ( G = gnew _ _ -> Tx = "pi ..." ; G = gpar _ -> Tx = "processes" ; Tx = "a choice of messages" ), T = said(W, "unread", [xs Tx]) ).
+private type goals_of  wh -> list gl -> found -> found -> list ex -> o.
+goals_of W Gs S S1 Ts :- ( Gs = G :: Gs1 -> goal_of W G S S2 T, goals_of W Gs1 S2 S1 Ts1, Ts = T :: Ts1 ; S1 = S, Ts = nil ).
+private type assumed_of  wh -> list assumed -> found -> found -> list ex -> o.
+assumed_of W As S S1 Ts :-
+    ( As = asm D E _ _ :: As1 ->
+        W = wh Ds _ _ _ _, calls D S S2, term_of W E S2 S3 T, Ts = said(W, "clause_of", [xs (rule_name Ds D), T]) :: Ts1, assumed_of W As1 S3 S1 Ts1
+    ; S1 = S, Ts = nil ).
+private type conjuncts_in  gl -> list gl -> list gl -> o.
+conjuncts_in G Gs Rest :-
+    ( G = gand A B -> conjuncts_in A Gs Gs1, conjuncts_in B Gs1 Rest
+    ; (G = gsome _ A1 ; G = gmake _ A1) -> conjuncts_in A1 Gs Rest
+    ; (G = gtrue ; G = gforget _ ; G = gleave _) -> Gs = Rest
+    ; Gs = G :: Rest ).
+
+-- ---------------------------------------------------------------------------
+-- The predicates of a module
+
+-- clause_rule Declarations Module Name Function Clause Found Found1 Term
+private type clause_rule  map string (list decl) -> string -> string -> string -> sort -> typed_clause -> found -> found -> ex -> o.
+clause_rule Ds M Cur F So (tcl Es G0 P) S S1 T :-
+    without_reason G0 G Rs Rg, foldl (in_ex 0) Es nil L0, foldl (in_ex 0) Rs L0 L1, in_gl 0 G L1 Out, W = wh Ds M Cur P Out,
+    terms_of W Es S S2 Ts, goal_of W G S2 S3 B, Pl = xs (short_place P),
+    ( So = fn -> last_of Ts Us V, S1 = S3, T = said(W, "equation", [xs F, ex_list Us, V, B, Pl])
+    ; ( Rg = gtrue -> terms_of W Rs S3 S1 Ws ; S1 = S3, Ws = nil ), T = said(W, "rule", [xs F, ex_list Ts, B, Pl, ex_list Ws]) ).
+private type clause_rules  map string (list decl) -> string -> string -> string -> sort -> list typed_clause -> found -> found -> list ex -> o.
+clause_rules Ds M Cur F So Cs S S1 Ts :-
+    ( Cs = C :: Cs1 -> clause_rule Ds M Cur F So C S S2 T, clause_rules Ds M Cur F So Cs1 S2 S1 Ts1, Ts = T :: Ts1 ; S1 = S, Ts = nil ).
+
+-- module_items Of Declarations Module Items; Of D Cs: Cs are the clauses of D
+private type module_items  (decl -> list typed_clause -> o) -> map string (list decl) -> string -> list item -> o.
+module_items Of Ds M Is :-
+    map_values Ds Ls, foldl (L\ A\ B\ foldl (own M) L A B) Ls nil Ps, map (with_line Of) Ps Qs, sort_unique Qs Qs1,
+    items_of Ds M Qs1 (found 0 nil nil) (found N Fs _) Is Is1, rev Fs Fs1, inner_items Ds M Fs1 N Is1.
+private type own  string -> decl -> list decl -> list decl -> o.
+own M D A B :- ( D = dc _ Id So _ _ M1 _ _ "", M1 = M, not (Id = ""), not (So = ctor), not (memb D A) -> B = D :: A ; B = A ).
+private kind placed ::= placed int string decl (list typed_clause).
+private type with_line  (decl -> list typed_clause -> o) -> decl -> placed -> o.
+with_line Of D (placed N Id D Cs) :-
+    D = dc _ Id _ _ _ _ _ _ _, Of D Cs,
+    ( Cs = tcl _ _ P :: _, rev (split ":" P) (X :: _), string_to_int X N1 -> N = N1 ; N = 0 ).
+private type items_of  map string (list decl) -> string -> list placed -> found -> found -> list item -> list item -> o.
+items_of Ds M Ps (found N Fs Cs0) S1 Is Rest :-
+    ( Ps = placed _ Id D Cs :: Ps1 ->
+        D = dc F _ So _ _ _ _ _ _, clause_rules Ds M F (rule_name Ds D) So Cs (found N Fs nil) S2 Ts, S2 = found _ _ Ca, rev Ca Ca1,
+        Is = item Id Ts Ca1 :: Is1, items_of Ds M Ps1 S2 S1 Is1 Rest
+    ; S1 = found N Fs Cs0, Is = Rest ).
+private type inner_items  map string (list decl) -> string -> list lifted -> int -> list item -> o.
+inner_items Ds M Ls N Is :-
+    ( Ls = lifted F Vs G P :: Ls1 ->
+        map (V\ E\ E = xv V) Vs Es, clause_rule Ds M F F pred (tcl Es G P) (found N nil nil) (found N1 New Ca) T, rev Ca Ca1, rev New New1, append Ls1 New1 Ls2,
+        Is = item F [T] Ca1 :: Is1, inner_items Ds M Ls2 N1 Is1
+    ; Is = nil ).
+
+private type rules_in  list item -> string -> list ex -> list (pair string string) -> o.
+rules_in (item Id Ts Cs :: Is) Id1 Ts1 Cs1 :- ( Id = Id1 -> Ts1 = Ts, Cs1 = Cs ; rules_in Is Id1 Ts1 Cs1 ).
+
+-- reached Of Declarations Waiting Done Modules Rules: all that the predicates that wait need, each once
+private type reached  (decl -> list typed_clause -> o) -> map string (list decl) -> list (pair string string) -> map string int -> map string (list item) -> list (list ex) -> o.
+reached Of Ds Ws Done Ms Rs :-
+    ( Ws = pr Id M :: Ws1 ->
+        ( get_map Id Done _ -> reached Of Ds Ws1 Done Ms Rs
+        ; put_map Id 1 Done Done1, ( get_map M Ms Is -> Ms1 = Ms ; module_items Of Ds M Is, put_map M Is Ms Ms1 ),
+          ( rules_in Is Id Ts Cs -> append Cs Ws1 Ws2, Rs = Ts :: Rs1, reached Of Ds Ws2 Done1 Ms1 Rs1 ; reached Of Ds Ws1 Done1 Ms1 Rs ) )
+    ; Rs = nil ).
+
+-- rule_clauses Of Declarations Predicate Suffix Clauses: the clauses of p$rule and p$theory
+type rule_clauses  (decl -> list typed_clause -> o) -> map string (list decl) -> decl -> string -> list typed_clause -> o.
+rule_clauses Of Ds (dc _ Id _ _ _ M _ _ _) S Cs :-
+    ( S = "$rule" -> module_items Of Ds M Is, ( rules_in Is Id Ts _ -> true ; Ts = nil )
+    ; empty_map E, empty_map E1, reached Of Ds [pr Id M] E E1 Rs, foldl (X\ A\ B\ append A X B) Rs nil Ts ),
+    map (T\ C\ C = tcl [T] gtrue "") Ts Cs.
+
+-- ---------------------------------------------------------------------------
+-- rules_of (p _) Rs and theory_of (p _) Rs in a clause: gathered p$rule Rs
+
+private type asks  decl -> string -> o.
+asks (dc F _ _ _ _ "meta" _ _ _) S :- ( F = "rules_of" -> S = "$rule" ; F = "theory_of", S = "$theory" ).
+
+private type with_rules  map string (list decl) -> string -> gl -> gl -> o.
+with_rules Ds P0 G H :-
+    ( G = gcall D [T, R] P, asks D S ->
+        D = dc F _ _ _ _ _ _ _ _,
+        ( (T = xa D1 _ _ ; T = xl _ nil B, conjuncts_in B [gcall D1 _ _] nil), not (asks D1 _) -> true
+        ; fault P (F ^ " (p _) Rs: p must be a predicate, written out with its arguments") ),
+        D1 = dc F1 _ _ _ _ M1 _ _ Sym,
+        ( (not (Sym = "") ; M1 = "builtin") -> fault P (F ^ " (p _) Rs: " ^ F1 ^ " is not written in Edoxa: it has no clauses") ; true ),
+        get_map "gathered" Ds L, Dg = dc _ _ _ _ _ "meta" _ _ _, memb Dg L, H = gcall Dg [xa (derived(D1, S)) nil P, R] P
+    ; ( G = gcall _ _ P1 -> true ; P1 = P0 ), parts_of G Es _, map (X\ Y\ ( X = xa Dx _ _, asks Dx _ -> Dx = dc Fx _ _ _ _ _ _ _ _, fault P1 (Fx ^ " (p _) Rs: it must be called where it is written") ; Y = 0 )) Es _,
+      subgoals (with_rules Ds P1) G H ).
+
+-- without_rules Declarations Clause Clause1: they are replaced in Clause
+type without_rules  map string (list decl) -> typed_clause -> typed_clause -> o.
+without_rules Ds (tcl Es G P) (tcl Es G1 P) :- with_rules Ds P G G1.

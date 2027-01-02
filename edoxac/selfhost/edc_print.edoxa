@@ -1,0 +1,269 @@
+-- edc_print: from the pieces of edc_emit to the text of an LLVM module.
+module edc_print.
+accumulate edc_lists, maps, edc_load, edc_emit.
+
+-- while the numbers are given: the next one, constructors, strings, and the functions still to be done
+private kind state ::= st int (map string int) (list co) (map string int) (list string) (list co).
+
+private func key  string -> int -> string.
+key(F, I) = int_to_string I ^ " " ^ F.
+
+private type number  co -> state -> state -> o.
+number C S0 S :-
+    ( C = cs L -> numbers L S0 S
+    ; C = cd N -> S0 = st N Cs Cl Ss Sl Fs, S = st (N + 1) Cs Cl Ss Sl Fs
+    ; (C = ca F I ; C = cc F I) ->
+        S0 = st N Cs Cl Ss Sl Fs, K = key F I,
+        ( get_map K Cs _ -> S = S0 ; M = map_size Cs, put_map K M Cs Cs1, S = st N Cs1 (ca F I :: Cl) Ss Sl Fs )
+    ; (C = cq T ; C = cb T) ->
+        S0 = st N Cs Cl Ss Sl Fs,
+        ( get_map T Ss _ -> S = S0 ; M = map_size Ss, put_map T M Ss Ss1, S = st N Cs Cl Ss1 (T :: Sl) Fs )
+    ; C = cf B -> S0 = st N Cs Cl Ss Sl Fs, number B (st N Cs Cl Ss Sl (B :: Fs)) S
+    ; S = S0 ).
+private type numbers  list co -> state -> state -> o.
+numbers L S0 S :- ( L = C :: L1 -> number C S0 S1, numbers L1 S1 S ; S = S0 ).
+
+-- the text of a piece, in front of what follows
+private type text  map string int -> map string int -> co -> list string -> list string -> o.
+text Cs Ss C L M :-
+    ( C = ct T -> M = T :: L
+    ; C = cs Ds -> texts Cs Ss Ds L M
+    ; (C = cn I ; C = cd I ; C = cu I) -> M = int_to_string I :: L
+    ; C = ca F I -> get_map (key F I) Cs N, M = "@a" :: int_to_string N :: L
+    ; C = cc F I -> get_map (key F I) Cs N, M = int_to_string N :: L
+    ; C = cq T -> get_map T Ss N, M = "@s" :: int_to_string N :: L
+    ; C = cb T -> get_map T Ss N, M = "@t" :: int_to_string N :: L
+    ; M = L ).
+private type texts  map string int -> map string int -> list co -> list string -> list string -> o.
+texts Cs Ss Ds L M :- rev Ds Rs, foldl (D\ A\ B\ text Cs Ss D A B) Rs L M.
+
+private type one_text  map string int -> map string int -> co -> string -> o.
+one_text Cs Ss D T :- alone (X\ ( text Cs Ss D nil L, X = concat L )) T.
+
+-- mp Next Constructors Strings Text Functions: what the code of one procedure adds; the last one first
+private kind printed ::= mp int (list co) (list string) string (list string).
+private type printed_one  (A -> co -> o) -> int -> map string int -> map string int -> A -> printed -> o.
+printed_one Make N Cs Ss P (mp N1 Cl Sl T Ts) :- Make P C, number C (st N Cs nil Ss nil nil) (st N1 Cs1 Cl Ss1 Sl Fs), one_text Cs1 Ss1 C T, map (one_text Cs1 Ss1) Fs Ts.
+-- procedure after procedure: each is made, numbered and written before the next, and only the text stays
+private type printed_all  (A -> co -> o) -> list A -> int -> state -> state -> list string -> list string -> list string -> o.
+printed_all Make Ps N S0 S Ts Fs0 Fs :-
+    ( Ps = P :: Ps1 ->
+        S0 = st _ Cs Cl Ss Sl _, alone (X\ printed_one Make N Cs Ss P X) (mp N1 Cl1 Sl1 T Ts1),
+        known_too (C\ K\ ( C = ca F I, K = key F I )) Cl1 Cs Cs1, known_too (Y\ K1\ K1 = Y) Sl1 Ss Ss1, append Cl1 Cl Cl2, append Sl1 Sl Sl2, append Ts1 Fs0 Fs1,
+        Ts = T :: Ts2, printed_all Make Ps1 N1 (st N1 Cs1 Cl2 Ss1 Sl2 nil) S Ts2 Fs1 Fs
+    ; S = S0, Ts = nil, Fs = Fs0 ).
+private type known_too  (A -> string -> o) -> list A -> map string int -> map string int -> o.
+known_too Key Xs M M1 :- ( Xs = X :: Xs1 -> known_too Key Xs1 M M2, once (Key X K), N = map_size M2, put_map K N M2 M1 ; M1 = M ).
+
+-- the bytes of a string for LLVM, with a zero behind them
+private func escaped  string -> string.
+escaped(S) = concat Ps :- pieces S 0 (size S) 0 Ps.
+private type pieces  string -> int -> int -> int -> list string -> o.     -- what begins at From is not yet written
+pieces S I N From Ps :-
+    ( I < N ->
+        byte_at S I B,
+        ( B >= 32, B < 127, not (B = 34), not (B = 92) -> pieces S (I + 1) N From Ps
+        ; Ps = substring S From (I - From) :: "\\" :: substring "0123456789ABCDEF" (B div 16) 1 :: substring "0123456789ABCDEF" (B mod 16) 1 :: Ps1,
+          pieces S (I + 1) N (I + 1) Ps1 )
+    ; Ps = [substring S From (I - From)] ).
+
+private type string_cell  map string int -> string -> string -> o.
+string_cell Ss T L :-
+    get_map T Ss N,
+    L = format "@t%d = private unnamed_addr constant [%d x i8] c\"%s\\00\", align 1\n@s%d = private constant { i32, i32, ptr } { i32 3, i32 %d, ptr @t%d }, align 16\n"
+               [i N, i (size T + 1), s (escaped T), i N, i (size T), i N].
+
+private type constant  map string int -> co -> string -> o.
+constant Cs C L :-
+    C = ca F _, text Cs Cs C nil Ns, rev Ns (D :: _),
+    L = format "@c%s = private unnamed_addr constant [%d x i8] c\"%s\\00\", align 1\n@a%s = private global { i32, i32, i32, i32, i64, ptr, ptr, ptr, ptr } { i32 4, i32 0, i32 %s, i32 0, i64 0, ptr @c%s, ptr null, ptr null, ptr null }, align 16\n"
+               [s D, i (size F + 1), s (escaped F), s D, s D, s D].
+
+private func widths  int -> string.
+widths(N) = ( if N > 1 then format "declare i%d @llvm.cttz.i%d(i%d, i1)\n" [i N, i N, i N] else "" ).
+
+-- the constructors of incomparable kinds, which the runtime gets to know with the names of the kinds
+private type incomparables  map string int -> map string (list decl) -> list co -> list string -> list string -> o.
+incomparables Cs Ds L Ts Calls :-
+    ( L = C :: L1 ->
+        ( C = ca F I, I >= incomparable_index, get_map F Ds Gs, memb (dc _ _ ctor _ (tc K _) _ _ I _) Gs ->
+            text Cs Cs C nil (_ :: N :: _),
+            Ts = format "@k%s = private unnamed_addr constant [%d x i8] c\"%s\\00\", align 1\n" [s N, i (size(K) + 1), s (escaped K)] :: Ts1,
+            Calls = format "  call void @edoxa_incomparable(i32 %s, ptr @k%s)\n" [s N, s N] :: Calls1
+        ; Ts = Ts1, Calls = Calls1 ),
+        incomparables Cs Ds L1 Ts1 Calls1
+    ; Ts = nil, Calls = nil ).
+
+-- llvm_text Main Start More Declarations Make Procedures Symbols Numbers Texts: the text in pieces, none of which ends within a function. Main is the name of the procedure main, Make gives the
+-- code of a procedure, Symbols the functions of the
+-- runtime that the program names, Numbers how many clauses the procedures have. More: text for extern and export blocks.
+-- Start: "" , or the name of the function that a program in Rust calls first; then there is no main
+type llvm_text  string -> string -> string -> map string (list decl) -> (A -> co -> o) -> list A -> list string -> list int -> list string -> o.
+llvm_text Main Start More Ds Make Ps Syms Ns Texts :-
+    empty_map E1, empty_map E2, number (cc "=" 1) (st 0 E1 nil E2 nil nil) S0,
+    printed_all Make Ps 0 S0 (st _ Cs Cl Ss Sl _) L5 nil L6,
+    rev Cl Cl1, map (constant Cs) Cl1 L1, rev Sl Sl1, map (string_cell Ss) Sl1 L2,
+    map (C\ X\ (C = ca _ I, text Cs Cs C nil (_ :: N :: _), X = "ptr @c" ^ N)) Cl1 Names,
+    map (C\ X\ (C = ca _ I, X = "i32 " ^ int_to_string I)) Cl1 Indexes,
+    incomparables Cs Ds Cl1 L7 L8,
+    Count = int_to_string (map_size Cs),
+    filter (Y\ not (memb Y known)) Syms Syms1, map (Y\ X\ X = "declare i32 @" ^ Y ^ "(ptr)\n") Syms1 L3,
+    sort_unique Ns Ns1, map (N\ X\ X = widths N) Ns1 L4,
+    ( Start = "" ->
+        Begin = [ "define internal i32 @once(ptr %a) {\n  %r = call i64 @\"", Main, "\"(ptr %a, ptr @stop)\n  %b = icmp ne i64 %r, 0\n  %i = zext i1 %b to i32\n  ret i32 %i\n}\n",
+                  "define i32 @main(i32 %c, ptr %v) {\n  call void @edoxa_ctors(ptr @ctor.names, ptr @ctor.indexes, i32 ", Count, ")\n", concat L8, "  %r = call i32 @edoxa_main(i32 %c, ptr %v, ptr @once)\n  ret i32 %r\n}\n" ]
+    ; Begin = [ "define void @", Start, "() {\n  call void @edoxa_ctors(ptr @ctor.names, ptr @ctor.indexes, i32 ", Count, ")\n", concat L8, "  ret void\n}\n" ] ),
+    Names1 = [ "@ctor.names = private constant [", Count, " x ptr] [", join ", " Names, "]\n@ctor.indexes = private constant [", Count, " x i32] [", join ", " Indexes, "]\n" ],
+    append L5 L6 L9, Texts = prelude :: concat L3 :: concat L4 :: "\n" :: concat L1 :: concat L2 :: concat L7 :: concat Names1 :: concat Begin :: More :: "\n" :: L9.
+
+-- declared in the prelude
+private func known  list string.
+known = ["edoxa_compare"].
+
+private func prelude  string.
+prelude = concat [
+"declare i64 @edoxa_mark()
+declare void @edoxa_undo(i64)
+declare i32 @edoxa_unify(ptr, ptr)
+declare i32 @edoxa_compare(ptr)
+declare ptr @edoxa_var()
+declare ptr @edoxa_int(i64)
+declare ptr @edoxa_float(double)
+declare ptr @edoxa_fresh()
+declare ptr @edoxa_alloc_cell(i64)
+declare ptr @edoxa_deref(ptr)
+declare ptr @edoxa_closure(ptr, ptr, i32, i32, ptr, i32)
+declare i32 @edoxa_apply(ptr, ptr, i32)
+declare i64 @edoxa_call(ptr, ptr, i32, ptr)
+declare void @llvm.trap()
+declare void @edoxa_ctors(ptr, ptr, i32)
+declare i32 @edoxa_main(i32, ptr, ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+@edoxa_small_ints = external global i8
+@edoxa_delayed = external global i32
+declare i32 @edoxa_settled(i64)
+declare void @edoxa_needed(ptr)
+declare void @edoxa_incomparable(i32, ptr)
+declare i32 @edoxa_select(i32, ptr, ptr, ptr)
+declare ptr @edoxa_par_spawn(ptr, ptr, i32, ptr)
+declare i32 @edoxa_par_join(ptr)
+declare ptr @edoxa_ctx_get()
+declare void @edoxa_ctx_set(ptr)
+declare void @edoxa_assume(ptr, ptr, ptr, i32, i32)
+declare i64 @edoxa_assumed(ptr, ptr, i32, i32, ptr)
+",
+"
+; the arguments of a jump, and how many a predicate value gets
+@A = internal global [160 x ptr] zeroinitializer, align 16
+@N = internal global i64 0
+; the continuation that ends a search
+@stop = internal constant { ptr, ptr } { ptr @stopped, ptr null }
+define internal i64 @stopped(ptr %e, ptr %z) {
+  ret i64 1
+}
+
+define internal ptr @deref(ptr %t) alwaysinline {
+  %g = load i32, ptr %t
+  %o = sub i32 %g, 1
+  %b = icmp ult i32 %o, 5
+  br i1 %b, label %yes, label %no
+yes:
+  ret ptr %t
+no:
+  %u = call ptr @edoxa_deref(ptr %t)
+  ret ptr %u
+}
+
+; a condition that began at m has succeeded: is every equation that it has delayed solved
+define internal i32 @settled(i64 %m) alwaysinline {
+  %d = load i32, ptr @edoxa_delayed
+  %b = icmp eq i32 %d, 0
+  br i1 %b, label %yes, label %no
+yes:
+  ret i32 1
+no:
+  %r = call i32 @edoxa_settled(i64 %m)
+  ret i32 %r
+}
+
+; clauses are told apart by t, which has a value here: an error if that depends on an equation that is still delayed
+define internal void @needed(ptr %t) alwaysinline {
+  %d = load i32, ptr @edoxa_delayed
+  %b = icmp eq i32 %d, 0
+  br i1 %b, label %yes, label %no
+no:
+  call void @edoxa_needed(ptr %t)
+  br label %yes
+yes:
+  ret void
+}
+
+; is t the constant with this number, or can it become so
+define internal i32 @same_atom(ptr %t, i64 %c, ptr %a) alwaysinline {
+  %u = call ptr @deref(ptr %t)
+  %g = load i32, ptr %u
+  %b = icmp eq i32 %g, 4
+  br i1 %b, label %yes, label %no
+yes:
+  %p = getelementptr inbounds i8, ptr %u, i64 8
+  %d = load i32, ptr %p
+  %e = trunc i64 %c to i32
+  %s = icmp eq i32 %d, %e
+  %r = zext i1 %s to i32
+  ret i32 %r
+no:
+  %q = call i32 @edoxa_unify(ptr %u, ptr %a)
+  ret i32 %q
+}
+
+define internal i1 @same_string(ptr %t, i32 %g, ptr %s) {
+  %b = icmp eq i32 %g, 3
+  br i1 %b, label %yes, label %no
+yes:
+  %q = call i32 @edoxa_unify(ptr %t, ptr %s)
+  %r = icmp ne i32 %q, 0
+  ret i1 %r
+no:
+  ret i1 false
+}
+",
+"
+; the predicate value A[0] with the N arguments behind it
+define internal i64 @call_value(ptr %z, ptr %k) {
+  %b = alloca [80 x ptr], align 16
+  %c = load ptr, ptr @A
+  %n = load i64, ptr @N
+  %l = mul i64 %n, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %b, ptr getelementptr (i8, ptr @A, i64 8), i64 %l, i1 false)
+  %t = call ptr @deref(ptr %c)
+  %g = load i32, ptr %t
+  %i = icmp eq i32 %g, 5
+  br i1 %i, label %closure, label %other
+closure:
+  %ap = getelementptr inbounds i8, ptr %t, i64 4
+  %ar = load i32, ptr %ap
+  %np = getelementptr inbounds i8, ptr %t, i64 12
+  %nc = load i32, ptr %np
+  %m = trunc i64 %n to i32
+  %all = add i32 %nc, %m
+  %fits = icmp eq i32 %all, %ar
+  br i1 %fits, label %jump, label %other
+jump:
+  %xp = getelementptr inbounds i8, ptr %t, i64 32
+  %x = load ptr, ptr %xp
+  %nl = zext i32 %nc to i64
+  %cl = mul i64 %nl, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr @A, ptr %x, i64 %cl, i1 false)
+  %q = getelementptr inbounds ptr, ptr @A, i64 %nl
+  call void @llvm.memcpy.p0.p0.i64(ptr %q, ptr %b, i64 %l, i1 false)
+  %fp = getelementptr inbounds i8, ptr %t, i64 40
+  %f = load ptr, ptr %fp
+  %r = musttail call i64 %f(ptr @A, ptr %k)
+  ret i64 %r
+other:
+  %o = trunc i64 %n to i32
+  %s = call i64 @edoxa_call(ptr %t, ptr %b, i32 %o, ptr %k)
+  ret i64 %s
+}
+
+"].

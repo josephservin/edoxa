@@ -1,0 +1,224 @@
+-- edc: the compiler of Edoxa written in Edoxa. It compiles the core of the language (see README.md) to LLVM text:
+--
+--     edc [-I Directory]... File.edoxa Out.ll
+--
+-- If the program has extern or export blocks there are more files beside Out.ll: Out.extern.cpp, Out.edoxa.rs,
+-- Out.extern.rs and Out.link, which has the arguments for the C++ compiler, one in a line.
+--
+--     edc --checks [-I Directory]... File.edoxa Out.ll       a program that runs the checks; edc writes Out.checks if there are any
+--     edc --report Out.checks Output Errors Status Seconds   what they found; ends with 1 if there is a mistake
+module edc.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_declared, edc_once, edc_explain, edc_meta, edc_table, edc_emit, edc_print, edc_extern, edc_checks, edc_vars, edc_pure, edc_cases, edc_modes, edc_bounds, edc_buffers, edc_arm.
+
+-- A program, and the clauses of its own modules, which are checked before all else, whether main needs them or not
+kind whole ::= whole program (map string (list typed_clause)).
+type own_checked  program -> whole -> o.
+own_checked P (whole P Ready) :-
+    P = pg Ds Cs _, declared Ds, map_keys Cs Ks, foldl (K\ A\ B\ ( own_key Ds K M, get_map K Cs L -> foldl (clause_at Ds M) L A B ; B = A )) Ks nil Ps, sort_unique Ps Qs,
+    map (X\ Y\ ( X = at _ _ F Ar Pl Dd, Y = 0, ( Dd = nil -> forgive, undeclared Pl F Ar ; true ) )) Qs _, stop_if_wrong,
+    empty_map E, foldl (X\ A\ B\ ( X = at _ _ _ _ _ (D :: _), D = dc _ Id _ _ _ _ _ _ _, ( get_map Id A _ -> B = A ; forgive, ( clauses_read P D Ts -> true ; Ts = nil ), put_map Id Ts A B ) )) Qs E Ready, map_values Ready Rd, freed (buffers_declared Ds Rd), stop_if_wrong,
+    map_own Qs Ready nil Is, each (I\ ( get_map I Ready Ts1 -> freed (bounds Ds Ts1) )) Is, stop_if_wrong, declared_later Ds Cs.
+-- the declarations that have clauses, in the order of the text
+type map_own  list placed_clause -> map string (list typed_clause) -> list string -> list string -> o.
+map_own Qs Ready Seen Is :- ( Qs = at _ _ _ _ _ (dc _ Id _ _ _ _ _ _ _ :: _) :: Qs1 -> ( memb Id Seen -> map_own Qs1 Ready Seen Is ; map_own Qs1 Ready (Id :: Seen) Is ) ; Qs = _ :: Qs2 -> map_own Qs2 Ready Seen Is ; rev Seen Is ).
+-- Arity: below 0 for a function, -1 if it has no arguments
+type undeclared  string -> string -> int -> o.
+undeclared P F N :-
+    ( N < 0 -> fault P (format "equation for undeclared function %s/%d; declare it with: func %s ... -> type." [s F, i (~ 1 - N), s F])
+    ; fault P (format "clause for undeclared predicate %s/%d; declare it with: type %s ... -> o." [s F, i N, s F]) ).
+undeclared _ _ _.
+-- at Module Line Name Arity Place Declaration
+kind placed_clause ::= at string int string int string (list decl).
+-- a key of the clauses, as m.p/2, that is one of a module of the program, and not of the library
+type own_key  map string (list decl) -> string -> string -> o.
+own_key Ds K M :- not (string_index "$" K 0), string_index "." K I, M = substring K 0 I, not (get_map ("library " ^ M) Ds _), not (M = "builtin").
+type clause_at  map string (list decl) -> string -> clause -> list placed_clause -> list placed_clause -> o.
+clause_at Ds M C A B :-
+    ( C = cl F Xs _ P, So = pred ; C = eqn F Xs _ _ P, So = fn ), length Xs N, rev (split ":" P) (X :: _), ( string_to_int X L -> true ; L = 0 ),
+    ( get_map F Ds L0 -> true ; L0 = nil ), filter (D\ ( D = dc _ _ So1 Ts _ M1 _ _ "", So1 = So, M1 = M, length Ts N )) L0 L1,
+    ( L1 = nil, F = "main", N = 0 -> B = A ; ( So = fn -> N1 = ~ 1 - N ; N1 = N ), B = at M L F N1 P L1 :: A ).          -- main of a module that is accumulated here
+
+-- what the program declares and main does not reach. It is not compiled, but looked at too
+type looks_at_all  map string (list decl) -> map string (list clause) -> o.
+looks_at_all Ds Cs :- ( get_map "$repeats" Ds _ -> true ; get_map "$table" Ds _ -> true ; wants_modes Ds Cs ).
+-- Can an equation be delayed: does the program apply functions that may be unknown, or have constraints
+type may_delay  map string (list decl) -> list proc -> o.
+may_delay Ds Ps :- ( get_map "library constraints" Ds _ -> true ; applies_functions Ps ).
+type applies_functions  list proc -> o.
+applies_functions (proc _ Ts :: Ps) :- ( some_applied Ts -> true ; applies_functions Ps ).
+type some_applied  list typed_clause -> o.
+some_applied (tcl Es G _ :: Ts) :- ( gl_applies G -> true ; some_ex_applies Es -> true ; some_applied Ts ).
+type gl_applies  gl -> o.
+gl_applies G :- ( G = gap _ _ _ -> true ; parts_of G Es Gs, ( some_ex_applies Es -> true ; some_gl_applies Gs ) ).
+type some_gl_applies  list gl -> o.
+some_gl_applies (G :: Gs) :- ( gl_applies G -> true ; some_gl_applies Gs ).
+type some_ex_applies  list ex -> o.
+some_ex_applies (E :: Es) :- ( ( E = xl _ _ G -> gl_applies G ; E = xa _ Xs _, some_ex_applies Xs ) -> true ; some_ex_applies Es ).
+
+-- The clauses of the program are checked again for it, so that their goals have places. Inputs: for each procedure that runs, which
+-- arguments always have a value when it is called; they are only looked for if an equation can be delayed
+type modes_kept  program -> string -> list proc -> map string (list int) -> map string (list int) -> o.
+modes_kept (pg Ds Cs Vs) Main Ps As Inputs :-
+    ( may_delay Ds Ps -> Delay = 1 ; Delay = 0 ),
+    ( ( Delay = 1 ; wants_modes Ds Cs ) ->
+        put_map "$places" nil Ds Ds1, P1 = pg Ds1 Cs Vs,
+        map (X\ Y\ ( X = proc D Ts, D = dc _ Id _ _ _ M _ _ _, ( own Ds M, Ts = _ :: _, not (made_from Ds D _ _) -> clauses_read P1 D Ts1, Y = proc D Ts1 ; Y = X ) )) Ps Qs,
+        ( get_map "library buffers" Ds _ -> foldl buffer_scopes Qs nil _, stop_if_wrong, map (in_place Ds) Qs Qs1 ; Qs1 = Qs ),
+        empty_map E, alone (K\ ( modes Ds Cs Qs1 As Main (Fd\ Mn\ Fl\ Rs\ Run\ ( buffer_writes Fd Mn Fl Rs Run, Kept = pr Rs Run )),
+            ( Delay = 1, Kept = pr Rs1 Run1 -> foldl (inputs_of Run1) Rs1 E K ; K = E ) )) Inputs
+    ; empty_map Inputs ).
+type inputs_of  map string int -> pair string proc_rec -> map string (list int) -> map string (list int) -> o.
+inputs_of Run (pr K (rc _ Id In _ _ _ _ _ _)) A B :-
+    ( get_map K Run _ -> ( get_map Id A In0 -> map_two (X\ Y\ Z\ Z = X * Y) In In0 In1 ; In1 = In ), put_map Id In1 A B ; B = A ).
+type map_two  (A -> B -> C -> o) -> list A -> list B -> list C -> o.
+map_two F Xs Ys Zs :- ( Xs = X :: Xs1, Ys = Y :: Ys1 -> once (F X Y Z), Zs = Z :: Zs1, map_two F Xs1 Ys1 Zs1 ; Zs = nil ).
+-- the places of the arguments, not numbers, by which several clauses are told apart
+type tells_apart  list ty -> list int -> int -> list typed_clause -> list int -> o.
+tells_apart Ts In I Cs Is :-
+    ( Ts = T :: Ts1, In = J :: In1 ->
+        ( J = 1, not (T = tc K _, memb K ["int", "real"]), filter (C\ ( C = tcl Es _ _, nth (I + 1) Es E, not (E = xv _) )) Cs (_ :: _ :: _) -> Is = I :: Is1 ; Is = Is1 ), tells_apart Ts1 In1 (I + 1) Cs Is1
+    ; Is = nil ).
+type own_ones  map string (list decl) -> list proc -> list decl -> o.
+own_ones Ds Ps Os :-
+    empty_map E, foldl (P\ A\ B\ ( P = proc (dc _ I _ _ _ _ _ _ _) _, put_map I 1 A B )) Ps E Seen, map_values Ds Ls, foldl (L\ A1\ B1\ foldl (own_one Ds) L A1 B1) Ls nil Qs,
+    sort_unique Qs Qs1, filter (X\ ( X = pr _ (dc _ Id So _ _ _ _ _ Sym), not (So = ctor), Sym = "", not (get_map Id Seen _) )) Qs1 Qs2, map (Y\ D\ Y = pr _ D) Qs2 Os.
+
+-- Only what main needs is compiled. needed Program Waiting Seen Found Found1 Symbols Symbols1: the
+-- procedures with their clauses, and the functions of the runtime
+
+type needed  whole -> list decl -> map string int -> list proc -> list proc -> list string -> list string -> o.
+needed P Ds Seen Ps Ps1 Ss Ss1 :-
+    ( Ds = nil -> rev Ps Ps1, Ss1 = Ss
+    ; Ds = D :: Ds1, D = dc _ Id So _ _ _ _ _ Sym,
+        ( (So = ctor ; get_map Id Seen _) -> needed P Ds1 Seen Ps Ps1 Ss Ss1
+        ; put_map Id 1 Seen Seen1,
+          ( not (Sym = "") -> ( Sym = "edoxa_buf_with" -> Sym1 = "edoxa_buf_new" ; Sym1 = Sym ), ( memb Sym1 Ss -> Ss2 = Ss ; Ss2 = Sym1 :: Ss ), needed P Ds1 Seen1 Ps Ps1 Ss2 Ss1
+          ; typed_clauses P D Ts, foldl (T\ A\ B\ clause_names T A B) Ts Ds1 Ds2,
+            needed P Ds2 Seen1 (proc D Ts :: Ps) Ps1 Ss Ss1 ) ) ).
+
+type typed_clauses  whole -> decl -> list typed_clause -> o.
+typed_clauses P D Ts :-
+    P = whole (pg Ds _ _) _,
+    ( made_from Ds D D0 S -> ( memb S ["$rule", "$theory"] -> rule_clauses (clauses_of P) Ds D0 S Ts ; clauses_of P D0 Ts0, made_clauses Ds D0 S Ts0 Ts ) ; clauses_of P D Ts0, map (plain_clause Ds D) Ts0 Ts ).
+
+-- as they are written, with what because says
+type clauses_of  whole -> decl -> list typed_clause -> o.
+clauses_of (whole P Ready) D Ts :- D = dc _ Id _ _ _ _ _ _ _, ( get_map Id Ready Ts0 -> Ts = Ts0 ; clauses_read P D Ts ).
+type clauses_read  program -> decl -> list typed_clause -> o.
+clauses_read P D Ts :-
+    D = dc F _ So As _ M _ _ _, P = pg Ds Cs _, length As Ar, clause_key M F So Ar K,
+    ( get_map K Cs L -> true ; L = nil ),
+    get_map F Ds Same, filter (E\ (E = dc _ _ So Bs _ M _ _ "", same_length As Bs)) Same Rivals,
+    ( Rivals = [_] -> true ; printf "error: %s.%s is declared twice with the same number of arguments\n" [s M, s F], halt 1 ),
+    rev L L1, map (typed_clause P M D) L1 Ts0,
+    ( get_map "library proofs" Ds _ -> map (without_forms Ds M) Ts0 Ts1 ; Ts1 = Ts0 ),
+    ( get_map "library meta" Ds _, not (M = "meta") -> map (without_rules Ds) Ts1 Ts ; Ts = Ts1 ).
+
+-- The predicates to which => adds clauses: for each, how often an argument is known in such a clause
+type assumed_in  list proc -> map string (list int) -> o.
+assumed_in Ps M :- empty_map M0, foldl (P\ A\ B\ ( P = proc _ Ts, foldl (T\ A1\ B1\ ( T = tcl Es G _, foldl ex_assumed Es A1 A2, goal_assumed G A2 B1 )) Ts A B )) Ps M0 M.
+type ex_assumed  ex -> map string (list int) -> map string (list int) -> o.
+ex_assumed E A B :- ( E = xl _ _ G -> goal_assumed G A B ; E = xa _ Es _ -> foldl ex_assumed Es A B ; B = A ).
+type goal_assumed  gl -> map string (list int) -> map string (list int) -> o.
+goal_assumed G A B :-
+    ( G = gass As G1 _ ->
+        foldl (S\ A1\ B1\ ( S = asm (dc _ Id _ _ _ _ _ _ _) E Es _, ex_assumed E A1 A2, ( get_map Id A2 Ns -> true ; Ns = nil ), count_known Es Ns Ns1, put_map Id Ns1 A2 B1 )) As A A3,
+        goal_assumed G1 A3 B
+    ; parts_of G Es2 Gs, foldl ex_assumed Es2 A A4, foldl goal_assumed Gs A4 B ).
+type count_known  list ex -> list int -> list int -> o.
+count_known Es Ns Ns1 :-
+    ( Es = E :: Es1 ->
+        ( Ns = N :: Ns2 -> true ; N = 0, Ns2 = nil ), ( (E = xa (dc _ _ ctor _ _ _ _ _ _) _ _ ; E = xi _ ; E = xs _) -> N1 = N + 1 ; N1 = N ),
+        Ns1 = N1 :: Ns3, count_known Es1 Ns2 Ns3
+    ; Ns1 = nil ).
+
+-- the place of the greatest number; -1 if all are 0
+func greatest  list int -> int -> int -> int -> int.
+greatest(Ns, I, Most, At) = J :- ( Ns = N :: Ns1 -> ( N > Most, I < 8 -> J = greatest(Ns1, I + 1, N, I) ; J = greatest(Ns1, I + 1, Most, At) ) ; J = At ).
+
+-- A predicate without clauses is right if some clause of the program assumes one for it
+type is_assumed  program -> string -> o.
+is_assumed (pg _ Cs _) F :- map_values Cs Ls, some_clause F Ls.
+type some_clause  string -> list (list clause) -> o.
+some_clause F (L :: Ls) :- ( L = C :: L1 -> ( (C = cl _ _ B _ ; C = eqn _ _ _ B _), assumes_in F B -> true ; some_clause F (L1 :: Ls) ) ; some_clause F Ls ).
+type assumes_in  string -> tm -> o.
+assumes_in F (fu N Xs _) :- ( N = "=>", Xs = D :: _, names_head F D -> true ; some_term F Xs ).
+type some_term  string -> list tm -> o.
+some_term F (X :: Xs) :- ( assumes_in F X -> true ; some_term F Xs ).
+type names_head  string -> tm -> o.
+names_head F (fu N Xs _) :-
+    ( N = F -> true ; (N = "," ; N = "&"), Xs = [A, B] -> ( names_head F A -> true ; names_head F B )
+    ; N = "pi", Xs = [X] -> names_head F X ; N = "\\", Xs = [_, X1] -> names_head F X1 ; N = ":-", Xs = H :: _, names_head F H ).
+
+type compile  program -> map string (list int) -> map string (list int) -> proc -> co -> o.
+compile P Assumed Inputs (proc D Ts) C :-
+    D = dc F Id _ Us _ M _ _ _, ( get_map Id Inputs In -> tells_apart Us In 0 Ts Is ; Is = nil ),
+    ( get_map Id Assumed Ns -> A = greatest(Ns, 0, 0, ~ 1)
+    ; Ts = nil, not (is_assumed P F), not (string_index "$try" F _) -> printf "error: %s.%s has no clauses\n" [s M, s F], halt 1
+    ; A = ~ 2 ),
+    ( procedure D Ts A Is C -> true ; printf "error: the compiler has no code for %s\n" [s Id], halt 1 ).
+
+type typed_clause  program -> string -> decl -> clause -> typed_clause -> o.
+typed_clause P M D C (tcl Es G Q0) :-
+    ( C = cl _ _ _ Q0 -> true ; C = eqn _ _ _ _ Q0 ),
+    forgive, ( alone (X\ ( X = tcl Es0 G0 "", check_clause P M D C Es0 G0 )) (tcl Es1 G1 _) -> Es = Es1, G = G1 ; faulted -> Es = nil, G = gtrue ; ( C = cl _ _ _ Q -> true ; C = eqn _ _ _ _ Q ), ( fault Q "this clause is not understood" ; Es = nil, G = gtrue ) ), forgive.
+
+type options  list string -> list string -> list string -> o.
+options As Dirs Files :-
+    ( As = "--checks" :: As2 -> options As2 Dirs Files
+    ; As = "-I" :: D :: As1 -> Dirs = D :: Dirs1, options As1 Dirs1 Files
+    ; As = A :: As1 -> Files = A :: Files1, options As1 Dirs Files1
+    ; Dirs = nil, Files = nil ).
+
+-- the directory of a file
+func directory  string -> string.
+directory(F) = D :- rev (split "/" F) (_ :: Rs), rev Rs Qs, ( Qs = nil -> D = "." ; D = join "/" Qs ).
+
+type written  string -> string -> o.                       -- a file, unless the text is empty
+written F T :- ( T = "" -> true ; write_file F T -> true ; printf "error: cannot write %s\n" [s F], halt 1 ).
+
+-- the functions of Rust among the symbols
+type rust_names  list string -> list string -> list string -> o.
+rust_names Ss Rs Os :- ( Ss = S :: Ss1 -> ( string_index "edoxa_rust_" S 0 -> Rs = S :: Rs1, Os = Os1 ; Os = S :: Os1, Rs = Rs1 ), rust_names Ss1 Rs1 Os1 ; Rs = nil, Os = nil ).
+
+type main o.
+main :-
+    program_args As,
+    ( As = ["--report", F1, F2, F3, St, Secs] ->
+        read_file F1 T1, read_file F2 T2, read_file F3 T3, ( string_to_int St N -> true ; N = 1 ), report T1 T2 T3 N Secs Bad, ( Bad = 0 -> true ; halt 1 )
+    ; ( memb "--checks" As -> N1 = 1 ; N1 = 0 ), ( compiled As N1 -> true ; stop_if_wrong, fail ) ).
+
+-- compiled Arguments OnlyChecks
+type compiled  list string -> int -> o.
+compiled As Only :-
+    options As Dirs Files,
+    ( Files = [File, Out] -> true ; print "usage: edc [-I Directory]... File.edoxa Out.ll\n", halt 2 ),
+    load (directory File :: Dirs) File M Pl, ( Only = 1 -> with_checks M Pl P0 ; P0 = Pl ), proofs_wanted P0 P,
+    P = pg Ds Cl _, ( Only = 1 -> Es = nil ; exports Ds Cl Es ), map (E\ X\ E = pr X _) Es De, empty_map E, own_checked P Wh,
+    ( get_map "main" Ds Ms, memb (dc "main" Id pred nil R M Pr Ix "") Ms -> Roots = [dc "main" Id pred nil R M Pr Ix ""], Start = "", Has = 1
+    ; Es = _ :: _ -> Id = "", Roots = nil, Start = "edoxa_start_" ^ M, Has = 0 ; printf "%s:1: error: the main module must define main (type main o.)\n" [s File], halt 1 ),
+    table_names Ds Ts0, append De Ts0 De1, append Roots De1 Rs, needed Wh Rs E nil Ps0 nil Ss, alone (assumed_in Ps0) As0,
+    ( looks_at_all Ds Cl, own_ones Ds Ps0 Os, Os = _ :: _ -> append Rs Os Rs2, needed Wh Rs2 E nil Ps2 nil _, alone (assumed_in Ps2) As2, freed (pure Ds Ps2 As2), modes_kept P Id Ps2 As2 Inp ; freed (pure Ds Ps0 As0), modes_kept P Id Ps0 As0 Inp ), stop_if_wrong, tabled Ds Ps0 Ps, alone (assumed_in Ps) As1,
+    ( Only = 1 -> only_compute (T\ L\ ( clause_names T nil L1, rev L1 L )) P Ps Bad, ( Bad = 0 -> true ; halt 1 ) ; true ),
+    at_most_once Ps As1 Ps1, map (X\ N\ ( X = proc _ Ts, length Ts N )) Ps Ns,
+    rust_names Ss Sr So, called_rust Ds Cl Sr Xr, map exported_text Es Xe, append Xr Xe Xs,
+    stop_if_wrong, llvm_text Id Start (concat Xs) Ds (X1\ C\ compile P As1 Inp X1 C) Ps1 So Ns Texts,
+    ( ends_with ".elf" Out -> for_arm Dirs Ds Cl Es Texts Out, halt 0 ; true ),
+    ( Only = 1 -> Cpp = "", Args = nil ; cpp_glue Ds Cl Cpp Args ), rust_glue M Has Ds Cl Es Rust Root, rev (split "." Out) (_ :: Or), rev Or Oq, Base = join "." Oq,
+    ( Only = 1 -> true ; check_list P Cls, written (Base ^ ".checks") Cls ),
+    written (Base ^ ".extern.cpp") Cpp, written (Base ^ ".edoxa.rs") Rust, map (A\ L\ L = A ^ "\n") Args Al, written (Base ^ ".link") (concat Al),
+    ( Root = "" -> true ; written (Base ^ ".extern.rs") (concat [Root, "#[path = \"", absolute(Base ^ ".edoxa.rs"), "\"]\nmod edoxa;\n"]) ),
+    ( write_file Out (concat Texts) -> true ; printf "error: cannot write %s\n" [s Out], halt 1 ).
+
+type ends_with  string -> string -> o.
+ends_with E S :- N = size S - size E, N >= 0, substring S N (size E) = E.
+-- Out is a program for ARM64 that runs on Apodikt. The runtime is in one of the directories, as edoxart.elf and edoxart.sym
+type for_arm  list string -> map string (list decl) -> map string (list clause) -> list A -> list string -> string -> o.
+for_arm Dirs Ds Cl Es Texts Out :-
+    ( Es = nil -> true ; print "error: export rust needs LLVM: write a file that ends in .ll\n", halt 1 ),
+    cpp_glue Ds Cl Cpp Args, ( Cpp = "", Args = nil -> true ; print "error: extern blocks need LLVM and a C++ compiler: write a file that ends in .ll\n", halt 1 ),
+    ( runtime_file Dirs "edoxart.elf" F1, runtime_file Dirs "edoxart.sym" F2, read_file F1 Rt, read_file F2 Names -> true
+    ; print "error: no edoxart.elf and edoxart.sym in the directories of -I\n", halt 1 ),
+    arm_program Texts Rt Names File, ( write_file Out File -> true ; printf "error: cannot write %s\n" [s Out], halt 1 ).
+type runtime_file  list string -> string -> string -> o.
+runtime_file (D :: Ds) N F :- F0 = concat [D, "/", N], ( file_exists F0 -> F = F0 ; runtime_file Ds N F ).

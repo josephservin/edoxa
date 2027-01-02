@@ -1,0 +1,330 @@
+-- edc_buffers: numbers that are changed in place (lib/buffers.edoxa). A buffer stays in the goal of its with_buffer: it can only be
+-- an argument of a predicate or function that takes one. And since failure does not undo a change, no goal may fail after one
+-- while the buffer is still in use, or is found by a goal that is tried instead. So in each clause
+--
+--  - after a change no goal may fail, unless the failure leaves the scope of the buffer, or goes to an alternative that was there
+--    before the change, in a condition that makes no change itself;
+--  - no change may follow a goal in the scope of the buffer that may have several solutions, nor stand in a branch of ; or a clause
+--    that others can follow: a later failure would go back there.
+module edc_buffers.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_declared, edc_once, edc_vars, edc_cases, edc_modes.
+
+private func only  string.
+only = ": a buffer can only be an argument of a predicate or function that takes a buffer".
+private type is_buffer  ty -> o.
+is_buffer T :- not (open_type T), T = tc "buffer" nil.
+private type holds_buffer  ty -> o.
+holds_buffer T :- not (open_type T), T = tc K Ts, ( K = "buffer" -> true ; some_type holds_buffer Ts ).
+private func shown  string -> string.
+shown(V) = ex_text(xv V).
+
+-- ---------------------------------------------------------------------------
+-- Declarations. Clauses: those of the program, in which => may add some to a predicate
+
+type buffers_declared  map string (list decl) -> list (list typed_clause) -> o.
+buffers_declared Ds Cls :-
+    ( get_map "library buffers" Ds _ ->
+        map_values Ds Ls, foldl (L\ A\ B\ foldl (own_one Ds) L A B) Ls nil Qs, sort_unique Qs Qs1, map (X\ D\ X = pr _ D) Qs1 Own,
+        each_kind Ds Own, foldl (L1\ A1\ B1\ foldl (C\ A2\ B2\ ( C = tcl _ G _, added_to G A2 B2 )) L1 A1 B1) Cls nil As, each (buffer_declared Ds As) Own
+    ; true ).
+private type each_kind  map string (list decl) -> list decl -> o.
+each_kind Ds Own :- each (D\ ( D = dc F _ ctor Ts (tc K _) M _ _ _, some_type holds_buffer Ts, kind_place Ds K M P, wrong_here P (concat [F, " would hold a buffer", only]) )) Own.
+private type kind_place  map string (list decl) -> string -> string -> string -> o.
+kind_place Ds K M P :- get_map "kind names" Ds Ks, memb (dc K _ _ _ _ M _ _ P) Ks.
+private type added_to  gl -> list string -> list string -> o.
+added_to G A B :-
+    ( G = gass As _ _ -> foldl (S\ A1\ B1\ ( S = asm (dc _ Id _ _ _ _ _ _ _) _ _ _, B1 = Id :: A1 )) As A A2 ; A2 = A ), parts_of G Es Gs, foldl added_in Es A2 A3, foldl added_to Gs A3 B.
+private type added_in  ex -> list string -> list string -> o.
+added_in E A B :- ( E = xl _ _ G -> added_to G A B ; E = xa _ Es _ -> foldl added_in Es A B ; B = A ).
+private type buffer_declared  map string (list decl) -> list string -> decl -> o.
+buffer_declared Ds As D :-
+    D = dc F Id So Ts R M _ _ Sym, not (So = ctor), get_map ("place " ^ Id) Ds (dc P _ _ _ _ _ _ _ _ :: _),
+    ( first_holding Ts T, not (is_buffer T) -> wrong_here P (concat [F, ": the type ", show_type T, " holds a buffer", only])
+    ; some_type holds_buffer Ts ->
+        ( not (Sym = "") -> wrong_here P (F ^ ": C code cannot take a buffer")
+        ; memb Id As -> wrong_here P (F ^ " takes a buffer, so => cannot add clauses to it")
+        ; get_map "$table" Ds Tb, memb (dc F _ _ _ _ M _ _ _) Tb -> wrong_here P (F ^ " takes a buffer, so it cannot have a table: the buffer may have changed at the next call")
+        ; holds_buffer R -> wrong_here P (concat [F, ": the type ", show_type R, " is that of its result", only]) ; true )
+    ; holds_buffer R, wrong_here P (concat [F, ": the type ", show_type R, " is that of its result", only]) ).
+private type first_holding  list ty -> ty -> o.
+first_holding (T :: Ts) U :- ( holds_buffer T -> U = T ; first_holding Ts U ).
+
+-- ---------------------------------------------------------------------------
+-- Where a buffer may be. The clauses have been checked with places, and say the types of their variables first
+
+-- cl_at Types Clause Said: the variables with a buffer in their type. Said are the places with a message
+private type said  string -> string -> list string -> list string -> o.
+said P T A B :- ( memb P A -> B = A ; wrong_here P T, B = P :: A ).
+
+type buffer_scopes  proc -> list string -> list string -> o.
+buffer_scopes (proc _ Ts) A B :- foldl scope_in Ts A B.
+private type scope_in  typed_clause -> list string -> list string -> o.
+scope_in (tcl Hs G P) A B :-
+    ( G = gat (tc "$types" Us) Vs _ -> holding (split "," Vs) Us Ty ; Ty = nil ),
+    ( Ty = nil -> B = A ; heads Ty Hs P nil Known A A1, scoped Ty P G Known _ A1 B ).
+private type holding  list string -> list ty -> list (pair string ty) -> o.
+holding Vs Us Ty :- ( Vs = V :: Vs1, Us = U :: Us1 -> ( holds_buffer U -> Ty = pr V U :: Ty1 ; Ty = Ty1 ), holding Vs1 Us1 Ty1 ; Ty = nil ).
+private type type_in  list (pair string ty) -> string -> ty -> o.
+type_in (pr V U :: L) W T :- ( V = W -> T = U ; type_in L W T ).
+private type heads  list (pair string ty) -> list ex -> string -> list string -> list string -> list string -> list string -> o.
+heads Ty Hs P Kn Kn1 A B :-
+    ( Hs = H :: Hs1 ->
+        ( H = xv V, type_in Ty V _ -> ( memb V Kn -> said P (shown V ^ " stands twice in the head, and two buffers cannot be compared") A A1, Kn2 = Kn ; A1 = A, Kn2 = V :: Kn )
+        ; buffer_in Ty H W -> Kn2 = Kn, said P (concat [shown W, " is in a term", only]) A A1
+        ; Kn2 = Kn, A1 = A ),
+        heads Ty Hs1 P Kn2 Kn1 A1 B
+    ; Kn1 = Kn, B = A ).
+private type buffer_in  list (pair string ty) -> ex -> string -> o.
+buffer_in Ty E V :- in_ex 1 E nil Vs0, rev Vs0 Vs, first_typed Ty Vs V.
+private type first_typed  list (pair string ty) -> list string -> string -> o.
+first_typed Ty (V :: Vs) W :- ( type_in Ty V _ -> W = V ; first_typed Ty Vs W ).
+
+private type in_term  list (pair string ty) -> string -> string -> ex -> list string -> list string -> o.
+in_term Ty P Where E A B :-
+    ( E = xv V ->
+        ( type_in Ty V T -> ( is_buffer T -> W = concat [shown V, " ", Where] ; W = concat [shown V, " has the type ", show_type T, ", which holds a buffer"] ), said P (W ^ only) A B ; B = A )
+    ; E = xl _ Vs G -> free_in Vs G Fs0, rev Fs0 Fs,
+        ( first_typed Ty Fs V1 -> said P (uses_it "" V1) A B ; first_typed Ty Vs _ -> said P "a goal that takes a buffer can only be given to with_buffer" A B ; B = A )
+    ; E = xa (dc F _ So Ts _ _ _ _ _) Es _, not (So = ctor) ->
+        ( some_buffer Ty Es V2 -> said P (uses_it (F ^ " ") V2) A B
+        ; length Es N, behind N Ts Rest, some_type holds_buffer Rest -> said P "a goal that takes a buffer can only be given to with_buffer" A B
+        ; foldl (in_term Ty P "is in a term") Es A B )
+    ; E = xa _ Es1 _ -> foldl (in_term Ty P "is in a term") Es1 A B
+    ; B = A ).
+private func uses_it  string -> string -> string.
+uses_it(F, V) = concat ["the goal ", F, "that is given as an argument uses the buffer ", shown V, ", and could be run when the buffer has changed or is gone", only].
+private type some_buffer  list (pair string ty) -> list ex -> string -> o.
+some_buffer Ty (E :: Es) V :- ( buffer_in Ty E V0 -> V = V0 ; some_buffer Ty Es V ).
+
+private type scoped  list (pair string ty) -> string -> gl -> list string -> list string -> list string -> list string -> o.
+scoped Ty P0 G Kn Kn1 A B :-
+    ( G = gat _ P1 X -> ( P1 = "" -> P2 = P0 ; string_index ":" P1 _ -> P2 = P1 ; P2 = P0 ), scoped Ty P2 X Kn Kn1 A B
+    ; G = gcall D Es P -> D = dc F _ _ Ts R _ _ _ Sym, ( P = "" -> P3 = P0 ; P3 = P ),
+        ( Sym = "edoxa_buf_with", Es = [N, xl _ [V] Y] -> in_term Ty P3 "is given to with_buffer" N A A1, scoped Ty P3 Y (V :: Kn) _ A1 B, Kn1 = Kn
+        ; append Ts [R] Ts1, arguments Ty P3 F Es Ts1 Kn A B, Kn1 = Kn )
+    ; G = gpar Gs -> in_gl 1 G nil Vs0, rev Vs0 Vs, filter (V1\ ( type_in Ty V1 _, memb V1 Kn )) Vs Bs,
+        ( Bs = V2 :: _ -> said P0 ("goals that run side by side (|) cannot use the buffer " ^ shown V2) A A2 ; A2 = A ), scoped_all Ty P0 Gs Kn Kn1 A2 B
+    ; G = geq X1 Y1 -> in_term Ty P0 "stands beside =" X1 A A3, in_term Ty P0 "stands beside =" Y1 A3 B, Kn1 = Kn
+    ; G = gsel Bs1 -> scoped_branches Ty P0 Bs1 Kn A B, Kn1 = Kn
+    ; G = gass As X2 _ -> foldl (S\ A4\ B4\ ( S = asm _ E _ _, in_term Ty P0 "is in a clause that => adds" E A4 B4 )) As A A5, scoped Ty P0 X2 Kn Kn1 A5 B
+    ; (G = gho E1 Es1 ; G = gap E1 Es1 _) -> foldl (in_term Ty P0 "is given to a goal that is not known here") (E1 :: Es1) A B, Kn1 = Kn
+    ; parts_of G Es2 Gs2, foldl (in_term Ty P0 "is in a term") Es2 A A6, scoped_all Ty P0 Gs2 Kn Kn1 A6 B ).
+private type scoped_all  list (pair string ty) -> string -> list gl -> list string -> list string -> list string -> list string -> o.
+scoped_all Ty P Gs Kn Kn1 A B :- ( Gs = G :: Gs1 -> scoped Ty P G Kn Kn2 A A1, scoped_all Ty P Gs1 Kn2 Kn1 A1 B ; Kn1 = Kn, B = A ).
+private type scoped_branches  list (pair string ty) -> string -> list branch -> list string -> list string -> list string -> o.
+scoped_branches Ty P Bs Kn A B :-
+    ( Bs = br _ C M G :: Bs1 -> in_term Ty P "is sent or received" C A A1, in_term Ty P "is sent or received" M A1 A2, scoped Ty P G Kn _ A2 A3, scoped_branches Ty P Bs1 Kn A3 B ; B = A ).
+private type arguments  list (pair string ty) -> string -> string -> list ex -> list ty -> list string -> list string -> list string -> o.
+arguments Ty P F Es Ts Kn A B :-
+    ( Es = E :: Es1, Ts = T :: Ts1 ->
+        ( E = xv V, type_in Ty V _ ->
+            ( is_buffer T -> ( memb V Kn -> A1 = A ; said P (shown V ^ " is not a buffer yet: with_buffer makes one") A A1 )
+            ; in_term Ty P (concat ["is given to ", F, ", which takes values of any type"]) E A A1 )
+        ; in_term Ty P "is given to a goal that is not known here" E A A1 ),
+        arguments Ty P F Es1 Ts1 Kn A1 B
+    ; B = A ).
+
+-- ---------------------------------------------------------------------------
+-- with_buffer N (b\ G) becomes sigma b\ (new_buffer N b, G), so that edc_modes sees G where it runs. The variables that occur only
+-- in the abstraction get a number, as others of the clause may have the same name.
+
+type in_place  map string (list decl) -> proc -> proc -> o.
+in_place Ds (proc D Ts) (proc D Us) :- ( get_map "new_buffer" Ds (New :: _) -> map (placed_in New) Ts Us ; Us = Ts ).
+private type placed_in  decl -> typed_clause -> typed_clause -> o.
+placed_in New (tcl Hs G P) (tcl Hs H P) :-
+    ( G = gat (tc "$types" _) _ G0 -> true ; G0 = G ),
+    empty_map E, foldl times_ex Hs E T0, times_gl G0 T0 Tm, place_gl New G0 H (pr Tm 0) _.
+private type place_all  (A -> A -> pair (map string int) int -> pair (map string int) int -> o) -> list A -> list A -> pair (map string int) int -> pair (map string int) int -> o.
+place_all F Xs Ys A B :- ( Xs = X :: Xs1 -> once (F X Y A A1), Ys = Y :: Ys1, place_all F Xs1 Ys1 A1 B ; Ys = nil, B = A ).
+private type place_ex  decl -> ex -> ex -> pair (map string int) int -> pair (map string int) int -> o.
+place_ex W E E1 A B :-
+    ( E = xa D Es P -> place_all (place_ex W) Es Es1 A B, E1 = xa D Es1 P ; E = xl K Vs G -> place_gl W G G1 A B, E1 = xl K Vs G1 ; E1 = E, B = A ).
+private type place_gl  decl -> gl -> gl -> pair (map string int) int -> pair (map string int) int -> o.
+place_gl W G H A B :-
+    ( G = gcall (dc _ _ _ _ _ _ _ _ "edoxa_buf_with") [N, xl _ [V] Y] P ->
+        A = pr Tm K, K1 = K + 1, empty_map E, times_gl Y E In, map_keys In Ks, filter (X\ ( not (X = V), get_map X In N1, get_map X Tm N2, N1 = N2 )) Ks Own,
+        map (X1\ Z\ Z = pr X1 (concat [X1, "$", int_to_string K1])) (V :: Own) Re, renamed_gl Re Y Y1,
+        foldl (X2\ A2\ B2\ ( X2 = pr Xo Xn, ( get_map Xo In C -> ( Xo = V -> C1 = C + 1 ; C1 = C ), put_map Xn C1 A2 B2 ; B2 = A2 ) )) Re Tm Tm1, place_ex W N N3 (pr Tm1 K1) A3, place_gl W Y1 Y2 A3 B,
+        V1 = concat [V, "$", int_to_string K1], H = gmake [V1] (gand (gcall W [N3, xv V1] P) Y2)
+    ; G = gcall D Es P1 -> place_all (place_ex W) Es Es1 A B, H = gcall D Es1 P1
+    ; G = gand X3 X4 -> place_gl W X3 Y3 A A4, place_gl W X4 Y4 A4 B, H = gand Y3 Y4
+    ; G = gor X5 X6 -> place_gl W X5 Y5 A A5, place_gl W X6 Y6 A5 B, H = gor Y5 Y6
+    ; G = gif X7 X8 X9 -> place_gl W X7 Y7 A A7, place_gl W X8 Y8 A7 A8, place_gl W X9 Y9 A8 B, H = gif Y7 Y8 Y9
+    ; G = gho F Es2 -> place_all (place_ex W) (F :: Es2) (F1 :: Es3) A B, H = gho F1 Es3
+    ; G = gap F2 Es4 R -> place_all (place_ex W) (F2 :: Es4) (F3 :: Es5) A B, H = gap F3 Es5 R
+    ; G = geq Xa Xb -> place_ex W Xa Ya A Aa, place_ex W Xb Yb Aa B, H = geq Ya Yb
+    ; G = gid Xc Xd -> place_ex W Xc Yc A Ac, place_ex W Xd Yd Ac B, H = gid Yc Yd
+    ; G = gat T P2 Xe -> place_gl W Xe Ye A B, H = gat T P2 Ye
+    ; G = gnew V2 Xf -> place_gl W Xf Yf A B, H = gnew V2 Yf
+    ; G = gmake Vs Xg -> place_gl W Xg Yg A B, H = gmake Vs Yg
+    ; G = gpar Gs -> place_all (place_gl W) Gs Hs A B, H = gpar Hs
+    ; G = gsel Bs -> place_all (place_branch W) Bs Bs1 A B, H = gsel Bs1
+    ; G = gass As Xh V3 -> place_all (place_assumed W) As As1 A Ah, place_gl W Xh Yh Ah B, H = gass As1 Yh V3
+    ; H = G, B = A ).
+private type place_branch  decl -> branch -> branch -> pair (map string int) int -> pair (map string int) int -> o.
+place_branch W (br K C M G) (br K C1 M1 G1) A B :- place_ex W C C1 A A1, place_ex W M M1 A1 A2, place_gl W G G1 A2 B.
+private type place_assumed  decl -> assumed -> assumed -> pair (map string int) int -> pair (map string int) int -> o.
+place_assumed W (asm D E Es P) (asm D E1 Es P) A B :- place_ex W E E1 A B.
+
+private type new_of  list (pair string string) -> string -> string -> o.
+new_of Re V W :- ( Re = pr X Y :: Re1 -> ( X = V -> W = Y ; new_of Re1 V W ) ; W = V ).
+private type renamed_ex  list (pair string string) -> ex -> ex -> o.
+renamed_ex Re E E1 :-
+    ( E = xv V -> new_of Re V W, E1 = xv W ; E = xa D Es P -> map (renamed_ex Re) Es Es1, E1 = xa D Es1 P
+    ; E = xl K Vs G -> map (new_of Re) Vs Ws, renamed_gl Re G G1, E1 = xl K Ws G1 ; E1 = E ).
+private type renamed_gl  list (pair string string) -> gl -> gl -> o.
+renamed_gl Re G H :-
+    ( G = gand A B -> renamed_gl Re A A1, renamed_gl Re B B1, H = gand A1 B1
+    ; G = gor A B -> renamed_gl Re A A1, renamed_gl Re B B1, H = gor A1 B1
+    ; G = gif A B C -> renamed_gl Re A A1, renamed_gl Re B B1, renamed_gl Re C C1, H = gif A1 B1 C1
+    ; G = gcall D Es P -> map (renamed_ex Re) Es Es1, H = gcall D Es1 P
+    ; G = gho E Es -> renamed_ex Re E E1, map (renamed_ex Re) Es Es1, H = gho E1 Es1
+    ; G = gap E Es R -> renamed_ex Re E E1, map (renamed_ex Re) Es Es1, renamed_ex Re R R1, H = gap E1 Es1 R1
+    ; G = geq X Y -> renamed_ex Re X X1, renamed_ex Re Y Y1, H = geq X1 Y1
+    ; G = gid X Y -> renamed_ex Re X X1, renamed_ex Re Y Y1, H = gid X1 Y1
+    ; G = gat T P1 A -> renamed_gl Re A A1, H = gat T P1 A1
+    ; G = gnew V A -> new_of Re V W, renamed_gl Re A A1, H = gnew W A1
+    ; G = gmake Vs A -> map (new_of Re) Vs Ws, renamed_gl Re A A1, H = gmake Ws A1
+    ; G = gpar Gs -> map (renamed_gl Re) Gs Hs, H = gpar Hs
+    ; G = gsel Bs -> map (X2\ Y2\ ( X2 = br K C2 M2 G2, renamed_ex Re C2 C3, renamed_ex Re M2 M3, renamed_gl Re G2 G3, Y2 = br K C3 M3 G3 )) Bs Bs1, H = gsel Bs1
+    ; G = gass As A V1 -> map (X4\ Y4\ ( X4 = asm D4 E4 Es4 P4, renamed_ex Re E4 E5, map (renamed_ex Re) Es4 Es5, Y4 = asm D4 E5 Es5 P4 )) As As1, renamed_gl Re A A1, new_of Re V1 W1, H = gass As1 A1 W1
+    ; H = G ).
+
+-- ---------------------------------------------------------------------------
+-- No failure after a change
+
+-- ch Call Place
+private kind change ::= ch string string.
+-- bs Changed Chosen Alive Seen: the changes by buffer; the goal with several solutions since a buffer is there; the buffers; the names
+private kind bstate ::= bs (list (pair string change)) (list (pair string change)) (list string) (list string).
+-- ck Found Many Failing Writes: Writes has for each procedure the arguments that it changes
+private kind checks ::= ck found many (map string int) (map string (list int)).
+
+private type insert  list (pair string change) -> list (pair string change) -> list (pair string change) -> o.     -- what is there already stays
+insert New Old All :- foldl (X\ A\ B\ ( X = pr V _, ( memb (pr V _) A -> B = A ; append A [X] B ) )) New Old All.
+
+private type changes  map string (list int) -> ag -> list string -> o.
+changes Wr A Vs :-
+    ( A = ax (dc _ _ _ _ _ _ _ _ Sym) Es _ _ _ -> ( memb Sym ["edoxa_buf_put", "edoxa_buf_load", "edoxa_buf_of_big"], nth 3 Es (xv V) -> Vs = [V] ; Vs = nil )
+    ; A = ac _ Es1 _ K _ _, get_map K Wr Is -> map (I\ W\ ( nth (I + 1) Es1 (xv W) -> true ; W = "" )) Is Vs
+    ; Vs = nil ).
+private type all_changes  map string (list int) -> ag -> list string -> list string -> o.
+all_changes Wr A L M :- changes Wr A Vs, foldl add Vs L L1, parts_of_ag A As, foldl (all_changes Wr) As L1 M.
+
+private type find_writes  found -> list (pair string proc_rec) -> map string (list int) -> map string (list int) -> o.
+find_writes Fd Rs Wr Wr1 :-
+    Fd = fd _ Ps _ _,
+    foldl (X\ A\ B\ ( X = pr K (rc _ Id _ _ _ _ _ Bs _), get_map Id Ps (pd _ _ _ Cs _), A = pr W0 _, written_places Cs Bs W0 nil Is, ( get_map K W0 Is0 -> true ; Is0 = nil ),
+        ( length Is N, length Is0 N -> B = A ; put_map K Is W0 W2, B = pr W2 1 ) )) Rs (pr Wr 0) (pr Wr2 Changed),
+    ( Changed = 0 -> Wr1 = Wr2 ; find_writes Fd Rs Wr2 Wr1 ).
+private type written_places  list typed_clause -> list ag -> map string (list int) -> list int -> list int -> o.
+written_places Cs Bs Wr A B :-
+    ( Cs = tcl Hs _ _ :: Cs1, Bs = G :: Bs1 -> all_changes Wr G nil Vs, ( Vs = nil -> A1 = A ; places_of Hs 0 Vs A A1 ), written_places Cs1 Bs1 Wr A1 B ; B = A ).
+private type places_of  list ex -> int -> list string -> list int -> list int -> o.
+places_of Hs I Vs A B :- ( Hs = H :: Hs1 -> ( H = xv V, memb V Vs, not (memb I A) -> A1 = I :: A ; A1 = A ), places_of Hs1 (I + 1) Vs A1 B ; B = A ).
+
+-- One message for a line. Cell 3: 1 after the first message, which explains the rule. The cells 4 to 7: the lines that have one,
+-- modulo 240. A second message could be missing because of that, but never the first one.
+private type refuse  string -> string -> o.
+refuse P T :-
+    rev (split ":" P) (L :: _), ( string_to_int L N0 -> N = N0 mod 240 ; N = 0 ), C = 4 + N div 60, Bit = shift_left(1, N mod 60),
+    cell_set C 0 Old, cell_set C (bit_or(Old, Bit)) _,
+    ( bit_and(Old, Bit) = 0 -> cell_set 3 1 Before, ( Before = 0 -> E = "\n  (a buffer keeps its changes when a goal fails, so no goal may fail after a change while the buffer is still in use)" ; E = "" ), wrong_here P (T ^ E)
+    ; true ).
+
+private func changed_text  string -> change -> string.
+changed_text(V, ch By P) = concat ["the change of the buffer ", shown V, at_line P, " (", By, ")"].
+
+-- the goal described by What may fail. Outer: the buffers that exist where the program goes on then
+private type may_fail  string -> string -> string -> bstate -> list string -> o.
+may_fail What P Why (bs Ch _ _ _) Outer :-
+    ( first_outer Ch Outer V C -> ( What = "this goal" -> F = " fails after " ; F = " may fail after " ), ( Why = "" -> W = "" ; W = ":\n  " ^ Why ), refuse P (concat [What, F, changed_text(V, C), W]) ; true ).
+private type first_outer  list (pair string change) -> list string -> string -> change -> o.
+first_outer (pr V C :: L) Outer W D :- ( memb V Outer -> W = V, D = C ; first_outer L Outer W D ).
+private type chosen_by  string -> string -> bstate -> bstate -> o.
+chosen_by By P (bs Ch Co Al Se) (bs Ch Co1 Al Se) :- map (V\ X\ X = pr V (ch By P)) Al Xs, insert Xs Co Co1.
+private func here_or  string -> string -> string.
+here_or(P, P0) = ( if P = "" then P0 else P ).
+private func goal_text  ag -> string.
+goal_text(A) = S :-
+    ( A = ac D Es _ _ _ _ -> S = call_text(D, Es) ; A = ax D1 Es1 _ _ _ -> S = call_text(D1, Es1) ; A = au X Y _ _ _ _ -> S = concat ["(", ex_text X, " = ", ex_text Y, ")"]
+    ; A = ah Es2 _ _ -> map (E\ T\ T = ex_text E) Es2 Ts, S = concat ["call(", join ", " Ts, ")"] ; A = ai _ _ _ -> S = "not" ; S = "the goal" ).
+
+private type writes_checked  checks -> ag -> string -> list string -> bstate -> bstate -> o.
+writes_checked K A P0 Outer S S1 :-
+    K = ck Fd Mn Fl Wr, S = bs Ch Co Al Se,
+    ( A = at -> S1 = S
+    ; A = aj X Y -> writes_checked K X P0 Outer S S2, writes_checked K Y P0 Outer S2 S1
+    ; A = as Es0 X0 -> foldl (E\ L\ M\ in_ex 1 E L M) Es0 Se Se0, writes_checked K X0 P0 Outer (bs Ch Co Al Se0) S1
+    ; A = api _ X1 -> writes_checked K X1 P0 Outer S S1, may_fail "pi" P0 "the new constant could be the value of a variable from outside" S1 Outer
+    ; A = am Vs X2 -> writes_checked K X2 P0 Outer S (bs Ch3 Co3 Al3 Se3), without_ones Vs Ch3 Ch4, without_ones Vs Co3 Co4, filter (V\ not (memb V Vs)) Al3 Al4, S1 = bs Ch4 Co4 Al4 Se3
+    ; A = ai X3 (af _) at ->                                 -- not
+        writes_checked K X3 P0 Al (bs nil Co Al Se) (bs Ch5 _ _ _),
+        each (C\ ( C = pr V5 D5, memb V5 Al, D5 = ch _ P5, refuse (here_or(P5, P0)) (changed_text(V5, D5) ^ " is in not, which goes on when its goal fails") )) Ch5,
+        may_fail (goal_text A) P0 "" S Outer, ag_vars A Se Se5, S1 = bs Ch Co Al Se5
+    ; A = ai X4 Y4 Z4 ->
+        writes_checked K X4 P0 Al (bs nil Co Al Se) (bs Ch6 _ Al6 Se6), insert Ch Ch6 Ch7, writes_checked K Y4 P0 Outer (bs Ch7 Co Al6 Se6) (bs Ch8 Co8 _ _),
+        ( no_fail Fd Fl X4 Se -> Ch9 = Ch, Co9 = Co ; writes_checked K Z4 P0 Outer S (bs Ch9 Co9 _ _) ), ag_vars A Se Se9, insert Ch8 Ch9 Ch10, insert Co8 Co9 Co10, S1 = bs Ch10 Co10 Al Se9
+    ; A = ao X6 Y6 Pq -> P6 = here_or(Pq, P0),
+        writes_checked K X6 P6 Al (bs nil Co Al Se) (bs Ch11 Co11 _ _),
+        each (C1\ ( C1 = pr V6 D6, memb V6 Al, D6 = ch _ P7, refuse (here_or(P7, P6)) (changed_text(V6, D6) ^ " is in a branch of (;), and a later failure would try the next one: write (C -> A ; B)") )) Ch11,
+        writes_checked K Y6 P6 Outer S (bs Ch12 Co12 _ _), insert Ch11 Ch Ch13, insert Ch12 Ch13 Ch14, insert Co11 Co Co13, insert Co12 Co13 Co14, ag_vars A Se Se14,
+        chosen_by "(;)" P6 (bs Ch14 Co14 Al Se14) S1
+    ; A = al Bs Pa -> P8 = here_or(Pa, P0), may_fail "the choice of a message" P8 "" S Outer,
+        foldl (B\ L1\ M1\ ( B = pr Es8 X8, foldl (E8\ L2\ M2\ in_ex 1 E8 L2 M2) Es8 Se Se8, writes_checked K X8 P8 Outer (bs Ch Co Al Se8) (bs Ch15 Co15 _ _), L1 = pr La Lb, insert Ch15 La Ma, insert Co15 Lb Mb, M1 = pr Ma Mb )) Bs (pr Ch Co) (pr Ch16 Co16),
+        ag_vars A Se Se16, S1 = bs Ch16 Co16 Al Se16
+    ; A = af Pf -> may_fail "this goal" (here_or(Pf, P0)) "" S Outer, S1 = S
+    ; ( A = ac _ _ Pc _ _ _ -> P = here_or(Pc, P0) ; A = ax _ _ Px _ _ -> P = here_or(Px, P0) ; A = au _ _ _ _ _ Pu -> P = here_or(Pu, P0) ; A = ah _ _ Ph -> P = here_or(Ph, P0) ; P = P0 ),
+      changes Wr A Ws0, filter (W\ not (W = "")) Ws0 Ws, By = goal_text A,
+      ( no_fail Fd Fl A Se -> true
+      ; ( why_call K A Why0 -> Why = Why0 ; Why = "" ), may_fail By P Why S Outer,
+        ( Ws = _ :: _, A = ac _ Es9 _ K9 _ _, Fd = fd _ _ _ Rs, get_map K9 Rs (rc _ _ In9 _ _ _ _ _ _), not (new_results Es9 In9 Se) ->
+            map (W1\ X9\ X9 = pr W1 (ch By P)) Ws Xs9, insert Xs9 Ch Ch17, may_fail By P "a result of it could have a value already" (bs Ch17 Co Al Se) Outer ; true ) ),
+      ( one_solution Mn 0 A -> S3 = S ; chosen_by By P S S3 ), S3 = bs _ Co17 _ _,
+      each (W2\ ( memb (pr W2 (ch By1 P1)) Co17,
+          ( P1 = P, By1 = By -> refuse P (concat [By, " changes the buffer ", shown W2, " and may have several solutions: a later failure would go back into it"])
+          ; refuse P (concat ["the buffer ", shown W2, " is changed (", By, ") after a goal that may have several solutions, ", By1, at_line P1, ": a later failure would go back to it"]) ) )) Ws,
+      map (W3\ X10\ X10 = pr W3 (ch By P)) Ws Xs10, insert Xs10 Ch Ch18, ag_vars A Se Se18,
+      ( A = ax (dc _ _ _ _ _ _ _ _ "edoxa_buf_new") [_, xv Vn] _ _ _ -> Al18 = Vn :: Al ; Al18 = Al ), S1 = bs Ch18 Co17 Al18 Se18 ).
+private type without_ones  list string -> list (pair string change) -> list (pair string change) -> o.
+without_ones Vs L M :- filter (X\ ( X = pr V _, not (memb V Vs) )) L M.
+
+-- why a call may fail
+private type why_call  checks -> ag -> string -> o.
+why_call K (ac _ _ _ Key _ _) W :-
+    K = ck Fd _ Fl _, Fd = fd Ds Ps Dy Rs, get_map Key Rs (rc _ Id In _ _ _ _ Bs _), get_map Id Ps (pd D _ _ Cs _), map (C\ Hs\ C = tcl Hs _ _) Cs Heads,
+    ( not (get_map Key Fl _) -> W = "a result of it could have a value already"
+    ; not (get_map Id Dy _), missing_cases Ds D Heads In M, not (M = "") -> W = "it has no clause for " ^ M
+    ; why_in K Key Cs Bs In W0 -> W = concat ["in it, ", W0, " may fail"] ; why_in K "" Cs Bs In W1, W = concat ["in it, ", W1, " may fail"] ).
+private type why_in  checks -> string -> list typed_clause -> list ag -> list int -> string -> o.
+why_in K Skip (tcl Hs _ P :: Cs) (B :: Bs) In W :-
+    K = ck Fd _ Fl _, head_names Hs In Se, ( not (no_fail Fd Fl B Se), why_goal K Skip B Se P W0 -> W = W0 ; why_in K Skip Cs Bs In W ).
+private type why_goal  checks -> string -> ag -> list string -> string -> string -> o.
+why_goal K Skip A Se P0 W :-
+    K = ck Fd _ Fl _,
+    ( A = ac _ _ _ Skip _ _ -> fail
+    ; A = aj X Y -> ( not (no_fail Fd Fl X Se), why_goal K Skip X Se P0 W0 -> W = W0 ; ag_vars X Se Se1, not (no_fail Fd Fl Y Se1), why_goal K Skip Y Se1 P0 W )
+    ; (A = am _ X1 ; A = as _ X1) -> not (no_fail Fd Fl X1 Se), why_goal K Skip X1 Se P0 W
+    ; A = ai X2 Y2 Z2, not (Y2 = af _) -> ag_vars X2 Se Se2, ( not (no_fail Fd Fl Y2 Se2), why_goal K Skip Y2 Se2 P0 W2 -> W = W2 ; not (no_fail Fd Fl Z2 Se), why_goal K Skip Z2 Se P0 W )
+    ; A = af P1 -> W = "fail" ^ at_line(here_or(P1, P0))
+    ; ( A = ac _ _ P2 _ _ _ -> P = P2 ; A = ax _ _ P3 _ _ -> P = P3 ; A = au _ _ _ _ _ P4 -> P = P4 ; P = "" ), W = goal_text A ^ at_line(here_or(P, P0)) ).
+
+type buffer_writes  found -> many -> map string int -> list (pair string proc_rec) -> map string int -> o.
+buffer_writes Fd Mn Fl Rs Run :-
+    Fd = fd Ds _ _ _,
+    ( get_map "library buffers" Ds _ -> map (I\ X\ ( X = I, cell_set I 0 _ )) [3, 4, 5, 6, 7] _, empty_map E, find_writes Fd Rs E Wr, each (writes_of (ck Fd Mn Fl Wr) Run) Rs ; true ).
+private type writes_of  checks -> map string int -> pair string proc_rec -> o.
+writes_of K Run (pr Key (rc _ Id In _ _ _ _ Bs _)) :-
+    K = ck Fd _ _ _, Fd = fd Ds Ps _ _, get_map Key Run _, get_map Id Ps (pd (dc F _ _ _ _ M _ _ _) _ _ Cs _), own Ds M, clause_writes K F In Cs Bs.
+private type clause_writes  checks -> string -> list int -> list typed_clause -> list ag -> o.
+clause_writes K F In Cs Bs :-
+    ( Cs = C :: Cs1, Bs = B :: Bs1 ->
+        K = ck Fd Mn _ Wr, C = tcl Hs _ P, all_changes Wr B nil Vs,
+        ( Vs = nil -> true
+        ; head_names Hs In Se, foldl (H\ A\ A1\ ( H = xv V, memb V Vs -> A1 = V :: A ; A1 = A )) Hs nil Al0, rev Al0 Al,
+          ( Al = V1 :: _, overlapping Fd Mn C B Cs1 Bs1 In Q -> refuse P (concat [F, " changes the buffer ", shown V1, " in this clause, and the clause", at_line Q, " can match as well: a later failure would try it"]) ; true ),
+          writes_checked K B P Al (bs nil nil Al Se) _ ),
+        clause_writes K F In Cs1 Bs1
+    ; true ).
+private type overlapping  found -> many -> typed_clause -> ag -> list typed_clause -> list ag -> list int -> string -> o.
+overlapping Fd Mn C B (C1 :: Cs) (B1 :: Bs) In P :- ( not (pair_exclusive Fd Mn C B C1 B1 In) -> C1 = tcl _ _ P ; overlapping Fd Mn C B Cs Bs In P ).

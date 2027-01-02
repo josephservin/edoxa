@@ -1,0 +1,612 @@
+-- edc_load: a program with all the modules that it accumulates, as declarations and clauses.
+module edc_load.
+accumulate edc_lists, maps, edc_read, edc_macro, edc_blocks.
+
+-- A type: tv "A" is a variable of a declaration, tc "->" [A, B] a function type. While a clause is checked,
+-- the variables of types are variables of Edoxa.
+kind ty ::= tv string | tc string (list ty).
+
+kind sort ::= pred | fn | ctor.
+
+-- dc Name Id Sort Arguments Result Module Private Index Symbol
+--   Id      "module.name/arity.number", different for each declaration
+--   Index   of a constructor in its kind
+--   Symbol  of the function of the runtime, or ""
+kind decl ::= dc string string sort (list ty) ty string int int string.
+
+-- cl Name Arguments Body Place, and for f(Arguments) = Result :- Body:  eqn f Arguments Result Body Place
+kind clause ::= cl string (list tm) tm string | eqn string (list tm) tm tm string.
+
+-- pg Declarations Clauses Visible
+--   Declarations  by name
+--   Clauses       by clause_key, the last one first
+--   Visible       the modules that a module sees, itself first
+kind program ::= pg (map string (list decl)) (map string (list clause)) (map string (list string)).
+
+type clause_key  string -> string -> sort -> int -> string -> o.
+clause_key M F S N K :- ( S = fn -> X = "=" ; X = "/" ), K = M ^ "." ^ F ^ X ^ int_to_string N.
+
+-- While modules are read: their imports, abbreviations of types and macros, the number of declarations
+private kind state ::= st (map string (list decl)) (map string (list clause)) (map string (list string)) book int.
+-- abbreviations, the macros by module (for those read already: what they hand on), the number of uses of macros
+private kind book ::= bk (list abbr) (map string macs) int (map string blocks).
+-- the blocks of a module: templates, what each says of norms, and what they make, the last one first
+private kind blocks ::= bs (list template) (list (list said)) (list (list made_thing)).
+private kind abbr ::= ab string (list string) ty.
+
+-- put_more K X M M1: X is added to the list of K
+type put_more  K -> A -> map K (list A) -> map K (list A) -> o.
+put_more K X M M1 :- ( get_map K M L -> true ; L = nil ), put_map K (X :: L) M M1.
+
+-- ---------------------------------------------------------------------------
+-- Modules
+
+type load  list string -> string -> string -> program -> o.       -- load Directories File Main Program
+load Dirs File Main (pg Ds Cs Vs) :-
+    empty_map E1, empty_map E2, empty_map E3, empty_map E4, empty_map E6,
+    load_module Dirs "builtin" (st E1 E2 E3 (bk nil E4 0 E6) 0) S1,
+    load_file Dirs File "" Main S1 (st Ds0 Cs Is _ _), with_main Main Ds0 Cs Ds1,
+    stop_if_wrong, makers "literals" Ds1 Ds2, makers "conversions" Ds2 Ds,
+    map_keys Is Ms, empty_map V0, foldl (M\ A\ B\ sees Is M A B) Ms V0 Vs.
+
+-- The functions that "literals f, g." and "conversions f." name: by the kind of their result, under "literals of t"
+private type makers  string -> map string (list decl) -> map string (list decl) -> o.
+makers K Ds Ds1 :-
+    ( get_map ("$" ^ K) Ds Ns ->
+        foldl (X\ A\ B\ ( X = dc F _ _ _ _ M _ _ _, ( get_map F A L -> true ; L = nil ), filter (made_by M) L Fs,
+                          foldl (D\ A1\ B1\ ( D = dc _ _ _ _ (tc T _) _ _ _ _, put_more (K ^ " of " ^ T) D A1 B1 )) Fs A B )) Ns Ds Ds1
+    ; Ds1 = Ds ).
+private type made_by  string -> decl -> o.
+made_by M (dc _ _ fn Ts (tc T nil) M _ _ _) :-
+    ( Ts = [tc X nil] -> true ; Ts = [tc X nil, tc "int" nil] ), not (X = T).
+
+-- main may stand without a declaration
+private type with_main  string -> map string (list decl) -> map string (list clause) -> map string (list decl) -> o.
+with_main M Ds Cs Ds1 :-
+    clause_key M "main" pred 0 K,
+    ( get_map K Cs _, not (get_map "main" Ds (dc _ _ _ _ _ M _ _ _ :: _)) -> put_more "main" (dc "main" (M ^ ".main/0") pred nil (tc "o" nil) M 0 0 "") Ds Ds1
+    ; Ds1 = Ds ).
+
+private type sees  map string (list string) -> string -> map string (list string) -> map string (list string) -> o.
+sees Is M A B :- closure_of Is [M, "builtin"] nil L, put_map M L A B.
+
+private type closure_of  map string (list string) -> list string -> list string -> list string -> o.
+closure_of Is Ws Done L :-
+    ( Ws = nil -> rev Done L
+    ; Ws = M :: Ms, memb M Done -> closure_of Is Ms Done L
+    ; Ws = M :: Ms, ( get_map M Is Js -> true ; Js = nil ), append Ms Js Next, closure_of Is Next (M :: Done) L ).
+
+private type load_module  list string -> string -> state -> state -> o.
+load_module Dirs M S0 S :-
+    S0 = st _ _ Is _ _,
+    ( get_map M Is _ -> S = S0
+    ; find_file Dirs M File -> load_file Dirs File M _ S0 S
+    ; printf "error: module %s not found\n" [s M], halt 1 ).
+
+private type find_file  list string -> string -> string -> o.
+find_file (D :: Ds) M File :-
+    F = D ^ "/" ^ M ^ ".edoxa", ( file_exists F -> File = F ; find_file Ds M File ).
+
+private type load_file  list string -> string -> string -> string -> state -> state -> o.
+load_file Dirs File Want M S0 S :-
+    ( read_file File Text -> true ; printf "error: cannot read %s\n" [s File], halt 1 ),
+    tokens File Text Ts,
+    ( Ts = tk (tname "module") _ _ _ :: tk (tname M) P _ _ :: tk tend _ _ _ :: Ts1 -> true
+    ; fault (File ^ ":1") "a module begins with its name: module m." ),
+    ( (Want = "" ; Want = M) -> true ; fault P ("the module " ^ Want ^ " calls itself " ^ M) ),
+    S0 = st Ds Cs Is As N, put_map M nil Is Is1, marks Ts1 M Ds Ds1,
+    ( own_file Dirs File -> Ds2 = Ds1 ; put_map ("library " ^ M) nil Ds1 Ds2 ), As = bk Ab Mm U Bl, empty_map E5, put_map M (mt E5 nil) Mm Mm1,
+    items Dirs M Ts1 (st Ds2 Cs Is1 (bk Ab Mm1 U Bl) N) S1,
+    ( own_file Dirs File, wants_reals Ts1, not (sees_reals M S1) -> import_one Dirs M 0 "creals" S1 S2 ; S2 = S1 ),
+    ( S2 = st _ Cs2 _ _ _, get_map "$checks" Cs2 L2, memb (cl _ [_, st M _] _ _) L2 -> import_one Dirs M 0 "check__runner" S2 S3 ; S3 = S2 ),
+    forgive, ( finish_blocks Dirs M S3 S4, hand_macros M S4 S, not faulted -> true ; S = S3 ), forgive.
+
+-- At the end of a module, what its blocks stand for: after all else, so that they can use every norm of the module
+private type finish_blocks  list string -> string -> state -> state -> o.
+finish_blocks Dirs M S0 S :-
+    S0 = st _ _ _ (bk _ _ _ Bl) _,
+    ( get_map M Bl (bs _ Ns Ms) ->
+        foldl (L\ A\ B\ append L A B) Ns nil All, map (L\ Z\ ( norms_known All L, Z = 0 )) Ns _,
+        rev Ms Ms1, foldl (L\ A\ B\ foldl (make_thing Dirs M) L A B) Ms1 S0 S
+    ; S = S0 ).
+private type make_thing  list string -> string -> made_thing -> state -> state -> o.
+make_thing Dirs M X S0 S :-
+    ( X = lib N -> ( (N = M ; S0 = st _ _ Is _ _, get_map M Is L, memb N L) -> S = S0 ; import_one Dirs M 0 N S0 S )
+    ; X = dcl N1 T P -> S0 = st _ _ _ (bk As _ _ _) _, type_of As T U, arrows U Ts R, declare M N1 pred Ts R 0 "" P S0 S
+    ; X = cls T1 P1 -> clause_of T1 P1 C, add_clause M C S0 S ).
+
+-- a block: its head, its items, and what follows it
+private type block_read  string -> string -> string -> list token -> list token -> state -> state -> o.
+block_read M K P Ts Ts1 S0 S :-
+    ( K = "model" -> Ops = model_operators ; Ops = agent_operators ),
+    ( K = "model" -> ( Ts = tk (tname N) _ _ _ :: Ts2 -> H = fu N nil P ; fault P "expected a model header: model name {" )
+    ; read_term 1199 (sc nil Ops) Ts Ts2 H _ ),
+    ( Ts2 = tk (tpun "{") _ _ _ :: Ts3 -> true
+    ; K = "system" -> fault P "expected a system header: system name : type {"
+    ; K = "model" -> fault P "expected '{' after the name of the model"
+    ; fault P "expected an agent header: agent name : type [receives type] [uses names] {" ),
+    block_items M K P Ops Ts3 Ts4 S0 S1 Is, ( Ts4 = tk tend _ _ _ :: Ts5 -> Ts1 = Ts5 ; Ts1 = Ts4 ),
+    S1 = st Ds Cs Im (bk Ab Mm U Bl) J, ( get_map M Bl B0 -> true ; B0 = bs nil nil nil ), B0 = bs Tms Ns Ms,
+    ( K = "model" -> H = fu N1 _ _, model_block N1 Is P New, B1 = bs Tms Ns (New :: Ms)
+    ; K = "system" -> system_block H Is P Say New, B1 = bs Tms (Say :: Ns) (New :: Ms)
+    ; agent_block K H Is P Tms Tms1 Say New, B1 = bs Tms1 (Say :: Ns) (New :: Ms) ),
+    put_map M B1 Bl Bl1, S = st Ds Cs Im (bk Ab Mm U Bl1) J.
+private type block_items  string -> string -> string -> list op -> list token -> list token -> state -> state -> list tm -> o.
+block_items M K P Ops Ts Ts1 S0 S Is :-
+    Ts = tk T _ _ _ :: Ts2,
+    ( T = tpun "}" -> Ts1 = Ts2, S = S0, Is = nil
+    ; T = teof -> fault P ("missing '}' at the end of the " ^ (if K = "template" then "agent" else K) ^ " block")
+    ; read_more M Ops S0 S1 Ts Ts3 X, Is = X :: Is1, block_items M K P Ops Ts3 Ts1 S1 S Is1 ).
+private type has_brace  list token -> o.
+has_brace (tk T _ _ _ :: Ts) :- ( T = tpun "{" -> true ; not (T = tend), not (T = teof), has_brace Ts ).
+
+-- The module is read: its macros as those see them that accumulate it
+private type hand_macros  string -> state -> state -> o.
+hand_macros M S0 S :-
+    S0 = st Ds Cs Is (bk Ab Mm U Bl) N, get_map M Mm Mt,
+    ( Mt = mt Tb _, map_keys Tb nil -> S = S0
+    ; closure_of Is [M, "builtin"] nil Vs, handed_on M (known_in Ds M Vs) Mt Mt1, put_map M Mt1 Mm Mm1, S = st Ds Cs Is (bk Ab Mm1 U Bl) N ).
+-- F is a declaration that the module M sees, and no name that the checker knows by itself
+private type known_in  map string (list decl) -> string -> list string -> string -> o.
+known_in Ds M Vs F :- not (string_index "." F _), get_map F Ds L, seen_one M Vs L.
+private type seen_one  string -> list string -> list decl -> o.
+seen_one M Vs (dc _ _ _ _ _ Mo Priv _ _ :: L) :-
+    ( memb Mo Vs, not (memb Mo ["builtin", "creals", "buffers", "constraints"]), not (Priv = 1, not (Mo = M)) -> true ; seen_one M Vs L ).
+
+-- the macros that the module M can use here
+private type macros_of  state -> string -> macs -> int -> o.
+macros_of (st _ _ _ (bk _ Mm U _) _) M Mt U :- get_map M Mm Mt.
+private type used  int -> state -> state -> o.
+used U (st Ds Cs Is (bk Ab Mm _ Bl) N) (st Ds Cs Is (bk Ab Mm U Bl) N).
+
+-- read_here M S0 S Tokens Rest Term: a clause or a declaration, without uses of macros
+private type read_here  string -> state -> state -> list token -> list token -> tm -> o.
+read_here M S0 S Ts Ts1 X :- read_more M nil S0 S Ts Ts1 X.
+-- ... with the operators More
+private type read_more  string -> list op -> state -> state -> list token -> list token -> tm -> o.
+read_more M More S0 S Ts Ts1 X :-
+    macros_of S0 M Mt0 U, Mt0 = mt Tb Ops0, append More Ops0 Ops, Mt = mt Tb Ops, read_with Ops Ts Ts1 Y,
+    ( map_keys Tb nil -> X = Y, S = S0 ; expand Mt 0 U U1 Y X, used U1 S0 S ).
+
+-- "incomparable t." may stand before or after the constructors of t, so it is looked for first
+private type marks  list token -> string -> map string (list decl) -> map string (list decl) -> o.
+marks Ts M Ds Ds1 :-
+    ( Ts = tk tend _ _ _ :: tk (tname "incomparable") _ _ _ :: Ts1, plain_names Ts1 Ns Ts2 ->
+        foldl (N\ A\ B\ put_map ("incomparable " ^ M ^ "." ^ N) nil A B) Ns Ds Ds2, marks Ts2 M Ds2 Ds1
+    ; Ts = _ :: Ts3 -> marks Ts3 M Ds Ds1
+    ; Ds1 = Ds ).
+
+-- n1, n2, ... and the point behind them, which stays
+private type plain_names  list token -> list string -> list token -> o.
+plain_names (tk (tname N) _ _ _ :: Ts) (N :: Ns) Ts1 :-
+    ( Ts = tk (tpun ",") _ _ _ :: Ts2 -> plain_names Ts2 Ns Ts1 ; Ts = tk tend _ _ _ :: _, Ns = nil, Ts1 = Ts ).
+
+-- A module of the program, not of the library, may use the real numbers of creals without naming that module
+private type own_file  list string -> string -> o.
+own_file (D :: _) File :- string_index (D ^ "/") File 0, N = size(D) + 1, not (string_index "/" (substring File N (size(File) - N)) _).
+private func reals  list string.
+reals = ["creal", "creal_ratio", "creal_pi", "rcons", "rtail", "rtest", "rlimit"].
+private type wants_reals  list token -> o.
+wants_reals (tk T _ _ _ :: Ts) :- ( T = tname N, memb N reals -> true ; wants_reals Ts ).
+private type sees_reals  string -> state -> o.
+sees_reals M (st Ds _ Is _ _) :- closure_of Is [M, "builtin"] nil Ms, memb_real reals Ds Ms.
+private type memb_real  list string -> map string (list decl) -> list string -> o.
+memb_real (N :: Ns) Ds Ms :- ( get_map N Ds L, memb (dc _ _ _ _ _ Mo _ _ _) L, memb Mo Ms -> true ; memb_real Ns Ds Ms ).
+
+-- ---------------------------------------------------------------------------
+-- The items of a module
+
+-- After a mistake it goes on behind the point that ends the item, or behind the block
+private type items  list string -> string -> list token -> state -> state -> o.
+items Dirs M Ts S0 S :-
+    Ts = tk T _ _ _ :: Ts1,
+    ( T = teof -> S = S0
+    ; forgive, item_here Dirs M Ts Ts2 S0 S1, not faulted -> items Dirs M Ts2 S1 S
+    ; ( faulted -> true ; T = teof ; Ts = tk _ P _ _ :: _, fault P "this is not understood" ; true ), forgive,
+      ( T = tname K, memb K ["agent", "template", "system", "model", "extern", "export", "macro"], has_brace Ts1 -> behind_block Ts1 0 Ts3 ; behind_point Ts1 Ts3 ), items Dirs M Ts3 S0 S ).
+private type behind_point  list token -> list token -> o.
+behind_point Ts Ts1 :- Ts = tk T _ _ _ :: Ts2, ( T = teof -> Ts1 = Ts ; T = tend -> Ts1 = Ts2 ; behind_point Ts2 Ts1 ).
+private type behind_block  list token -> int -> list token -> o.
+behind_block Ts N Ts1 :-
+    Ts = tk T _ _ _ :: Ts2,
+    ( T = teof -> Ts1 = Ts ; T = tpun "{" -> behind_block Ts2 (N + 1) Ts1
+    ; T = tpun "}" -> ( N > 1 -> behind_block Ts2 (N - 1) Ts1 ; Ts2 = tk tend _ _ _ :: Ts3 -> Ts1 = Ts3 ; Ts1 = Ts2 )
+    ; behind_block Ts2 N Ts1 ).
+-- one item, and the tokens behind it
+private type item_here  list string -> string -> list token -> list token -> state -> state -> o.
+item_here Dirs M Ts Tz S0 S :-
+    Ts = tk T P _ _ :: Ts1,
+    ( T = tname K, item Dirs M K P 0 Ts1 Tz S0 S -> true
+    ; faulted -> fail
+    ; T = tname K1, macros_of S0 M Mt U, item_macro Mt K1 -> macro_use Mt K1 P Ts Ts2 X1, made Mt U U1 X1 New, used U1 S0 S, append New Ts2 Tz
+    ; macros_of S0 M Mt U, Mt = mt _ Ops, Ops = _ :: _, read_with Ops Ts Ts2 X1, X1 = fu K1 _ _, item_macro Mt K1 ->
+        made Mt U U1 X1 New, used U1 S0 S, append New Ts2 Tz
+    ; faulted -> fail
+    ; read_here M S0 S1 Ts Tz X, clause_of X P C, add_clause M C S1 S ).
+
+-- name T1 ... .   or name T1 ... { t1. t2. }, which is name T1 ... [t1, t2].
+private type macro_use  macs -> string -> string -> list token -> list token -> tm -> o.
+macro_use (mt _ Ops) K P Ts Ts1 X :-
+    read_term 1200 (sc nil Ops) Ts Ts2 Y _,
+    ( Ts2 = tk (tpun "{") _ _ _ :: Ts3 -> block Ops Ts3 Ts4 L, apply_to Y [L] P X, ( Ts4 = tk tend _ _ _ :: Ts5 -> Ts1 = Ts5 ; Ts1 = Ts4 )
+    ; Ts2 = tk tend _ _ _ :: Ts6 -> X = Y, Ts1 = Ts6
+    ; Ts2 = tk T Q _ _ :: _, token_text T N, fault Q ("expected '.' or a block after " ^ K ^ ", found '" ^ N ^ "'") ).
+private type block  list op -> list token -> list token -> tm -> o.
+block Ops Ts Ts1 L :-
+    Ts = tk T P _ _ :: Ts2,
+    ( T = tpun "}" -> L = fu "nil" nil P, Ts1 = Ts2
+    ; T = teof -> fault P "the block is not closed"
+    ; read_with Ops Ts Ts3 X, L = fu "::" [X, L1] P, block Ops Ts3 Ts1 L1 ).
+
+-- a declaration that begins with the word K; fails if it is none
+private type item  list string -> string -> string -> string -> int -> list token -> list token -> state -> state -> o.
+item Dirs M K P Priv Ts Ts1 S0 S :-
+    ( (K = "accumulate" ; K = "import") -> until_end Ts Is Ts1, names Is Ns _, foldl (import_one Dirs M Priv) Ns S0 S
+    ; K = "private", Ts = tk (tname K1) _ _ _ :: Ts2, memb K1 ["type", "func", "kind", "typeabbrev", "accumulate", "import", "macro"] ->
+        item Dirs M K1 P 1 Ts2 Ts1 S0 S
+    ; (K = "type" ; K = "func"), Ts = tk (tname _) _ _ _ :: _ -> until_end Ts Is Ts1, typed M K P Priv "" Is S0 S
+    ; K = "kind" -> until_end Ts Is Ts1, kinds M P Priv Is S0 S
+    ; K = "typeabbrev" -> until_end Ts Is Ts1, abbreviation M P Is S0 S
+    ; K = "macro", Ts = tk T1 _ _ _ :: _, not (T1 = tname ":-") ->
+        S0 = st Dm Cm Im (bk Ab Mm U Bl) J, get_map M Mm Mt, define M Priv P Ts Ts1 Mt Mt1, put_map M Mt1 Mm Mm1, S = st Dm Cm Im (bk Ab Mm1 U Bl) J
+    ; K = "extern" ->
+        ( Ts = tk (tname "runtime") _ _ _ :: tk (tpun "{") _ _ _ :: Ts2 -> extern_items M Ts2 Ts1 S0 S
+        ; Ts = tk (tname L) _ _ _ :: Ts3, memb L ["c", "cpp", "rust"], ( Ts3 = tk (tstr _) _ _ _ :: _ ; L = "rust", Ts3 = tk (tpun "{") _ _ _ :: _ ) ->
+            extern_block M L P Ts3 Ts1 S0 S )
+    ; K = "export", Ts = tk (tname "rust") _ _ _ :: tk (tpun "{") _ _ _ :: Ts4 -> block_entries (exported M) P Ts4 Ts1 S0 S
+    ; K = "mode", Ts = tk (tname Nm) _ _ _ :: tk (tpun "(") _ _ _ :: Ts5 ->
+        mode_words Nm P Ts5 Ts6 Ws, Ts6 = tk T6 _ _ _ :: Ts7,
+        ( T6 = tname D6, memb D6 ["det", "semidet", "multi", "nondet", "cc_multi", "cc_nondet", "erroneous", "failure"], Ts7 = tk tend _ _ _ :: Ts1 -> true
+        ; fault P (concat ["mode ", Nm, ": expected a determinism (det, semidet, multi, nondet, cc_multi, cc_nondet, failure, or erroneous)"]) ),
+        note "$modes" Nm [string_tms Ws, st D6 P, st M P] P S0 S
+    ; K = "explain", S0 = st Dx Cx Ix Ax Jx, get_map ("library " ^ M) Dx _, plain_names Ts Nx (_ :: Ts1) ->
+        foldl (N\ A\ B\ put_more "$explained" (dc N "" pred nil (tc "o" nil) M 0 0 "") A B) Nx Dx Dx1, S = st Dx1 Cx Ix Ax Jx
+    ; (K = "check" ; K = "never"), Ts = tk T2 _ _ _ :: _, (T2 = tstr _ ; T2 = tpun "("), S0 = st Ds _ _ _ _, not (get_map K Ds (dc _ _ _ _ _ M _ _ _ :: _)) ->
+        read_here M S0 S1 (tk (tname K) P 1 0 :: Ts) Ts1 X, check_clause_of M K P X S1 S
+    ; memb K ["incomparable", "repeats", "literals", "conversions", "table"], plain_names Ts Ns1 (_ :: Ts1) ->
+        -- with their place where others have a symbol, under the word that says it
+        S0 = st Ds0 Cs Is0 As I, foldl (N\ A\ B\ put_more ("$" ^ K) (dc N "" fn nil (tc "o" nil) M 0 0 P) A B) Ns1 Ds0 Ds1, S = st Ds1 Cs Is0 As I
+    ; memb K ["agent", "template", "system", "model"], Ts = tk (tname _) _ 1 _ :: _, has_brace Ts -> block_read M K P Ts Ts1 S0 S
+    ; K = "foreign", Ts = tk (tstr Sy) _ _ _ :: tk (tname Nf) Pf _ _ :: Ts8 ->            -- the older form of extern runtime
+        S0 = st Df Cf If Af Jf,
+        ( get_map ("foreign " ^ M) Df _ -> S3 = S0
+        ; printf "%s: warning: 'foreign' is deprecated: declare the function in an extern block (reference, section 4)\n" [s P],
+          put_map ("foreign " ^ M) nil Df Df1, S3 = st Df1 Cf If Af Jf ),
+        until_end Ts8 Is8 Ts1, before_colon Is8 Ms8 Is9, append Ms8 Is9 Js8, rev Is9 Rs8,
+        ( Rs8 = _ :: tk (tname "o") _ _ _ :: _ -> K8 = "type" ; K8 = "func" ), typed M K8 P Priv Sy (tk (tname Nf) Pf 1 0 :: Js8) S3 S
+    ; memb K ["export", "foreign"],
+      Ts = tk (tname _) _ 1 _ :: _ -> fault P (K ^ " is not in the core language") ).
+
+private type before_colon  list token -> list token -> list token -> o.
+before_colon (X :: Is) Ms Js :- ( X = tk T _ _ _, (T = tname ":" ; T = tpun ":") -> Ms = nil, Js = Is ; Ms = X :: Ms1, before_colon Is Ms1 Js ).
+
+private type mode_words  string -> string -> list token -> list token -> list string -> o.
+mode_words N P (tk T _ _ _ :: Ts) Ts1 Ws :-
+    ( T = tpun ")" -> Ts1 = Ts, Ws = nil
+    ; T = tpun "," -> mode_words N P Ts Ts1 Ws
+    ; T = tname W, memb W ["in", "out"] -> Ws = W :: Ws1, mode_words N P Ts Ts1 Ws1
+    ; T = tname W1 -> fault P (concat ["mode ", N, ": expected in or out, not ", W1])
+    ; (T = tend ; T = teof) -> fault P (concat ["mode ", N, ": expected )"])
+    ; fault P (concat ["mode ", N, ": expected in or out"]) ).
+
+-- the tokens up to the point, with it
+private type until_end  list token -> list token -> list token -> o.
+until_end (X :: Ts) (X :: Is) Ts1 :-
+    X = tk T P _ _,
+    ( T = tend -> Is = nil, Ts1 = Ts ; T = teof -> fault P "unexpected end of the file" ; until_end Ts Is Ts1 ).
+
+private type names  list token -> list string -> list token -> o.
+names (tk T P _ _ :: Ts) (N :: Ns) Ts1 :-
+    ( T = tname N0 -> plain N0 N ; token_text T X, fault P ("expected a name but found '" ^ X ^ "'") ),
+    ( Ts = tk (tpun ",") _ _ _ :: Ts2 -> names Ts2 Ns Ts1 ; Ns = nil, Ts1 = Ts ).
+
+private type import_one  list string -> string -> int -> string -> state -> state -> o.
+import_one Dirs M Priv N S0 (st Ds Cs Is1 (bk Ab Mm1 U Bl) I) :-
+    load_module Dirs N S0 (st Ds Cs Is (bk Ab Mm U Bl) I), put_more M N Is Is1,
+    get_map M Mm Mt, get_map N Mm From, ( (From = mt Tb _, map_keys Tb nil ; N = M) -> Mm1 = Mm ; take_in Priv From Mt Mt1, put_map M Mt1 Mm Mm1 ).
+
+private type extern_items  string -> list token -> list token -> state -> state -> o.
+extern_items M (tk T P _ _ :: Ts) Ts1 S0 S :-
+    ( T = tpun "}" -> Ts1 = Ts, S = S0
+    ; T = tname "private", Ts = tk (tname K0) _ _ _ :: Ts3 -> extern_item M K0 1 P Ts3 Ts2 S0 S1, extern_items M Ts2 Ts1 S1 S
+    ; T = tname K, extern_item M K 0 P Ts Ts2 S0 S1, extern_items M Ts2 Ts1 S1 S ).
+private type extern_item  string -> string -> int -> string -> list token -> list token -> state -> state -> o.
+extern_item M K Priv P Ts Ts2 S0 S1 :-
+    ( (K = "type" ; K = "func") -> until_end Ts Is Ts2, symbol_of P Is Js Sym0, names Js (N1 :: _) Js1, ( Sym0 = "" -> Sym = N1 ; Sym = Sym0 ),
+        ( without_modes Js1 (_ :: _), K = "func", Js1 = tk (tname D1) _ _ _ :: _, memb D1 ["det", "semidet", "multi", "nondet", "cc_multi", "cc_nondet", "erroneous", "failure"] ->
+            wrong_item P (concat ["the determinism of function ", N1, " is known: only predicates (type) state it"]), S1 = S0
+        ; Cs = string_to_codes Sym, not (all_in_name Cs) -> wrong_item P (concat ["extern runtime: ", N1, " needs the name of a function of the runtime, not '", Sym, "'"]), S1 = S0
+        ; typed M K P Priv Sym Js S0 S1 )
+    ; K = "kind" -> until_end Ts Is1 Ts2, S1 = S0, ( memb (tk (tname "=") _ _ _) Is1 -> wrong_item P "a kind of the runtime has no C type: declare it outside the extern block" ; true )
+    ; fault P "only type, func and kind are possible in extern runtime" ).
+
+-- reports it and goes on with the next one
+private type wrong_item  string -> string -> o.
+wrong_item P T :- forgive, ( fault P T ; true ), forgive.
+private type all_in_name  list int -> o.
+all_in_name Cs :- ( Cs = C :: Cs1 -> ( C = 95 -> true ; C >= 48, C =< 57 -> true ; C >= 65, C =< 90 -> true ; C >= 97, C =< 122 ), all_in_name Cs1 ; true ).
+
+-- ... = "symbol" .
+private type symbol_of  string -> list token -> list token -> string -> o.
+symbol_of P Is Js Sym :-                    -- without a name: that of the declaration
+    ( Is = [tk (tname "=") _ _ _, tk (tstr Sym) _ _ _, E] -> Js = [E]
+    ; Is = X :: Is1 -> Js = X :: Js1, symbol_of P Is1 Js1 Sym
+    ; Is = nil, Js = nil, Sym = "" ).
+
+-- ---------------------------------------------------------------------------
+-- check "text" :- G.   never "text" [X, ...] :- G.   Each is a predicate, check__1 or never__2 with the text as its argument,
+-- and stands under "$checks" with the clauses: cl check__1 [text, Module] _ Place, the last one first. edc_checks runs them
+
+private type check_clause_of  string -> string -> string -> tm -> state -> state -> o.
+check_clause_of M K P X S0 S :-
+    ( X = fu ":-" [fu K0 As _, G] _, K0 = K, As = st T _ :: Bs, length Bs Nb, ( Bs = nil ; K = "never", Nb = 1 ) -> true
+    ; K = "check" -> fault P "write a check as check \"what holds\" :- goal."
+    ; fault P "write a check as never \"%s and %s contradict each other\" [X, Y] :- goal." ),
+    ( last_goal G "$because" -> fault P "because: a check has no part in a proof" ; true ),
+    S0 = st Ds Cs _ _ _,
+    ( get_map ("library " ^ M) Ds _ -> S = S0
+    ; ( get_map "$checks" Cs L0 -> filter (C\ C = cl _ [_, st M _] _ _) L0 L1, length L1 N ; N = 0 ), F = concat [K, "__", int_to_string (N + 1)],
+      ( K = "check" -> Ts = nil, C1 = cl F nil G P
+      ; ( Bs = [L2] -> true ; L2 = fu "nil" nil P ), text_pieces "never" T L2 G P Ps,
+        map (A\ Y\ ( A = pr 1 Z -> Y = fu "check__shown`check__runner" [Z] P ; A = pr _ Y )) Ps Ys, V = va "Text$" P,
+        Ts = [tc "string" nil], C1 = cl F [V] (fu "," [G, fu "=" [V, fu "check__text`check__runner" [term_list(Ys, P)] P] P] P) P ),
+      declare M F pred Ts (tc "o" nil) 0 "" P S0 S1, add_clause M C1 S1 S2, note "$checks" F [st T P, st M P] P S2 S ).
+private type last_goal  tm -> string -> o.
+last_goal G F :- ( G = fu "," [_, H] _ -> last_goal H F ; G = fu F _ _ ).
+
+-- ---------------------------------------------------------------------------
+-- extern c, cpp and rust, and export rust (edc_extern writes what they need). What they say stands with the clauses:
+--   "$blocks"         cl Module [Language, [header, ...], [library, ...], [source, ...]] _ Place, the last one first
+--   "$calls Symbol"   cl Code [number of the block, modes, det] _ Place: a function that C or Rust gives
+--   "$kind k"         cl Module [type of C, what frees it] _ Place, and "$kinds" has their names
+--   "$exports"        cl Name [modes, det, number of the arguments, sort, Module] _ Place
+
+private type note  string -> string -> list tm -> string -> state -> state -> o.
+note K N Xs P (st Ds Cs Is B I) (st Ds Cs1 Is B I) :- put_more K (cl N Xs (fu "true" nil P) P) Cs Cs1.
+func string_tms  list string -> tm.
+string_tms(Ns) = X :- ( Ns = N :: Ns1 -> X = fu "::" [st N "", string_tms(Ns1)] "" ; X = fu "nil" nil "" ).
+
+private type extern_block  string -> string -> string -> list token -> list token -> state -> state -> o.
+extern_block M L P Ts Ts1 S0 S :-
+    ( Ts = tk (tpun "{") _ _ _ :: _ -> Hs = nil, Ts2 = Ts ; ( L = "rust" -> W = "a Rust file" ; W = "a header" ), strings Ts W Ts2 Hs ),
+    linked L P Ts2 Ts3 Ls Ss, note "$blocks" M [st L P, string_tms Hs, string_tms Ls, string_tms Ss] P S0 S1,
+    S1 = st _ Cs _ _ _, get_map "$blocks" Cs (_ :: Bs), length Bs N, block_entries (called M L N) P Ts3 Ts1 S1 S.
+private type strings  list token -> string -> list token -> list string -> o.
+strings (tk T P _ _ :: Ts) W Ts1 (N :: Ns) :-
+    ( T = tstr N -> true ; token_text T X, fault P ("extern: expected " ^ W ^ " as a string, found '" ^ X ^ "'") ),
+    ( Ts = tk (tpun ",") _ _ _ :: Ts2 -> strings Ts2 W Ts1 Ns ; Ns = nil, Ts1 = Ts ).
+private type linked  string -> string -> list token -> list token -> list string -> list string -> o.
+linked L P Ts Ts1 Ls Ss :-
+    Ts = tk T Q _ _ :: Ts2,
+    ( T = tname "link" -> strings Ts2 "a library" Ts3 L1, linked L P Ts3 Ts1 L2 Ss, append L1 L2 Ls
+    ; T = tname "source" ->
+        ( L = "rust" -> fault P "extern rust has no source: name the file after the word rust" ; true ), strings Ts2 "a source file" Ts4 S1, linked L P Ts4 Ts1 Ls S2, append S1 S2 Ss
+    ; T = tpun "{" -> Ls = nil, Ss = nil, Ts1 = Ts2
+    ; token_text T X, fault Q ("extern: expected link, source or '{', found '" ^ X ^ "'") ).
+
+-- block_entries Entry Place: the declarations up to the }. Entry Word Private Place Tokens reads one
+private type block_entries  (string -> int -> string -> list token -> state -> state -> o) -> string -> list token -> list token -> state -> state -> o.
+block_entries E P Ts Ts1 S0 S :-
+    Ts = tk T Q _ _ :: Ts2,
+    ( T = teof -> fault P "the extern block that begins here has no '}'"
+    ; T = tpun "}" -> S = S0, ( Ts2 = tk tend _ _ _ :: Ts3 -> Ts1 = Ts3 ; Ts1 = Ts2 )
+    ; ( T = tname "private", Ts2 = tk T1 Q1 _ _ :: Ts4 -> Pr = 1 ; Pr = 0, T1 = T, Q1 = Q, Ts4 = Ts2 ),
+      ( T1 = tname K, memb K ["type", "func", "kind"] -> true
+      ; not (closes Ts4) -> fault P "the extern block that begins here has no '}'"
+      ; token_text T1 X, fault Q1 ("an extern block contains kind, type and func declarations, not '" ^ X ^ "'") ),
+      until_block_end P Ts4 Is Ts5, E K Pr Q1 Is S0 S1, block_entries E P Ts5 Ts1 S1 S ).
+private type closes  list token -> o.
+closes (tk T _ _ _ :: Ts) :- ( T = tpun "}" -> true ; closes Ts ).
+private type until_block_end  string -> list token -> list token -> list token -> o.
+until_block_end P (X :: Ts) Is Ts1 :-
+    X = tk T _ _ _, ( T = teof -> fault P "the extern block that begins here has no '}'" ; T = tend -> Is = [X], Ts1 = Ts ; Is = X :: Is1, until_block_end P Ts Is1 Ts1 ).
+
+-- entry Word Place Tokens Names Modes Det Type: what type and func say; Det is "" if nothing is said
+private type entry  string -> string -> list token -> list string -> list string -> string -> list token -> o.
+entry K P Is Ns Ms D Is3 :-
+    names Is Ns Is1, Ns = F :: _,
+    ( Is1 = tk (tpun "(") _ _ _ :: Is4, Is4 = tk (tname W) _ _ _ :: tk (tpun U) _ _ _ :: _, memb W ["in", "out", "free"], (U = "," ; U = ")") ->
+        ( K = "func" -> fault P ("the modes of function " ^ F ^ " are known: only predicates (type) state them") ; true ), modes_read Is4 Is2 Ms
+    ; Is2 = Is1, Ms = nil ),
+    ( Is2 = tk (tname D1) _ _ _ :: Is5, memb D1 ["det", "semidet", "multi", "nondet", "cc_multi", "cc_nondet", "erroneous", "failure"], not (Is5 = tk (tname "->") _ _ _ :: _) -> D = D1, Is3 = Is5
+    ; D = "", Is3 = Is2 ).
+private type modes_read  list token -> list token -> list string -> o.
+modes_read (tk T P _ _ :: Ts) Ts1 Ms :-
+    ( T = tpun ")" -> Ts1 = Ts, Ms = nil
+    ; T = tname W, memb W ["in", "out", "free"] -> ( Ts = tk (tpun ",") _ _ _ :: Ts2 -> true ; Ts2 = Ts ), Ms = W :: Ms1, modes_read Ts2 Ts1 Ms1
+    ; token_text T X, fault P ("expected in, out or free, found '" ^ X ^ "'") ).
+private func at_most_one  string -> string.
+at_most_one(D) = X :- ( memb D ["", "det", "semidet"] -> X = D ; X = "" ).
+
+-- the types of the arguments, with the result of a function
+private type argument_types  string -> string -> string -> list token -> state -> list ty -> ty -> o.
+argument_types M K P Is S0 Ts R :- S0 = st _ _ _ (bk As _ _ _) _, read_here M S0 _ Is _ X, type_of As X T, arrows T Ts R, ( R = tc "o" nil, K = "func" -> fault P "the type of a function ends in o: declare a predicate with 'type' instead" ; not (R = tc "o" nil), K = "type" -> fault P "the type of a predicate must end in o; declare a function with 'func'" ; true ).
+private type all_in  list ty -> list string -> o.
+all_in Ts Ms :- map (_\ W\ W = "in") Ts Ms.
+
+private type called  string -> string -> int -> string -> int -> string -> list token -> state -> state -> o.
+called M L N K Pr P Is S0 S :-
+    ( K = "kind" ->
+        ( L = "rust" -> fault P "Rust gets and gives int and real: a kind cannot be declared here" ; true ),
+        ( Is = tk (tname N0) _ _ _ :: tk (tname "=") _ _ _ :: tk (tstr C) _ _ _ :: Is1, ( Is1 = [tk (tname "free") _ _ _, tk (tstr F) _ _ _, _] ; Is1 = [_], F = "" ) -> plain N0 N1
+        ; fault P "a kind in an extern block needs its C type: kind name = \"type *\"." ),
+        note ("$kind " ^ N1) M [st C P, st F P] P S0 S1, note "$kinds" N1 nil P S1 S2, named_kind "kind names" M N1 nil P S2 S
+    ; symbol_of P Is Js Code0, entry K P Js Ns Ms0 D Ks, Ns = F1 :: Ns1,
+      ( not (Code0 = ""), not (Ns1 = nil) -> fault P "C code can be given for one name at a time" ; true ),
+      ( not (D = ""), K = "func" -> fault P ("the determinism of function " ^ F1 ^ " is known: only predicates (type) state it")
+      ; at_most_one(D) = D -> true ; fault P ("C code gives at most one solution: " ^ F1 ^ " is det or semidet") ),
+      argument_types M K P Ks S0 Ts R, ( Ms0 = nil -> all_in Ts Ms1 ; Ms1 = Ms0 ), ( K = "func" -> append Ms1 ["out"] Ms ; Ms = Ms1 ), length Ms Ar,
+      ( K = "func", (R = tc "int" nil ; R = tc "real" nil) -> D2 = "det" ; D2 = D ),
+      foldl (called_one M L N K Pr P Ks Ms D2 Code0 Ar) Ns S0 S ).
+private type called_one  string -> string -> int -> string -> int -> string -> list token -> list string -> string -> string -> int -> string -> state -> state -> o.
+called_one M L N K Pr P Ks Ms D Code0 Ar F S0 S :-
+    S0 = st _ _ _ _ I, ( Code0 = "" -> Code = F ; Code = Code0 ),
+    ( L = "rust" -> Sym = "edoxa_rust_" ^ M ^ "_" ^ F ^ "_" ^ int_to_string Ar ; Sym = "edoxa_x_" ^ M ^ "_" ^ int_to_string I ),
+    typed M K P Pr Sym (tk (tname F) P 1 0 :: Ks) S0 S3, with_modes F Ms D S3 S1, note ("$calls " ^ Sym) Code [nu (int_to_string N) P, string_tms Ms, st D P] P S1 S.
+
+private type exported  string -> string -> int -> string -> list token -> state -> state -> o.
+exported M K Pr P Is S0 S :-
+    ( K = "kind" -> fault P "Rust gets and gives int and real: a kind cannot be declared here" ; true ),
+    symbol_of P Is Js Code, ( Code = "" -> true ; fault P "what is exported is defined by clauses, not by code" ),
+    entry K P Js Ns Ms0 D0 Ks, Ns = F1 :: _, ( at_most_one(D0) = D0 -> true ; fault P ("Rust gets at most one solution: " ^ F1 ^ " is exported as det or semidet") ),
+    ( memb "free" Ms0 -> fault P (F1 ^ ": the mode of an argument that is exported is in or out") ; true ),
+    argument_types M K P Ks S0 Ts _, length Ts N0, length Ms0 Nm, ( Ms0 = nil -> all_in Ts Ms1 ; Nm = N0 -> Ms1 = Ms0 ; fault P (F1 ^ ": " ^ int_to_string Nm ^ " modes for " ^ int_to_string N0 ^ " arguments") ),
+    ( K = "func" -> append Ms1 ["out"] Ms, ( D0 = "" -> D = "det" ; D = D0 ) ; Ms = Ms1, ( D0 = "" -> D = "semidet" ; D = D0 ) ),
+    foldl (F\ A\ B\ ( typed M K P Pr "" (tk (tname F) P 1 0 :: Ks) A A1, note "$exports" F [string_tms Ms, st D P, nu (int_to_string N0) P, st K P, st M P] P A1 B )) Ns S0 S.
+
+-- (in, out) and det, which the core compiler does not use
+private type without_modes  list token -> list token -> o.
+without_modes Ts Ts1 :-
+    ( Ts = tk (tpun "(") _ _ _ :: tk (tname W) _ _ _ :: Ts2, (W = "in" ; W = "out" ; W = "free") -> behind_paren Ts2 Ts3, without_modes Ts3 Ts1
+    ; Ts = tk (tname W) _ _ _ :: Ts2, memb W ["det", "semidet", "multi", "nondet", "cc_multi", "cc_nondet", "erroneous", "failure"] -> Ts1 = Ts2
+    ; Ts1 = Ts ).
+private type behind_paren  list token -> list token -> o.
+behind_paren (tk T _ _ _ :: Ts) Ts1 :- ( T = tpun ")" -> Ts1 = Ts ; behind_paren Ts Ts1 ).
+
+-- ---------------------------------------------------------------------------
+-- Declarations of names
+
+private type typed  string -> string -> string -> int -> string -> list token -> state -> state -> o.
+typed M K P Priv Sym Is S0 S :-
+    names Is Ns Is1, without_modes Is1 Is2, read_here M S0 S1 Is2 _ X,
+    S0 = st _ _ _ (bk As _ _ _) _, type_of As X T, arrows T Ts R,
+    ( K = "func" -> So = fn ; R = tc "o" nil -> So = pred ; So = ctor ),
+    foldl (N\ A\ B\ declare M N So Ts R Priv Sym P A B) Ns S1 S2,
+    ( Sym = "" -> S = S2 ; entry K P Is _ Ms De _, foldl (F\ A3\ B3\ with_modes F Ms De A3 B3) Ns S2 S ).
+-- what is not said: the arguments are in, and a predicate is semidet
+private type with_modes  string -> list string -> string -> state -> state -> o.
+with_modes F Ms De (st Ds Cs Is As I) (st Ds1 Cs Is As I) :-
+    get_map F Ds (dc _ Id So Ts _ _ _ _ _ :: _),
+    ( Ms = nil -> map (_\ L\ L = "i") Ts Ls0, ( So = fn -> append Ls0 ["o"] Ls ; Ls = Ls0 ) ; map (W\ L1\ ( W = "out" -> L1 = "o" ; L1 = "i" )) Ms Ls ),
+    ( not (De = "") -> D1 = De ; So = fn -> D1 = "det" ; D1 = "semidet" ),
+    put_map ("modes " ^ Id) [dc D1 (concat Ls) pred nil (tc "o" nil) "" 0 0 ""] Ds Ds1.
+
+private type declare  string -> string -> sort -> list ty -> ty -> int -> string -> string -> state -> state -> o.
+declare M N So Ts R Priv Sym P (st Ds Cs Is As I) (st Ds1 Cs Is As (I + 1)) :-
+    length Ts Ar,
+    D = dc N (M ^ "." ^ N ^ "/" ^ int_to_string Ar ^ "." ^ int_to_string I) So Ts R M Priv Ix Sym,
+    ( So = ctor -> ( R = tc K _ -> true ; fault P "a constructor must belong to a kind" ), put_index M K Ds Ds2 Ix, put_more ("kind " ^ K) D Ds2 Ds0
+    ; Ix = 0, Ds0 = Ds ),
+    D = dc _ Id _ _ _ _ _ _ _, put_more ("place " ^ Id) (dc P "" fn nil (tc "o" nil) M 0 0 "") Ds0 Ds4, put_more N D Ds4 Ds1.
+
+-- The constructors of an incomparable kind count from here
+func incomparable_index  int.
+incomparable_index = 1073741824.
+
+-- The number of constructors that a kind has so far stands in a declaration of its own, under "constructors of k"
+private type put_index  string -> string -> map string (list decl) -> map string (list decl) -> int -> o.
+put_index M K Ds Ds1 Ix :-
+    Key = "constructors of " ^ M ^ "." ^ K,
+    ( get_map Key Ds (dc _ _ _ _ _ _ _ I0 _ :: _) -> Ix = I0 ; get_map ("incomparable " ^ M ^ "." ^ K) Ds _ -> Ix = incomparable_index ; Ix = 0 ),
+    put_map Key [dc Key Key ctor nil (tc K nil) M 1 (Ix + 1) ""] Ds Ds1.
+
+type arrows  ty -> list ty -> ty -> o.
+arrows T Ts R :- ( T = tc "->" [A, B] -> Ts = A :: Ts1, arrows B Ts1 R ; Ts = nil, R = T ).
+
+private type type_of  list abbr -> tm -> ty -> o.
+type_of As X T :-
+    ( X = va V _ -> T = tv V
+    ; X = fu N0 Xs P ->
+        plain N0 N, map (Y\ U\ type_of As Y U) Xs Ts,
+        ( abbr_of As N Vs B -> ( same_length Vs Ts -> bind_vars Vs Ts B T ; fault P ("wrong number of types for " ^ N) )
+        ; T = tc (own_name N) Ts )
+    ; fault (place X) "a type was expected" ).
+
+-- schedules.task is the kind task
+private func own_name  string -> string.
+own_name(N) = R :- ( string_index "." N I, size(N) > 1 -> R = own_name(substring N (I + 1) (size(N) - I - 1)) ; R = N ).
+
+private type abbr_of  list abbr -> string -> list string -> ty -> o.
+abbr_of (ab M Ws C :: As) N Vs B :- ( N = M -> Vs = Ws, B = C ; abbr_of As N Vs B ).
+
+type same_length  list A -> list B -> o.
+same_length L M :- ( L = _ :: L1 -> M = _ :: M1, same_length L1 M1 ; M = nil ).
+
+-- bind_vars Vs Ts T U: U is T with the types Ts for the variables Vs
+type bind_vars  list string -> list ty -> ty -> ty -> o.
+bind_vars Vs Ts T U :-
+    ( T = tc K As -> map (A\ B\ bind_vars Vs Ts A B) As Bs, U = tc K Bs ; T = tv V, var_type Vs Ts V U ).
+private type var_type  list string -> list ty -> string -> ty -> o.
+var_type Vs Ts V U :-
+    ( Vs = W :: Vs1, Ts = T :: Ts1 -> ( V = W -> U = T ; var_type Vs1 Ts1 V U ) ; U = tv V ).
+
+private type abbreviation  string -> string -> list token -> state -> state -> o.
+abbreviation M P Is S0 (st Ds1 Cs Im (bk (ab N Vs T :: As) Mm U Bl) I) :-
+    ( Is = tk (tpun "(") _ _ _ :: Is0 -> names Is0 Ns Is1, parameters Is1 Is3 Vs, expect ")" Is3 Is2
+    ; names Is Ns Is1, parameters Is1 Is2 Vs ),
+    ( Ns = [N] -> true ; fault P "typeabbrev name type. was expected" ),
+    read_here M S0 (st Ds Cs Im (bk As Mm U Bl) I) Is2 _ X, type_of As X T, put_more "abbreviation names" (dc N "" fn nil (tc "o" nil) M 0 0 P) Ds Ds1.
+private type parameters  list token -> list token -> list string -> o.
+parameters Ts Ts1 Vs :- ( Ts = tk (tvar V) _ _ _ :: Ts2 -> Vs = V :: Vs1, parameters Ts2 Ts1 Vs1 ; Vs = nil, Ts1 = Ts ).
+
+-- ---------------------------------------------------------------------------
+-- kind k type.   kind k ::= c1 | c2 T.   kind k A : type -> type ::= ...
+
+private type kinds  string -> string -> int -> list token -> state -> state -> o.
+kinds M P Priv Is S0 S :-
+    ( has_alternatives Is ->
+        read_here M S0 S1 Is _ X,
+        ( X = fu "::=" [H, B] _ -> true ; fault P "kind k ::= c1 | c2 T. was expected" ),
+        ( H = fu ":" [H1, Sk] _ -> true ; H1 = H, Sk = fu "type" nil P ),
+        ( H1 = fu K0 Ps _ -> plain K0 K ; fault P "the name of the kind is missing" ), length Ps Np, kind_arity Sk Na,
+        ( (H1 = H ; Na = Np) -> true
+        ; ( Np = 1 -> Sp = "" ; Sp = "s" ), fault P (format "kind %s has %d parameter%s, so its kind is %s, not %s" [s K, i Np, s Sp, s (kind_text Np), s (kind_text Na)]) ),
+        map (Y\ U\ type_of nil Y U) Ps Ts,
+        named_kind "kind names" M K Ts P S1 S2, alternatives B Bs, foldl (A\ T0\ T1\ alternative M Priv (tc K Ts) A T0 T1) Bs S2 S
+    ; names Is Ns Is2, ( Is2 = [_] -> Nb = 0 ; read_here M S0 _ Is2 _ Y2, kind_arity Y2 Nb ), from_one Nb Vs, map (V\ U\ U = tv V) Vs Us,
+      foldl (N\ A\ B\ named_kind "kind names" M N Us P A B) Ns S0 S ).
+-- the kinds and the abbreviations that a module declares: under "kind names" and "abbreviation names"
+private type named_kind  string -> string -> string -> list ty -> string -> state -> state -> o.
+named_kind W M K Ts P (st Ds Cs Is As I) (st Ds1 Cs Is As I) :- put_more W (dc K "" fn Ts (tc "o" nil) M 0 0 P) Ds Ds1.
+private type from_one  int -> list string -> o.
+from_one N Vs :- ( N = 0 -> Vs = nil ; Vs = int_to_string N :: Vs1, from_one (N - 1) Vs1 ).
+private type kind_arity  tm -> int -> o.
+kind_arity X N :- ( X = fu "->" [_, Y] _ -> kind_arity Y N1, N = N1 + 1 ; N = 0 ).
+private func kind_text  int -> string.
+kind_text N = ( if N = 0 then "type" else "type -> " ^ kind_text (N - 1) ).
+
+private type has_alternatives  list token -> o.
+has_alternatives (tk T _ _ _ :: Ts) :- ( T = tname "::=" -> true ; has_alternatives Ts ).
+
+private type alternatives  tm -> list tm -> o.
+alternatives X Xs :- ( X = fu "|" [A, B] _ -> Xs = A :: Xs1, alternatives B Xs1 ; Xs = [X] ).
+
+private type alternative  string -> int -> ty -> tm -> state -> state -> o.
+alternative M Priv R X S0 S :-
+    S0 = st _ _ _ (bk As _ _ _) _,
+    ( X = fu C0 Xs P -> plain C0 C, map (Y\ T\ type_of As Y T) Xs Ts, declare M C ctor Ts R Priv "" P S0 S
+    ; fault (place X) "a constructor was expected" ).
+
+-- ---------------------------------------------------------------------------
+-- Clauses
+
+private type clause_of  tm -> string -> clause -> o.
+clause_of X P C :-
+    ( X = fu ":-" [H, B] _ -> true ; X = fu "-->" _ _ -> grammar X H B ; H = X, B = fu "true" nil P ),
+    ( H = fu "=" [F, R] _ -> ( F = fu N0 As _ -> plain N0 N, C = eqn N As R B P ; fault P "the head of a clause was expected" )
+    ; H = fu N0 As _, plain N0 N, not (N = "$call"), not (N = "\\") -> C = cl N As B P
+    ; fault P "the head of a clause was expected" ).
+
+private type add_clause  string -> clause -> state -> state -> o.
+add_clause M C (st Ds Cs Is As I) (st Ds Cs1 Is As I) :-
+    ( C = cl N Xs _ _ -> So = pred ; C = eqn N Xs _ _ _, So = fn ),
+    length Xs Ar, clause_key M N So Ar K, put_more K C Cs Cs1.
+
+-- H --> B threads a list through B, as in Prolog
+private type grammar  tm -> tm -> tm -> o.
+grammar (fu _ [H, B] P) H1 G :-
+    ( H = fu N As Q -> append As [va "S'0" P, va "S'1" P] As1, H1 = fu N As1 Q ; fault P "the head of a grammar rule was expected" ),
+    rule_body B (va "S'0" P) (va "S'1" P) "S'" G.
+
+private type rule_body  tm -> tm -> tm -> string -> tm -> o.
+rule_body B A Z V G :-
+    ( B = fu "{}" [G0] P -> G = fu "," [G0, fu "=" [A, Z] P] P
+    ; B = fu "," [X, Y] P -> M = va (V ^ "a") P, rule_body X A M (V ^ "l") G1, rule_body Y M Z (V ^ "r") G2, G = fu "," [G1, G2] P
+    ; B = fu ";" [X, Y] P -> rule_body X A Z (V ^ "l") G1, rule_body Y A Z (V ^ "r") G2, G = fu ";" [G1, G2] P
+    ; B = fu "->" [X, Y] P -> M = va (V ^ "a") P, rule_body X A M (V ^ "l") G1, rule_body Y M Z (V ^ "r") G2, G = fu "->" [G1, G2] P
+    ; B = fu "not" [X] P -> rule_body X A (va (V ^ "n") P) (V ^ "l") G1, G = fu "," [fu "not" [G1] P, fu "=" [A, Z] P] P
+    ; (B = fu "nil" _ P ; B = fu "::" _ P) -> terminals B Z L, G = fu "=" [A, L] P
+    ; B = fu N As P -> append As [A, Z] As1, G = fu N As1 P
+    ; fault (place B) "this cannot stand in a grammar rule" ).
+private type terminals  tm -> tm -> tm -> o.
+terminals B Z L :- ( B = fu "::" [X, Y] P -> terminals Y Z L1, L = fu "::" [X, L1] P ; L = Z ).

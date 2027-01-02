@@ -1,0 +1,64 @@
+-- edc_bounds: the bounds of rcons, rtail, rtest, cut and inverse that are written out must be right:
+-- rcons [A, B] M has -1 =< A =< B =< 1. What + - * / make of numbers that are written is known as well.
+module edc_bounds.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_declared, edc_once.
+
+private kind frac ::= fr int int.                            -- the second one is above 0
+private func common  int -> int -> int.
+common(A, B) = ( if B = 0 then A else common(B, A mod B) ).
+private type made  int -> int -> frac -> o.                  -- not if it is too long for a product of two to fit an int
+made N D (fr N2 D2) :-
+    not (D = 0), G = common(abs N, abs D), ( D < 0 -> G1 = ~ G ; G1 = G ), N2 = N div G1, D2 = D div G1, abs N2 < 1000000000, D2 < 1000000000.
+private func frac_text  frac -> string.
+frac_text(fr N D) = ( if D = 1 then int_to_string N else concat [int_to_string N, "/", int_to_string D] ).
+private type below, not_above  frac -> frac -> o.
+below (fr N D) (fr N1 D1) :- N * D1 < N1 * D.
+not_above (fr N D) (fr N1 D1) :- N * D1 =< N1 * D.
+
+-- the values that are known: of the variables f'N, which are the results of calls in a term
+private type value  map string frac -> ex -> frac -> o.
+value K E X :- ( E = xi N -> string_to_int N I, made I 1 X ; E = xv V, get_map V K X ).
+private type computed  decl -> list ex -> map string frac -> map string frac -> o.
+computed (dc F _ _ _ _ M _ _ Sym) Es K K1 :-
+    ( rev Es (xv V :: Rs), string_index "f'" V 0, rev Rs As, result F M Sym As K X -> put_map V X K K1 ; K1 = K ).
+private type result  string -> string -> string -> list ex -> map string frac -> frac -> o.
+result F M Sym As K X :-
+    ( M = "rationals", F = "decimal", As = [xs S, xi T] -> string_to_int T E, size S < 10, E > ~ 10, E < 10, ( S = "" -> N = 0 ; string_to_int S N ), scaled N 1 E X
+    ; M = "rationals", F = "whole", As = [A] -> value K A X
+    ; As = [A1] -> memb Sym ["edoxa_rat_neg", "edoxa_int_neg"], value K A1 (fr N1 D1), made (~ N1) D1 X
+    ; As = [B, C], value K B (fr N2 D2), value K C (fr N3 D3),
+      ( memb Sym ["edoxa_rat_of_ints", "edoxa_rat_div"] -> made (N2 * D3) (D2 * N3) X
+      ; memb Sym ["edoxa_rat_mul", "edoxa_int_mul"] -> made (N2 * N3) (D2 * D3) X
+      ; memb Sym ["edoxa_rat_add", "edoxa_int_add"] -> made (N2 * D3 + N3 * D2) (D2 * D3) X
+      ; memb Sym ["edoxa_rat_sub", "edoxa_int_sub"], made (N2 * D3 - N3 * D2) (D2 * D3) X ) ).
+private type scaled  int -> int -> int -> frac -> o.
+scaled N D E X :- ( E > 0 -> made (N * 10) D (fr N1 D1), scaled N1 D1 (E - 1) X ; E < 0 -> made N (D * 10) (fr N2 D2), scaled N2 D2 (E + 1) X ; made N D X ).
+
+private type elements  ex -> list ex -> o.
+elements (xa (dc F _ ctor _ _ _ _ _ _) As _) Es :- ( F = "nil" -> Es = nil ; F = "::", As = [X, L], Es = X :: Es1, elements L Es1 ).
+
+private type looked  decl -> list ex -> string -> map string frac -> o.
+looked (dc F _ _ _ _ M _ _ _) Es P K :-
+    ( F = "rtest", memb M ["creals", "precise_reals", "lrt"], Es = A :: B :: _ ->
+        ( value K A X, value K B Y, not (below X Y) -> ( X = Y -> O = " = " ; O = " > " ), wrong_here P (concat ["rtest: the first bound must be below the second, but ", frac_text X, O, frac_text Y]) ; true )
+    ; M = "creals", memb F ["rcons", "rtail", "cut", "inverse"], Es = L :: _, elements L Xs ->
+        ( Xs = [A1, B1] ->
+            ( value K A1 X1 -> Ta = frac_text X1, Ka = 1 ; Ta = "A", Ka = 0 ), ( value K B1 Y1 -> Tb = frac_text Y1, Kb = 1 ; Tb = "B", Kb = 0 ),
+            ( memb F ["rcons", "rtail"] -> Unit = 1 ; Unit = 0 ), One = fr 1 1, Least = fr (~ 1) 1, ( F = "rcons" -> O1 = "=<" ; O1 = "<" ),
+            ( ( Ka = 1, Kb = 1, ( F = "rcons" -> not (not_above X1 Y1) ; not (below X1 Y1) ) -> true
+              ; Unit = 1, Ka = 1, not (not_above Least X1, not_above X1 One) -> true ; Unit = 1, Kb = 1, not (not_above Least Y1, not_above Y1 One) ) ->
+                ( Unit = 1 -> S1 = "-1 =< ", S2 = " =< 1" ; S1 = "", S2 = "" ), wrong_here P (concat [F, ": an interval is [A, B] with ", S1, "A ", O1, " B", S2, ", not [", Ta, ", ", Tb, "]"])
+            ; true )
+        ; length Xs N, wrong_here P (concat [F, ": an interval is [A, B], not a list of ", int_to_string N]) )
+    ; true ).
+
+private type seen_goal  gl -> map string frac -> map string frac -> o.
+seen_goal G K K1 :-
+    ( G = gcall D Es P -> looked D Es P K, foldl seen_ex Es K K2, computed D Es K2 K1 ; parts_of G Es1 Gs, foldl seen_ex Es1 K K3, foldl seen_goal Gs K3 K1 ).
+private type seen_ex  ex -> map string frac -> map string frac -> o.
+seen_ex E K K1 :-
+    ( E = xl _ _ G -> seen_goal G K K1 ; E = xa D Es P, not (D = dc _ _ ctor _ _ _ _ _ _) -> looked D Es P K, foldl seen_ex Es K K1 ; E = xa _ Es1 _ -> foldl seen_ex Es1 K K1 ; K1 = K ).
+
+-- bounds Declarations Clauses: of the own modules
+type bounds  map string (list decl) -> list typed_clause -> o.
+bounds Ds Ts :- ( get_map "library precise_reals" Ds _ -> each (C\ ( C = tcl _ G _, empty_map E, seen_goal G E _ )) Ts ; true ).

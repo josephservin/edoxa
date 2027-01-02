@@ -1,0 +1,424 @@
+-- edc_explain: explain G P proves G and gives the proof as a term (kind proof of lib/proofs.edoxa). For a predicate p
+-- there is p$why, with the proof as a last argument, and in front a closure that gives proofs for each closure that p
+-- takes. From
+--
+--   liable X :- damaged X T, not (excused X T).
+--
+-- comes
+--
+--   liable$why X W :- damaged$why X T P1, not (excused X T),
+--                     W = step (liable X) "tort.edoxa:12" [P1, absent (excused X T)].
+--
+-- explain_not G R says why G fails. p$try has for each clause of p one that says why this clause does not prove the goal,
+-- and p$not collects them. Of a body g1, ..., gn there is a closure of levels: level I 1 R is g1, ..., gI, why gI+1 fails.
+--
+-- The clauses are made when something needs them (edc.edoxa asks for those of p$why as for those of any other predicate).
+module edc_explain.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_once.
+
+-- wcx Declarations Module Quiet Current Scope: where a goal stands. Quiet 1: in a clause of the library, whose own steps
+-- are not shown. Current: the predicate. Scope: closures of the clause, and the variables with those that give proofs
+private kind wcx ::= wcx (map string (list decl)) string int string (list (pair string string)).
+-- a part of a list of proofs: a proof, or a list of some
+private kind part ::= one ex | many ex.
+
+private func suffix_of  string -> string.
+suffix_of(F) = S :- ( string_index "$" F I -> S = substring F I (size F - I) ; S = "" ).
+private func base_of  string -> string.
+base_of(F) = B :- ( string_index "$" F I -> B = substring F 0 I ; B = F ).
+
+private type pred_type  ty -> o.
+pred_type T :- ( T = tc "->" [_, U] -> pred_type U ; T = tc "o" nil ).
+private func closures  list ty -> list ty.
+closures(Ts) = Us :- filter pred_type Ts Us.
+
+-- p and a suffix: a predicate that this module makes. Its index is the number of closures in front
+func derived  decl -> string -> decl.
+derived(D, S) = dc (F ^ S) (Id ^ S) pred Ts1 (tc "o" nil) M 0 N "" :-
+    D = dc F Id _ Ts _ M _ _ _, Cs = closures Ts, length Cs N0, P = tc "proof" nil,
+    ( S = "$why" -> append Cs Ts As, append As [P] Ts1, N = N0 ; (S = "$rule" ; S = "$theory") -> N = 0, Ts1 = [tc "clause" nil] ; N = 0, ( S = "$not" ; S = "$try" ), append Ts [tc "int" nil, P] Ts1 ).
+
+-- the predicate from which D is made, and the suffix
+type made_from  map string (list decl) -> decl -> decl -> string -> o.
+made_from Ds (dc F Id _ _ _ _ _ _ _) B S :-
+    S = suffix_of F, memb S ["$why", "$not", "$try", "$rule", "$theory"], get_map (base_of F) Ds L, Id1 = base_of Id, B = dc _ Id1 _ _ _ _ _ _ _, memb B L.
+
+private type of_proofs  map string (list decl) -> string -> decl -> o.
+of_proofs Ds F D :- get_map F Ds L, D = dc _ _ _ _ _ "proofs" _ _ _, memb D L.
+private type proof_term  wcx -> string -> list ex -> ex -> o.
+proof_term (wcx Ds _ _ _ _) F Es (xa D Es "") :- of_proofs Ds F D.
+private func named_goal  string -> list ex -> ex.
+named_goal(F, Es) = xa (dc F "" ctor nil (tc "call" nil) "proofs" 0 0 "") Es "".
+func ex_list  list ex -> ex.
+ex_list(Es) = L :- ( Es = E :: Es1 -> L = xa (dc "::" "" ctor nil (tc "list" nil) "builtin" 0 1 "") [E, ex_list Es1] "" ; L = xa (dc "nil" "" ctor nil (tc "list" nil) "builtin" 0 0 "") nil "" ).
+
+private func all_of  list gl -> gl.
+all_of(Gs) = G :- ( Gs = nil -> G = gtrue ; Gs = [X] -> G = X ; Gs = X1 :: Gs1, G = gand X1 (all_of Gs1) ).
+
+type is_library  map string (list decl) -> string -> o.
+is_library Ds M :- get_map ("library " ^ M) Ds _.
+
+-- does an explanation look into the clauses of D?
+private type open  wcx -> decl -> o.
+open (wcx Ds _ _ _ _) (dc F _ pred _ _ M _ _ "") :-
+    not (memb (suffix_of F) ["$why", "$not", "$try"]),
+    not (get_map "$table" Ds Ts, memb (dc F _ _ _ _ M _ _ _) Ts),
+    ( is_library Ds M -> get_map "$explained" Ds Ls, memb (dc F _ _ _ _ M _ _ _) Ls ; true ).
+
+-- ---------------------------------------------------------------------------
+-- Goals that say nothing: equations, functions, comparisons, output
+
+private type function_call  gl -> o.
+function_call G :- ( G = gcall (dc _ _ fn _ _ _ _ _ _) _ _ -> true ; G = gap _ _ _ ).
+private type silent  gl -> o.
+silent G :-
+    ( G = gcall (dc F _ So Ts _ M _ _ _) _ _ -> ( So = fn -> true ; suffix_of F = "$not" -> true ; M = "builtin", closures Ts = nil )
+    ; not (G = gho _ _), not (G = gsel _) ).
+private type telling  gl -> o.
+telling G :- ( G = gsel _ -> true ; parts_of G _ Gs, ( Gs = nil -> not (silent G) ; some_telling Gs ) ).
+private type some_telling  list gl -> o.
+some_telling (G :: Gs) :- ( telling G -> true ; some_telling Gs ).
+
+-- ---------------------------------------------------------------------------
+-- Goals as terms. p (f X) is f(X, V), p(V) by now, and is shown as it was written: known has f X for V
+
+typeabbrev known (list (pair string ex)).
+
+private type shown_ex  known -> ex -> ex -> o.
+shown_ex S E E1 :-
+    ( E = xv V -> ( memb (pr V X) S -> E1 = X ; E1 = E )
+    ; E = xa D Es P, Es = _ :: _ -> map (shown_ex S) Es Es1, E1 = xa D Es1 P
+    ; E1 = E ).
+
+type last_of  list A -> list A -> A -> o.
+last_of Xs Ys Z :- ( Xs = [X] -> Ys = nil, Z = X ; Xs = X1 :: Xs1, Ys = X1 :: Ys1, last_of Xs1 Ys1 Z ).
+
+private func chained  string -> list ex -> list ex.
+chained(Op, Es) = Rs :- ( Es = E :: Es1, Es1 = _ :: _ -> chained(Op, Es1) = [R], Rs = [named_goal Op [E, R]] ; Rs = Es ).
+private func or_true  list ex -> ex.
+or_true(Ts) = T :- ( Ts = [T0] -> T = T0 ; T = named_goal "true" nil ).
+
+private type conjuncts_of  gl -> list gl -> list gl -> o.
+conjuncts_of G Gs Rest :- ( G = gand A B -> conjuncts_of A Gs Gs1, conjuncts_of B Gs1 Rest ; Gs = G :: Rest ).
+type disjuncts_of  gl -> list gl -> list gl -> o.
+disjuncts_of G Gs Rest :- ( G = gor A B -> disjuncts_of A Gs Gs1, disjuncts_of B Gs1 Rest ; Gs = G :: Rest ).
+
+-- as_term Goal Known Known1 Term: Term is [] if there is nothing to show
+private type as_term  gl -> known -> known -> list ex -> o.
+as_term G S S1 Ts :-
+    ( G = gfail -> S1 = S, Ts = [named_goal "fail" nil]
+    ; (G = geq A B, O = "=" ; G = gid A B, O = "==") -> S1 = S, map (shown_ex S) [A, B] Es, Ts = [named_goal O Es]
+    ; function_call G ->
+        ( G = gcall (dc F _ _ _ _ _ _ _ _) Es1 _ -> true ; G = gap E Es0 R, append (E :: Es0) [R] Es1, F = "call" ),
+        last_of Es1 As V, map (shown_ex S) As As1, T = named_goal F As1,
+        ( V = xv Vn, string_index "f'" Vn 0 -> S1 = pr Vn T :: S, Ts = nil ; S1 = S, shown_ex S V V1, Ts = [named_goal "=" [V1, T]] )
+    ; G = gcall (dc F1 _ _ _ _ _ _ N _) Es2 _ -> S1 = S, map (shown_ex S) Es2 Es3,
+        ( suffix_of F1 = "$why" -> last_of Es3 Es4 P, behind N Es4 Es5, Ts = [named_goal "explain" [named_goal (base_of F1) Es5, P]]
+        ; Ts = [named_goal F1 Es3] )
+    ; G = gho E1 Es6 -> S1 = S, map (shown_ex S) (E1 :: Es6) Es7, Ts = [named_goal "call" Es7]
+    ; G = gand _ _ -> conjuncts_of G Gs nil, as_terms Gs 0 S S1 Xs, Ts = chained "," Xs
+    ; G = gor _ _ -> disjuncts_of G Gs1 nil, as_terms Gs1 1 S S1 Xs1, Ts = chained ";" Xs1
+    ; G = gpar Gs2 -> as_terms Gs2 1 S S1 Xs2, Ts = chained "|" Xs2
+    ; G = gif Q gfail gtrue -> as_term Q S S1 T1, Ts = [named_goal "not" [or_true T1]]
+    ; G = gif Q1 gtrue gfail -> as_term Q1 S S1 T2, Ts = [named_goal "once" [or_true T2]]
+    ; G = gif Q2 A2 B2 ->
+        as_term Q2 S S2 T3, as_term A2 S2 S3 T4, T5 = named_goal "->" [or_true T3, or_true T4],
+        ( B2 = gfail -> S1 = S3, Ts = [T5] ; as_term B2 S3 S1 T6, Ts = [named_goal ";" [T5, or_true T6]] )
+    ; (G = gsome _ G1 ; G = gmake _ G1) -> as_term G1 S S1 Ts
+    ; G = gsel Bs -> branch_terms Bs S S1 Ys, Ts = chained "+" Ys
+    ; G = gnew _ _ -> S1 = S, Ts = [named_goal "pi ..." nil]
+    ; G = gass _ G2 _ -> as_term G2 S S1 T7, Ts = [named_goal "=>" [named_goal "..." nil, or_true T7]]
+    ; S1 = S, Ts = nil ).
+private type as_terms  list gl -> int -> known -> known -> list ex -> o.          -- All 1: what has nothing to show is true
+as_terms Gs All S S1 Ts :-
+    ( Gs = G :: Gs1 -> as_term G S S2 T, ( T = nil, All = 1 -> T1 = [named_goal "true" nil] ; T1 = T ), as_terms Gs1 All S2 S1 Ts1, append T1 Ts1 Ts ; S1 = S, Ts = nil ).
+private func guard_term  branch -> known -> ex.
+guard_term(B, S) = T :-
+    B = br K C M _, map (shown_ex S) [C, M] Es, Es = [_, M1],
+    ( K = 0 -> T = named_goal "?" Es ; K = 1 -> T = named_goal "!" Es ; K = 3 -> T = named_goal "after" [M1] ; T = named_goal "tau" nil ).
+private type branch_terms  list branch -> known -> known -> list ex -> o.
+branch_terms Bs S S1 Ts :-
+    ( Bs = B :: Bs1 -> B = br _ _ _ G, T = guard_term B S, as_term G S S2 T1, chained(",", T :: T1) = [T2], branch_terms Bs1 S2 S1 Ts1, Ts = T2 :: Ts1 ; S1 = S, Ts = nil ).
+
+private func goal_term  gl -> ex.
+goal_term(G) = or_true Ts :- as_term G nil _ Ts.
+
+-- ---------------------------------------------------------------------------
+-- Goals with their proofs. New variables have the name W, which says where the goal stands in its clause, and
+-- letters behind it
+
+-- with_proofs Where W Goal Goal1 Parts: Goal1 is Goal, and gives the proofs Parts
+private type with_proofs  wcx -> string -> gl -> gl -> list part -> o.
+with_proofs Cx W G H Is :-
+    Cx = wcx Ds _ Quiet Cur Sc, V = xv W,
+    ( not (telling G) -> assumed_too Cx G H, Is = nil
+    ; G = gcall D Es P, open Cx D ->
+        why_call Cx W D Es V P C,
+        ( Quiet = 1, D = dc _ Cur _ Ts _ _ _ _ _, closures Ts = _ :: _ ->          -- map P (X :: L): the proofs of P for all elements
+            of_proofs Ds "parts" Dp, V1 = xv (W ^ "p"), H = gand C (gcall Dp [V, V1] P), Is = [many V1]
+        ; H = C, Is = [one V] )
+    ; G = gho E Es1, ( E = xv X -> memb (pr X _) Sc ; E = xl _ _ _ -> true ; E = xa (dc _ _ pred _ _ _ _ _ _) _ _ ) ->
+        length Es1 N, proving Cx (W ^ "c") E N E1, append Es1 [V] Es2, H = gho E1 Es2, Is = [many V]
+    ; G = gand A B -> with_proofs Cx (W ^ "l") A A1 Ia, with_proofs Cx (W ^ "r") B B1 Ib, H = gand A1 B1, append Ia Ib Is
+    ; G = gass As G1 S -> with_proofs Cx (W ^ "g") G1 G2 Is, more_assumed Cx S As As1, H = gass As1 G2 S
+    ; G = gsome Vs G3 -> with_proofs Cx W G3 G4 Is, H = gsome Vs G4
+    ; G = gmake Vs1 G5 -> with_proofs Cx W G5 G6 Is, H = gmake Vs1 G6
+    ; G = gif Q gfail gtrue -> assumed_too Cx G H, ( Quiet = 1 -> Is = nil ; proof_term Cx "absent" [goal_term Q] T, Is = [one T] )
+    ; G = gor _ _ -> disjuncts_of G Gs nil, proved_branches Cx W 1 Gs H, Is = [many V]
+    ; G = gif Q1 gtrue gfail -> with_proofs Cx W Q1 Q2 Is, H = gif Q2 gtrue gfail
+    ; G = gif Q3 A2 B2 ->
+        with_proofs Cx (W ^ "q") Q3 Q4 Iq, with_proofs Cx (W ^ "t") A2 A3 It, append Iq It Iqt,
+        ( Quiet = 0, telling Q3 -> proof_term Cx "absent" [goal_term Q3] T1, Ie0 = [one T1] ; Ie0 = nil ),
+        ( B2 = gfail -> B4 = gfail ; with_proofs Cx (W ^ "e") B2 B3 Ie1, append Ie0 Ie1 Ie, ending Cx (W ^ "f") B3 Ie V B4 ),
+        ending Cx (W ^ "u") A3 Iqt V A4, H = gif Q4 A4 B4, Is = [many V]
+    ; G = gsel Bs -> selected Cx W 1 Bs Bs1, H = gsel Bs1, Is = [many V]
+    ; assumed_too Cx G H, ( Quiet = 1 -> Is = nil ; proof_term Cx "given" [goal_term G] T2, Is = [one T2] ) ).
+
+private func numbered  string -> int -> string.
+numbered(W, I) = W ^ "b" ^ int_to_string I.
+private type proved_branches  wcx -> string -> int -> list gl -> gl -> o.
+proved_branches Cx W I (G :: Gs) H :-
+    ( G = gfail -> H1 = gfail ; W1 = numbered W I, with_proofs Cx W1 G G1 Is, ending Cx (W1 ^ "f") G1 Is (xv W) H1 ),
+    ( Gs = nil -> H = H1 ; H = gor H1 H2, proved_branches Cx W (I + 1) Gs H2 ).
+private type selected  wcx -> string -> int -> list branch -> list branch -> o.
+selected Cx W I Bs Bs1 :-
+    ( Bs = B :: Bs2 ->
+        B = br K C M G, W1 = numbered W I, with_proofs Cx W1 G G1 Is,
+        ( Cx = wcx _ _ 1 _ _ -> Is1 = Is ; proof_term Cx "given" [guard_term B nil] T, Is1 = one T :: Is ),
+        ending Cx (W1 ^ "f") G1 Is1 (xv W) G2, Bs1 = br K C M G2 :: Bs3, selected Cx W (I + 1) Bs2 Bs3
+    ; Bs1 = nil ).
+
+-- Goal, then V = the list of its proofs
+private type ending  wcx -> string -> gl -> list part -> ex -> gl -> o.
+ending Cx W G Is V H :- proofs_list Cx W Is L Gs, append Gs [geq V L] Gs1, H = all_of (G :: Gs1).
+
+-- the list, and the goals that join its parts
+private type proofs_list  wcx -> string -> list part -> ex -> list gl -> o.
+proofs_list Cx W Is L Gs :-
+    ( Is = nil -> L = ex_list nil, Gs = nil
+    ; Is = [many E] -> L = E, Gs = nil
+    ; Is = one E1 :: Is1 -> proofs_list Cx (W ^ "n") Is1 L1 Gs, L = xa (dc "::" "" ctor nil (tc "list" nil) "builtin" 0 1 "") [E1, L1] ""
+    ; Is = many E2 :: Is2, proofs_list Cx (W ^ "n") Is2 L2 Gs1,
+      Cx = wcx Ds _ _ _ _, of_proofs Ds "append_proofs" D, L = xv W, append Gs1 [gcall D [E2, L2, L] ""] Gs ).
+
+private type why_call  wcx -> string -> decl -> list ex -> ex -> string -> gl -> o.
+why_call Cx W D Es V P (gcall (derived(D, "$why")) Es1 P) :-
+    D = dc _ _ _ Ts _ _ _ _ _, proving_all Cx (W ^ "a") Ts Es Ps, append Ps Es Es0, append Es0 [V] Es1.
+private type proving_all  wcx -> string -> list ty -> list ex -> list ex -> o.
+proving_all Cx W Ts Es Ps :-
+    ( Ts = T :: Ts1, Es = E :: Es1 ->
+        ( pred_type T -> arrows T As _, length As N, proving Cx W E N E1, Ps = E1 :: Ps1 ; Ps = Ps1 ), proving_all Cx (W ^ "x") Ts1 Es1 Ps1
+    ; Ps = nil ).
+
+-- the closure E, which takes N arguments, as one that takes one more: the list of its proofs
+private type proving  wcx -> string -> ex -> int -> ex -> o.
+proving Cx W E N E1 :-
+    Cx = wcx _ _ _ _ Sc,
+    ( E = xv X, memb (pr X Y) Sc -> E1 = xv Y
+    ; E = xl 0 Vs G, length Vs N -> given_by Cx W Vs G E1
+    ; new_names W 1 N Vs1, map (V\ A\ A = xv V) Vs1 As,
+      ( E = xa D Es P, D = dc _ _ pred _ _ _ _ _ _ -> append Es As Es1, G1 = gcall D Es1 P ; G1 = gho E As ), given_by Cx W Vs1 G1 E1 ).
+private type given_by  wcx -> string -> list string -> gl -> ex -> o.
+given_by Cx W Vs G (xl 0 Vs1 G2) :- with_proofs Cx (W ^ "i") G G1 Is, ending Cx (W ^ "f") G1 Is (xv W) G2, append Vs [W] Vs1.
+private type new_names  string -> int -> int -> list string -> o.
+new_names W I N Vs :- ( I =< N -> Vs = (W ^ "v" ^ int_to_string I) :: Vs1, new_names W (I + 1) N Vs1 ; Vs = nil ).
+
+-- ---------------------------------------------------------------------------
+-- D => G assumes for each clause of p one of p$why too, and one of p$try
+
+type subgoals  (gl -> gl -> o) -> gl -> gl -> o.          -- H is G with F done for the goals in it
+subgoals F G H :-
+    ( G = gand A B -> F A A1, F B B1, H = gand A1 B1
+    ; G = gor A B -> F A A1, F B B1, H = gor A1 B1
+    ; G = gif A B C -> F A A1, F B B1, F C C1, H = gif A1 B1 C1
+    ; G = gcall D Es P -> map (subgoals_ex F) Es Es1, H = gcall D Es1 P
+    ; G = gho E Es2 -> subgoals_ex F E E1, map (subgoals_ex F) Es2 Es3, H = gho E1 Es3
+    ; G = gap E2 Es4 R -> subgoals_ex F E2 E3, map (subgoals_ex F) Es4 Es5, H = gap E3 Es5 R
+    ; G = geq X Y -> subgoals_ex F X X1, subgoals_ex F Y Y1, H = geq X1 Y1
+    ; G = gid X Y -> subgoals_ex F X X1, subgoals_ex F Y Y1, H = gid X1 Y1
+    ; G = gnew V A -> F A A1, H = gnew V A1
+    ; G = gmake Vs A -> F A A1, H = gmake Vs A1
+    ; G = gsome Vs A -> F A A1, H = gsome Vs A1
+    ; G = gpar Gs -> map F Gs Gs1, H = gpar Gs1
+    ; G = gsel Bs -> map (subgoals_branch F) Bs Bs1, H = gsel Bs1
+    ; G = gass As A S -> map (subgoals_assumed F) As As1, F A A1, H = gass As1 A1 S
+    ; H = G ).
+private type subgoals_ex  (gl -> gl -> o) -> ex -> ex -> o.
+subgoals_ex F E E1 :- ( E = xl K Vs G -> F G G1, E1 = xl K Vs G1 ; E = xa D Es P, Es = _ :: _ -> map (subgoals_ex F) Es Es1, E1 = xa D Es1 P ; E1 = E ).
+private type subgoals_branch  (gl -> gl -> o) -> branch -> branch -> o.
+subgoals_branch F (br K C M G) (br K C1 M1 G1) :- subgoals_ex F C C1, subgoals_ex F M M1, F G G1.
+private type subgoals_assumed  (gl -> gl -> o) -> assumed -> assumed -> o.
+subgoals_assumed F (asm D E Es P) (asm D E1 Es P) :- subgoals_ex F E E1.
+
+private type assumed_too  wcx -> gl -> gl -> o.
+assumed_too Cx G H :- subgoals (assumed_too Cx) G G1, ( G1 = gass As A S -> more_assumed Cx S As As1, H = gass As1 A S ; H = G1 ).
+
+private type more_assumed  wcx -> string -> list assumed -> list assumed -> o.
+more_assumed Cx S As As1 :-
+    ( As = A :: As2 ->
+        A = asm D _ _ _,
+        ( open Cx D -> why_assumed Cx (S ^ "y") A A1, try_assumed Cx (S ^ "z") A A2, append A2 As3 As4, As1 = A :: A1 :: As4 ; As1 = A :: As3 ), more_assumed Cx (S ^ "m") As2 As3
+    ; As1 = nil ).
+
+-- the body of an assumed clause is h'0 = H0, h'1 = H1, ..., Body
+private type peeled  list string -> gl -> list gl -> gl -> o.
+peeled Vs G Eqs B :- ( Vs = _ :: Vs1 -> G = gand E G1, Eqs = E :: Eqs1, peeled Vs1 G1 Eqs1 B ; Eqs = nil, B = G ).
+
+private type why_assumed  wcx -> string -> assumed -> assumed -> o.
+why_assumed (wcx Ds M _ Cur Sc) W (asm D (xl K Vs G) Es P) (asm (derived(D, "$why")) (xl K Vs3 G2) Es2 P) :-
+    D = dc F _ _ Ts _ _ _ _ _, peeled Vs G Eqs B, ( is_library Ds M -> Quiet = 1 ; Quiet = 0 ),
+    map (V\ E\ E = xv V) Vs Vs1, in_front W Ts Vs1 Ns Sc Sc1, in_front W Ts Es _ Sc1 Sc2, Cx = wcx Ds M Quiet Cur Sc2,
+    with_proofs Cx (W ^ "i") B B1 Is, proofs_list Cx (W ^ "f") Is L Gs,
+    proof_term Cx "assumed" [named_goal F Vs1, xs (short_place P), L] T, append Gs [geq (xv W) T] Gs1,
+    append Eqs (B1 :: Gs1) Gs2, G2 = all_of Gs2, append Ns Vs Vs2, append Vs2 [W] Vs3,
+    map (N\ E\ E = xv N) Ns Es0, append Es0 Es Es1, append Es1 [xv W] Es2.
+
+private type try_assumed  wcx -> string -> assumed -> list assumed -> o.
+try_assumed (wcx Ds M _ Cur _) W (asm D (xl K Vs G) Es P) As :-
+    peeled Vs G Eqs B,
+    ( (B = gtrue ; not (get_map "explain_not wanted" Ds _)) -> As = nil
+    ; ( is_library Ds M -> Quiet = 1 ; Quiet = 0 ), Cx = wcx Ds M Quiet Cur nil, Dv = W ^ "d", attempt Cx (W ^ "i") (xv Dv) B nil P (xv W) G1,
+      append Eqs [G1] Gs, append Vs [Dv, W] Vs1, append Es [xv Dv, xv W] Es1, As = [asm (derived(D, "$try")) (xl K Vs1 (all_of Gs)) Es1 P] ).
+
+func short_place  string -> string.
+short_place(P) = Q :- rev (split "/" P) (Q :: _).
+
+-- New variables for the closures of a head, which go in front of it
+private type in_front  string -> list ty -> list ex -> list string -> list (pair string string) -> list (pair string string) -> o.
+in_front W Ts Es Ns Sc Sc1 :-
+    ( Ts = T :: Ts1, Es = E :: Es1 ->
+        ( pred_type T -> N = W ^ "c", Ns = N :: Ns1, ( E = xv V -> Sc2 = pr V N :: Sc ; Sc2 = Sc ) ; Ns = Ns1, Sc2 = Sc ), in_front (W ^ "k") Ts1 Es1 Ns1 Sc2 Sc1
+    ; Ns = nil, Sc1 = Sc ).
+
+-- ---------------------------------------------------------------------------
+-- The clauses of p$why
+
+-- without_reason Body Body1 Pieces Goals: what because says at the end of a body, and the goals that compute it
+type without_reason  gl -> gl -> list ex -> gl -> o.
+without_reason G G1 Es Gs :-
+    ( G = gwhy Es0 Gs0 -> G1 = gtrue, Es = Es0, Gs = Gs0
+    ; G = gand A (gwhy Es1 Gs1) -> G1 = A, Es = Es1, Gs = Gs1
+    ; G = gand A1 B -> without_reason B B1 Es Gs, G1 = gand A1 B1
+    ; G1 = G, Es = nil, Gs = gtrue ).
+
+private type why_clause  map string (list decl) -> decl -> typed_clause -> typed_clause -> o.
+why_clause Ds D (tcl Es G0 P) (tcl Es2 G P) :-
+    D = dc F Id _ Ts _ M _ _ _, W = "W'", V = xv W, without_reason G0 B Rs Rg,
+    ( is_library Ds M -> Quiet = 1 ; Quiet = 0 ), in_front W Ts Es Ns nil Sc, Cx = wcx Ds M Quiet Id Sc,
+    Head = named_goal F Es, Pl = xs (short_place P),
+    ( B = gtrue -> Gs = nil, proof_term Cx "fact" [Head, Pl] T
+    ; with_proofs Cx (W ^ "i") B B1 Is, proofs_list Cx (W ^ "f") Is L Gs0, Gs = B1 :: Gs0, proof_term Cx "step" [Head, Pl, L] T ),
+    ( Rs = nil -> Last = geq V T
+    ; proof_term Cx "reason" [ex_list Rs, T] T1, ( Rg = gtrue -> Last = geq V T1 ; Last = gif Rg (geq V T1) (geq V T) ) ),
+    append Gs [Last] Gs1, G = all_of Gs1, map (N\ E\ E = xv N) Ns Es0, append Es0 Es Es1, append Es1 [V] Es2.
+
+-- ---------------------------------------------------------------------------
+-- Why a goal fails
+
+private type sequence  gl -> list gl -> list gl -> o.
+sequence G Gs Rest :-
+    ( G = gand A B -> sequence A Gs Gs1, sequence B Gs1 Rest ; (G = gsome _ A1 ; G = gmake _ A1) -> sequence A1 Gs Rest ; G = gtrue -> Gs = Rest ; Gs = G :: Rest ).
+
+-- stage Where W Depth Goal R Known H: H gives with R why Goal, which has no solution, fails, once for each way in which the
+-- goals before the one that fails can be proved
+private type stage  wcx -> string -> ex -> gl -> ex -> known -> gl -> o.
+stage Cx W Dp G R S H :-
+    sequence G Gs nil,
+    ( Gs = nil -> H = gfail
+    ; Gs = [X] -> why Cx W Dp X R S _ H
+    ; Cx = wcx Ds _ _ _ _, K = W ^ "k", A = W ^ "a", Rl = W ^ "r", Last = xv (W ^ "l"),
+      levels Cx W Dp 0 Gs K A (xv Rl) S Body, Ls = xl 0 [K, A, Rl] Body, of_proofs Ds "furthest" F,
+      H = gand (gcall F [Ls, Last] "") (gho Ls [Last, xi "1", R]) ).
+private type levels  wcx -> string -> ex -> int -> list gl -> string -> string -> ex -> known -> gl -> o.
+levels Cx W Dp I Gs K A Rl S H :-
+    Here = geq (xv K) (xi (int_to_string I)),
+    ( Gs = G :: Gs1 ->
+        why Cx (numbered W I) Dp G Rl S S1 Hw, assumed_too Cx G G1, levels Cx W Dp (I + 1) Gs1 K A Rl S1 H1,
+        H = gif Here (gif (geq (xv A) (xi "1")) Hw gtrue) (gand G1 H1)
+    ; H = gand Here (geq (xv A) (xi "0")) ).
+
+private type why  wcx -> string -> ex -> gl -> ex -> known -> known -> gl -> o.
+why Cx W Dp G R S S1 H :-
+    Cx = wcx Ds _ Quiet _ _,
+    ( (G = gand _ _ ; G = gsome _ _ ; G = gmake _ _) -> stage Cx W Dp G R S H, S1 = S
+    ; G = gcall D Es P, open Cx D -> append Es [Dp, R] Es1, H = gcall (derived(D, "$not")) Es1 P, S1 = S
+    ; G = gif Q gfail gtrue, telling Q, with_proofs Cx (W ^ "q") Q Q1 Is, Is = _ :: _ ->
+        S1 = S, proofs_list Cx (W ^ "f") Is L Gs, Once = gif (all_of (Q1 :: Gs)) gtrue gfail,
+        ( Quiet = 1 -> proof_term Cx "contrary" [L] T ; as_term Q S _ Ts, proof_term Cx "refuted" [or_true Ts, L] T ), H = gand Once (geq R T)
+    ; G = gor A B -> stage Cx (W ^ "l") Dp A R S H1, stage Cx (W ^ "r") Dp B R S H2, H = gor H1 H2, S1 = S
+    ; G = gif Q2 A2 B2, not (A2 = gfail, B2 = gtrue) ->
+        ( B2 = gfail -> E = Q2 ; E = B2 ), stage Cx (W ^ "e") Dp E R S H3, stage Cx (W ^ "t") Dp A2 R S H4, assumed_too Cx Q2 Q3, H = gif Q3 H4 H3, S1 = S
+    ; G = gass As A3 V -> stage Cx (W ^ "g") Dp A3 R S H5, more_assumed Cx V As As1, H = gass As1 H5 V, S1 = S
+    ; as_term G S S1 T1,
+      ( T1 = nil, function_call G -> parts_of G Es2 _, last_of Es2 _ V2, ( G = gap _ _ V3 -> true ; V3 = V2 ), shown_ex S1 V3 T2, T3 = [T2] ; T3 = T1 ),
+      ( Quiet = 1, not (G = gcall (dc _ _ _ _ _ "builtin" _ _ _) _ _, silent G) -> proof_term Cx "untold" nil T4 ; proof_term Cx "fails" [or_true T3] T4 ), H = geq R T4 ).
+
+-- A = why the body B of a clause at P cannot be proved; Rs are the pieces of its because
+private type attempt  wcx -> string -> ex -> gl -> list ex -> string -> ex -> gl -> o.
+attempt Cx W Dp B Rs P A (gcall D [xl 0 [Mine] (gand H (geq (xv Mine) T)), A] "") :-
+    Cx = wcx Ds _ _ _ _, of_proofs Ds "some_of" D, Mine = W ^ "m", R = xv (W ^ "o"),
+    stage Cx (W ^ "s") Dp B R nil H, proof_term Cx "attempt" [xs (short_place P), ex_list Rs, R] T.
+
+private type try_clause  map string (list decl) -> decl -> typed_clause -> typed_clause -> o.
+try_clause Ds D (tcl Es G0 P) (tcl Es1 G P) :-
+    D = dc _ Id _ _ _ M _ _ _, without_reason G0 B Rs Rg, ( is_library Ds M -> Quiet = 1 ; Quiet = 0 ),
+    ( Rg = gtrue -> Rs1 = Rs ; Rs1 = nil ), Dp = xv "D'", A = xv "T'",
+    attempt (wcx Ds M Quiet Id nil) "W'" Dp B Rs1 P A G, append Es [Dp, A] Es1.
+
+private type not_clause  map string (list decl) -> decl -> typed_clause -> o.
+not_clause Ds D (tcl Es G "") :-
+    D = dc F Id _ Ts _ M _ _ _, length Ts N, new_names "A'" 1 N Vs, map (V\ E\ E = xv V) Vs As, Dp = xv "D'", R = xv "W'", Less = xv "W'l", All = xv "W'a", Mine = "W'm",
+    Cx = wcx Ds M 0 Id nil, of_proofs Ds "dive" Dive, of_proofs Ds "gather" Gather, append As [Less, xv Mine] Es1, append As [Dp, R] Es,
+    proof_term Cx "unproved" [named_goal F As, All] T, proof_term Cx "deeper" [named_goal F As] T1,
+    G = gif (gcall Dive [Dp, Less] "") (gand (gcall Gather [xl 0 [Mine] (gcall (derived(D, "$try")) Es1 ""), All] "") (geq R T)) (geq R T1).
+
+-- made_clauses Declarations Predicate Suffix Clauses Made: the clauses of the predicate with this suffix
+type made_clauses  map string (list decl) -> decl -> string -> list typed_clause -> list typed_clause -> o.
+made_clauses Ds D S Cs Cs1 :-
+    ( S = "$why" -> map (why_clause Ds D) Cs Cs1
+    ; S = "$not" -> not_clause Ds D C, Cs1 = [C]
+    ; filter (C1\ ( C1 = tcl _ G _, without_reason G B _ _, not (B = gtrue) )) Cs Cs2, map (try_clause Ds D) Cs2 Cs1 ).
+
+-- ---------------------------------------------------------------------------
+-- explain G P, explain_not G R, explain_not_to N G R and call_of G C in the clauses
+
+private type form  decl -> string -> o.
+form (dc F _ _ _ _ "proofs" _ _ _) F :- memb F ["explain", "explain_not", "explain_not_to", "call_of"].
+private type form_error  string -> string -> o.
+form_error F P :-
+    ( F = "explain" -> S = "explain G P" ; F = "explain_not" -> S = "explain_not G R" ; F = "call_of" -> S = "call_of G C" ; S = "explain_not_to N G R" ),
+    fault P (S ^ ": G must be a call of a predicate, as in explain (liable X) P").
+
+private type replaced  map string (list decl) -> string -> gl -> gl -> o.
+replaced Ds M G H :-
+    ( G = gcall D Es P, form D F ->
+        ( ( Es = [T, R], Dp = xi "5" ; Es = [Dp, T, R] ), T = xl _ nil B, conjuncts_of B Gs nil, filter (X\ not (function_call X)) Gs [C], C = gcall D1 As Q, not (form D1 _) -> true ; form_error F P ),
+        filter function_call Gs Before, Cx = wcx Ds M 0 "" nil,
+        ( F = "call_of" -> Hs = [geq R (goal_term C)]
+        ; F = "explain" -> ( open Cx D1 -> why_call Cx "X'" D1 As R Q C1, Hs = [C1] ; proof_term Cx "given" [goal_term C] T1, Hs = [C, geq R T1] )
+        ; open Cx D1 -> append As [Dp, R] As1, Hs = [gif C gfail gtrue, gcall (derived(D1, "$not")) As1 Q]
+        ; proof_term Cx "fails" [goal_term C] T2, Hs = [gif C gfail gtrue, geq R T2] ),
+        append Before Hs Hs1, H = all_of Hs1
+    ; subgoals (replaced Ds M) G H ).
+
+-- without_forms Declarations Module Clause Clause1: explain and the others are replaced in Clause
+type without_forms  map string (list decl) -> string -> typed_clause -> typed_clause -> o.
+without_forms Ds M (tcl Es G P) (tcl Es G1 P) :- replaced Ds M G G1.
+
+-- plain_clause: a clause as the program runs it, without its because, with the clauses that => assumes for p$why
+type plain_clause  map string (list decl) -> decl -> typed_clause -> typed_clause -> o.
+plain_clause Ds (dc _ Id _ _ _ M _ _ _) (tcl Es G P) (tcl Es G2 P) :-
+    without_reason G G1 _ _, ( get_map "explain wanted" Ds _ -> assumed_too (wcx Ds M 0 Id nil) G1 G2 ; G2 = G1 ).
+
+-- proofs_wanted Program Program1: notes in the declarations whether the program asks for proofs
+type proofs_wanted  program -> program -> o.
+proofs_wanted (pg Ds Cs Vs) (pg Ds2 Cs Vs) :-
+    ( get_map "library proofs" Ds _ -> map_values Cs Ls ; Ls = nil ),
+    ( some_names Ls ["explain", "explain_not", "explain_not_to"] -> put_map "explain wanted" nil Ds Ds1 ; Ds1 = Ds ),
+    ( some_names Ls ["explain_not", "explain_not_to"] -> put_map "explain_not wanted" nil Ds1 Ds2 ; Ds2 = Ds1 ).
+private type some_names  list (list clause) -> list string -> o.
+some_names (L :: Ls) Ns :- ( L = C :: L1 -> ( (C = cl _ _ B _ ; C = eqn _ _ _ B _), names_one B Ns -> true ; some_names (L1 :: Ls) Ns ) ; some_names Ls Ns ).
+private type names_one  tm -> list string -> o.
+names_one (fu F Xs _) Ns :- ( plain F F1, memb F1 Ns -> true ; one_names Xs Ns ).
+private type one_names  list tm -> list string -> o.
+one_names (X :: Xs) Ns :- ( names_one X Ns -> true ; one_names Xs Ns ).

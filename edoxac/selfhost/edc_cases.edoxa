@@ -1,0 +1,115 @@
+-- edc_cases: what no clause of a predicate has. The usual algorithm on the matrix of patterns (Maranget, "Warnings for
+-- pattern matching", 2007). Only heads are looked at: a clause with a test in its body counts as a case that is there.
+module edc_cases.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_once.
+
+-- the steps taken; the problem is exponential in the worst case
+private type steps  int -> o.
+steps N :- cell_set 2 0 N, cell_set 2 (N + 1) _.
+private func most_steps  int.
+most_steps = 20000.
+
+func anything  ex.
+anything = xv "_".
+
+private type is_constructor  ex -> decl -> list ex -> o.
+is_constructor (xa D Es _) D Es :- D = dc _ _ ctor _ _ _ _ _ _.
+private type literal_of  ex -> string -> int -> o.
+literal_of E S K :- ( E = xi S, K = 0 ; E = xf S, K = 0 ; E = xs T, K = 1, S = concat ["\"", T, "\""] ).
+
+private type same_constructor  decl -> decl -> o.
+same_constructor (dc F _ _ Ts _ M _ _ _) (dc G _ _ Us _ M1 _ _ _) :- F = G, M = M1, length Ts N, length Us N1, N = N1.
+private type some_same  decl -> list decl -> o.
+some_same D (E :: Es) :- ( same_constructor D E -> true ; some_same D Es ).
+
+-- the constructors of the kind that has this one
+type brothers  map string (list decl) -> decl -> list decl -> o.
+brothers Ds (dc F _ _ _ (tc K _) M _ _ _) Cs :-
+    get_map ("kind " ^ K) Ds L, rev L L1,
+    filter (D\ D = dc _ _ _ _ _ M _ _ _) L1 Own, ( memb (dc F _ _ _ _ M _ _ _) Own -> Cs = Own ; Cs = L1 ).
+
+-- what a module can say of a constructor that is private in another one
+private func said  string -> decl -> list string -> string.
+said(From, dc F _ _ _ _ M Priv _ _, Ts) = S :-
+    ( Priv = 1, not (M = From) -> S = concat ["(a value that ", M, " keeps private)"]
+    ; F = "::", Ts = [A, B] -> S = concat ["(", A, " :: ", B, ")"]
+    ; Ts = nil -> S = F
+    ; S = concat ["(", join " " (F :: Ts), ")"] ).
+
+private type firsts  int -> list A -> list A -> list A -> o.
+firsts N L A B :- ( N > 0 -> L = X :: L1, A = X :: A1, firsts (N - 1) L1 A1 B ; A = nil, B = L ).
+private type blanks_of  int -> A -> list A -> o.
+blanks_of N X L :- ( N > 0 -> L = X :: L1, blanks_of (N - 1) X L1 ; L = nil ).
+
+-- the rows whose first column admits the constructor D, or the literal, with its arguments in place of that column
+private type with_constructor  decl -> list (list ex) -> list (list ex) -> o.
+with_constructor D Rows Rs :-
+    ( Rows = (X :: W) :: Rows1 ->
+        ( is_constructor X D1 Es -> ( same_constructor D D1 -> append Es W R, Rs = R :: Rs1 ; Rs = Rs1 )
+        ; literal_of X _ _ -> Rs = Rs1
+        ; D = dc _ _ _ Ts _ _ _ _ _, length Ts N, blanks_of N anything Bs, append Bs W R1, Rs = R1 :: Rs1 ),
+        with_constructor D Rows1 Rs1
+    ; Rs = nil ).
+private type with_literal  string -> list (list ex) -> list (list ex) -> o.
+with_literal S Rows Rs :-
+    ( Rows = (X :: W) :: Rows1 -> ( literal_of X S1 _, not (S1 = S) -> Rs = Rs1 ; Rs = W :: Rs1 ), with_literal S Rows1 Rs1 ; Rs = nil ).
+
+private type columns  list (list ex) -> list decl -> list string -> int -> list (list ex) -> o.    -- constructors, literals and their sort, other rows
+columns Rows Cs Ls K Rest :-
+    ( Rows = (X :: W) :: Rows1 ->
+        ( is_constructor X D _ -> Cs = D :: Cs1, Ls = Ls1, Rest = Rest1 ; literal_of X S K1 -> Ls = S :: Ls1, ( K = K1 -> true ; true ), Cs = Cs1, Rest = Rest1 ; Rest = W :: Rest1, Cs = Cs1, Ls = Ls1 ),
+        columns Rows1 Cs1 Ls1 K Rest1
+    ; Cs = nil, Ls = nil, Rest = nil ).
+
+-- missing Declarations Module Rows N Texts: what no row matches, each N patterns; not more than four
+private type missing  map string (list decl) -> string -> list (list ex) -> int -> list (list string) -> o.
+missing Ds From Rows N Found :-
+    steps St,
+    ( St > most_steps -> Found = nil
+    ; N = 0 -> ( Rows = nil -> Found = [nil] ; Found = nil )
+    ; columns Rows Cs Ls0 K Rest,
+      ( Cs = C :: _ -> brothers Ds C Bs, by_constructor Ds From Rows Rest N Cs Bs nil Fs
+      ; remove_dups Ls0 Ls, by_literal Ds From Rows N Ls Fs1, missing Ds From Rest (N - 1) Ts, ( Ls = nil -> Other = "_" ; K = 1 -> Other = "(another string)" ; Other = "(another number)" ),
+        map (T\ U\ U = Other :: T) Ts Us, append Fs1 Us Fs ),
+      length Fs Nf, ( Nf > 4 -> firsts 4 Fs Found _ ; Found = Fs ) ).
+private type by_constructor  map string (list decl) -> string -> list (list ex) -> list (list ex) -> int -> list decl -> list decl -> list string -> list (list string) -> o.
+by_constructor Ds From Rows Rest N Here Bs Told Fs :-
+    ( Bs = D :: Bs1 ->
+        D = dc _ _ _ Ts _ M Priv _ _, length Ts Ar,
+        ( some_same D Here -> with_constructor D Rows Rows1, missing Ds From Rows1 (Ar + N - 1) Us, map (U\ V\ ( firsts Ar U As Bs2, V = said(From, D, As) :: Bs2 )) Us Vs, Told1 = Told
+        ; Priv = 1, not (M = From), memb M Told -> Vs = nil, Told1 = Told
+        ; ( Priv = 1 -> Told1 = M :: Told ; Told1 = Told ), missing Ds From Rest (N - 1) Us1, blanks_of Ar "_" Ws, map (U1\ V1\ V1 = said(From, D, Ws) :: U1) Us1 Vs ),
+        by_constructor Ds From Rows Rest N Here Bs1 Told1 Fs1, append Vs Fs1 Fs
+    ; Fs = nil ).
+private type by_literal  map string (list decl) -> string -> list (list ex) -> int -> list string -> list (list string) -> o.
+by_literal Ds From Rows N Ls Fs :-
+    ( Ls = L :: Ls1 -> with_literal L Rows Rows1, missing Ds From Rows1 (N - 1) Ts, map (T\ U\ U = L :: T) Ts Us, by_literal Ds From Rows N Ls1 Fs1, append Us Fs1 Fs ; Fs = nil ).
+
+private type chosen  list int -> list A -> list A -> o.
+chosen In Xs Ys :- ( In = I :: In1, Xs = X :: Xs1 -> ( I = 1 -> Ys = X :: Ys1 ; Ys = Ys1 ), chosen In1 Xs1 Ys1 ; Ys = nil ).
+private func ones  list int -> int.
+ones(In) = N :- ( In = I :: In1 -> N = I + ones(In1) ; N = 0 ).
+
+-- missing_cases Declarations Predicate Clauses In Text: what no clause has in the arguments In, or ""
+type missing_cases  map string (list decl) -> decl -> list (list ex) -> list int -> string -> o.
+missing_cases Ds (dc F _ So _ _ M _ _ _) Heads In Text :-
+    cell_set 2 0 _, map (chosen In) Heads Rows, missing Ds M Rows (ones(In)) Ts, steps St,
+    map (T\ S\ ( in_places In T So Ws, S = join " " (F :: Ws) )) Ts Ss,
+    ( St > most_steps -> Text = "" ; length Ss N, N > 3 -> firsts 3 Ss Ss1 _, Text = join ", " Ss1 ^ ", ..." ; Text = join ", " Ss ).
+private type in_places  list int -> list string -> sort -> list string -> o.
+in_places In Ts So Ws :-
+    ( In = [0], So = fn -> Ws = nil                       -- the result
+    ; In = I :: In1 -> ( I = 1 -> Ts = T :: Ts1, Ws = T :: Ws1 ; Ws = "_" :: Ws1, Ts1 = Ts ), in_places In1 Ts1 So Ws1
+    ; Ws = nil ).
+
+-- cover_all Declarations Heads In: every input is in one of them. Only patterns count in which each variable occurs once
+type cover_all  map string (list decl) -> list (list ex) -> list int -> o.
+cover_all Ds Heads In :-
+    cell_set 2 0 _, map (chosen In) Heads Rows0, filter (R\ plain_all R nil _) Rows0 Rows, missing Ds "" Rows (ones(In)) nil, steps St, St =< most_steps.
+private type plain_all  list ex -> list string -> list string -> o.
+plain_all Es Seen Seen1 :- ( Es = E :: Es1 -> plain_one E Seen Seen2, plain_all Es1 Seen2 Seen1 ; Seen1 = Seen ).
+private type plain_one  ex -> list string -> list string -> o.
+plain_one E Seen Seen1 :-
+    ( E = xv V -> ( V = "_" -> Seen1 = Seen ; not (memb V Seen), Seen1 = V :: Seen )
+    ; literal_of E _ _ -> Seen1 = Seen
+    ; is_constructor E _ Es, plain_all Es Seen Seen1 ).

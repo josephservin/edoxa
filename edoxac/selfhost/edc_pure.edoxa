@@ -1,0 +1,178 @@
+-- edc_pure: goals that must only compute.
+--
+--   table p.     the answers of p are kept, so p may not print, read, communicate or depend on clauses that => adds
+--   repeats p.   p runs the goals that it is given several times (approximate does, with more bits each time), so these may
+--                not reach functions of the runtime that do more than compute, nor hold a channel from outside
+--
+-- A predicate that passes a goal on to one that repeats, such as   near G :- approximate G (ratio 1 100) = R, print R.
+-- repeats it as well. Not seen are goals that come out of a data structure or from a channel.
+module edc_pure.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_declared, edc_once, edc_vars, edc_checks.
+
+-- pure Declarations Procedures Assumed: says what is wrong. Assumed: the predicates to which => adds clauses
+type pure  map string (list decl) -> list proc -> map string (list int) -> o.
+pure Ds Ps As :-
+    ( ( get_map "$table" Ds _ ; get_map "$repeats" Ds _ ) ->
+        empty_map E, foldl (X\ A\ B\ ( X = proc (dc _ I _ _ _ _ _ _ _) Ts, put_map I Ts A B )) Ps E Table,
+        ( get_map "$repeats" Ds Rs -> repeated_ones Ds Ps Table Rs ; true ),
+        ( get_map "$table" Ds Ks -> foldl (place_of_table Ks) Ps nil Qs, sort_unique Qs Qs1, each (table_pure Table As) Qs1 ; true )
+    ; true ).
+
+-- the number of a declaration, by which they stand in the order of the text
+private func number_of  string -> int.
+number_of(Id) = N :- ( rev (split "." Id) (X :: _), string_to_int X N1 -> N = N1 ; N = 0 ).
+
+-- the declarations that the clauses name, in their order
+private type names_in  list typed_clause -> list decl -> o.
+names_in Ts Ds :- foldl clause_names Ts nil L, rev L Ds.
+
+-- the way to a declaration: the names of those that lead to it, the last one first
+private type found_first  (decl -> list typed_clause -> string -> o) -> map string (list typed_clause) -> list (pair decl (list string)) -> map string int -> string -> list string -> o.
+found_first Bad Table (X :: Xs) Seen W By :-
+    X = pr D By0, D = dc F Id _ _ _ _ _ _ _, ( get_map Id Table Ts -> true ; Ts = nil ),
+    ( Bad D Ts W0 -> W = W0, By = F :: By0
+    ; names_in Ts Ns, foldl (new_name (F :: By0)) Ns (pr nil Seen) (pr New Seen1), rev New New1, append Xs New1 Xs1, found_first Bad Table Xs1 Seen1 W By ).
+private type new_name  list string -> decl -> pair (list (pair decl (list string))) (map string int) -> pair (list (pair decl (list string))) (map string int) -> o.
+new_name By D A B :-
+    A = pr L Seen, D = dc _ Id So _ _ _ _ _ _, ( (So = ctor ; get_map Id Seen _) -> B = A ; put_map Id 1 Seen Seen1, B = pr (pr D By :: L) Seen1 ).
+
+-- ---------------------------------------------------------------------------
+-- Tables
+
+private kind tabled_one ::= to int string decl.            -- its number and the place of its table p
+private type place_of_table  list decl -> proc -> list tabled_one -> list tabled_one -> o.
+place_of_table Ks (proc D _) A B :- D = dc F Id _ _ _ M _ _ _, ( memb (dc F _ _ _ _ M _ _ P) Ks -> B = to (number_of(Id)) P D :: A ; B = A ).
+
+private type table_pure  map string (list typed_clause) -> map string (list int) -> tabled_one -> o.
+table_pure Table As (to _ P D) :-
+    D = dc F Id _ _ _ _ _ _ _, empty_map E, put_map Id 1 E Seen,
+    ( found_first (not_kept As) Table [pr D nil] Seen W By ->
+        rev By (_ :: By1), ( By1 = nil -> T = "it " ; T = concat ["it reaches ", join ", " By1, ", which "] ),
+        wrong_here P (concat ["table ", F, ": its answers are kept, so it must only compute; ", T, W])
+    ; true ).
+private type not_kept  map string (list int) -> decl -> list typed_clause -> string -> o.
+not_kept As (dc _ Id _ _ _ _ _ _ Sym) Ts W :-
+    ( not (Sym = "") -> ( (not (computes Sym) ; memb Sym ["edoxa_new_channel", "edoxa_new_buffered", "edoxa_spawn", "edoxa_stop", "edoxa_start", "edoxa_watch", "edoxa_cancel", "edoxa_close", "edoxa_io_error"]) -> W = "does more than compute" )
+    ; get_map Id As _ -> W = "may get clauses from =>"
+    ; some_clause_does Ts W ).
+private type some_clause_does  list typed_clause -> string -> o.
+some_clause_does (tcl Es G _ :: Ts) W :- ( goal_does G W0 -> W = W0 ; some_ex_does Es W1 -> W = W1 ; some_clause_does Ts W ).
+private type goal_does  gl -> string -> o.
+goal_does G W :-
+    ( G = gsel _ -> W = "communicates on a channel" ; G = gpar _ -> W = "runs goals in parallel" ; G = gass _ _ _ -> W = "assumes clauses with =>"
+    ; parts_of G Es Gs, ( some_goal_does Gs W0 -> W = W0 ; some_ex_does Es W ) ).
+private type some_goal_does  list gl -> string -> o.
+some_goal_does (G :: Gs) W :- ( goal_does G W0 -> W = W0 ; some_goal_does Gs W ).
+private type some_ex_does  list ex -> string -> o.
+some_ex_does (E :: Es) W :- ( E = xl _ _ G, goal_does G W0 -> W = W0 ; E = xa _ Xs _, some_ex_does Xs W1 -> W = W1 ; some_ex_does Es W ).
+
+-- ---------------------------------------------------------------------------
+-- Goals that are run several times
+
+-- a call that is given a goal: where it stands, what is called, with what, in which clause
+private kind site ::= si string decl (list ex) proc typed_clause.
+
+private type repeated_ones  map string (list decl) -> list proc -> map string (list typed_clause) -> list decl -> o.
+repeated_ones Ds Ps Table Rs :-
+    each (repeats_known Ds) Rs, empty_map E, foldl (first_repeated Rs) Ps E R0, foldl sites Ps nil Ss, repeated_by Ss R0 R1,
+    foldl (own_site Ds) Ss nil L, sort_unique L L1, each (N\ ( N = pr _ S, looked_at Table R1 S )) L1.
+private type repeats_known  map string (list decl) -> decl -> o.
+repeats_known Ds (dc N _ _ _ _ M _ _ P) :-
+    ( get_map N Ds L, filter (D\ ( D = dc _ _ So Ts _ M1 _ _ _, M1 = M, not (So = ctor), some_type takes_arguments Ts )) L (_ :: _) -> true
+    ; wrong_here P (concat ["repeats ", N, ": no predicate of this name in this module takes a goal"]) ).
+private type takes_arguments  ty -> o.
+takes_arguments (tc K _) :- memb K ["->", "o"].
+
+-- the arguments of a predicate that it runs several times, by its number in the map
+private type first_repeated  list decl -> proc -> map string (list int) -> map string (list int) -> o.
+first_repeated Rs (proc D _) A B :-
+    D = dc F Id _ Ts _ M _ _ _, ( memb (dc F _ _ _ _ M _ _ _) Rs, goal_places Ts 1 Ns, Ns = _ :: _ -> put_map Id Ns A B ; B = A ).
+private type goal_places  list ty -> int -> list int -> o.
+goal_places Ts I Ns :- ( Ts = T :: Ts1 -> ( takes_arguments T -> Ns = I :: Ns1 ; Ns = Ns1 ), goal_places Ts1 (I + 1) Ns1 ; Ns = nil ).
+
+-- the calls in a clause that are given goals
+private type sites  proc -> list site -> list site -> o.
+sites P A B :- P = proc _ Ts, foldl (T\ A1\ B1\ ( T = tcl Es G Pl, goal_sites P T Pl G A1 A2, foldl (ex_sites P T Pl) Es A2 B1 )) Ts A B.
+private type goal_sites  proc -> typed_clause -> string -> gl -> list site -> list site -> o.
+goal_sites P T Pl G A B :-
+    ( G = gcall D Es Pl1 -> ( Pl1 = "" -> Pl2 = Pl ; Pl2 = Pl1 ), a_site P T Pl2 D Es A A1 ; Pl2 = Pl, A1 = A ),
+    parts_of G Xs Gs, foldl (ex_sites P T Pl2) Xs A1 A2, foldl (goal_sites P T Pl) Gs A2 B.
+private type ex_sites  proc -> typed_clause -> string -> ex -> list site -> list site -> o.
+ex_sites P T Pl E A B :-
+    ( E = xa D Es Pl1 -> ( Pl1 = "" -> Pl2 = Pl ; Pl2 = Pl1 ), a_site P T Pl2 D Es A A1, foldl (ex_sites P T Pl2) Es A1 B
+    ; E = xl _ _ G -> goal_sites P T Pl G A B
+    ; B = A ).
+private type a_site  proc -> typed_clause -> string -> decl -> list ex -> list site -> list site -> o.
+a_site P T Pl D Es A B :- D = dc _ _ So Ts _ _ _ _ _, ( not (So = ctor), Es = _ :: _, goal_places Ts 1 (_ :: _) -> B = si Pl D Es P T :: A ; B = A ).
+private type own_site  map string (list decl) -> site -> list (pair int site) -> list (pair int site) -> o.
+own_site Ds S A B :- S = si Pl _ _ (proc (dc _ _ _ _ _ M _ _ _) _) _, ( own Ds M -> rev (split ":" Pl) (L :: _), ( string_to_int L N -> true ; N = 0 ), B = pr N S :: A ; B = A ).
+
+private type repeated_by  list site -> map string (list int) -> map string (list int) -> o.
+repeated_by Ss R R1 :- foldl passed_on Ss (pr R 0) (pr R2 Changed), ( Changed = 0 -> R1 = R2 ; repeated_by Ss R2 R1 ).
+private type passed_on  site -> pair (map string (list int)) int -> pair (map string (list int)) int -> o.
+passed_on (si _ (dc _ Id _ _ _ _ _ _ _) Es (proc D _) C) A B :-
+    A = pr R _, ( get_map Id R Is -> given_ones Is Es C Gs, heads_of D C Gs Hs, foldl (one_more D) Hs A B ; B = A ).
+private type one_more  decl -> int -> pair (map string (list int)) int -> pair (map string (list int)) int -> o.
+one_more (dc _ Id _ _ _ _ _ _ _) I (pr R Ch) B :-
+    ( get_map Id R Is -> true ; Is = nil ), ( memb I Is -> B = pr R Ch ; put_map Id (I :: Is) R R1, B = pr R1 1 ).
+
+-- given_ones Places Arguments Clause Given: the goals that are run again: those at the places, what the clause says that
+-- they are, and those that they hold
+private type given_ones  list int -> list ex -> typed_clause -> list ex -> o.
+given_ones Is Es C Gs :- map (I\ X\ ( nth I Es X -> true ; X = xi "0" )) Is Xs, C = tcl _ G _, equations G nil Qs, given Xs Qs nil Gs1, rev Gs1 Gs.
+private type given  list ex -> list (pair ex ex) -> list ex -> list ex -> o.
+given Xs Qs Seen Gs :-
+    ( Xs = X :: Xs1 ->
+        ( memb X Seen -> given Xs1 Qs Seen Gs
+        ; X = xv _ -> foldl (Q\ A\ B\ ( Q = pr X Y -> B = Y :: A ; Q = pr Z X -> B = Z :: A ; B = A )) Qs nil Ys, append Ys Xs1 Ys1, given Ys1 Qs (X :: Seen) Gs
+        ; X = xa (dc _ _ So _ _ _ _ _ _) Hs _, not (So = ctor) -> append Hs Xs1 Hs1, given Hs1 Qs (X :: Seen) Gs
+        ; X = xl _ Vs G1 -> free_in Vs G1 Fs, map (F\ V\ V = xv F) Fs Ws, append Ws Xs1 Ws1, given Ws1 Qs (X :: Seen) Gs
+        ; given Xs1 Qs Seen Gs )
+    ; Gs = Seen ).
+private type equations  gl -> list (pair ex ex) -> list (pair ex ex) -> o.
+equations G A B :- ( G = geq X Y -> A1 = pr X Y :: A ; A1 = A ), parts_of G Es Gs, foldl (E\ A3\ B3\ ( E = xl _ _ G1 -> equations G1 A3 B3 ; B3 = A3 )) Es A1 A2, foldl equations Gs A2 B.
+-- the places of the arguments of the head that are among them
+private type heads_of  decl -> typed_clause -> list ex -> list int -> o.
+heads_of (dc _ _ _ Ts _ _ _ _ _) (tcl Hs _ _) Gs Is :- goal_places Ts 1 Ns, filter (I\ ( nth I Hs H, H = xv _, memb H Gs )) Ns Is.
+
+private type looked_at  map string (list typed_clause) -> map string (list int) -> site -> o.
+looked_at Table R (si Pl (dc By Id _ _ _ _ _ _ _) Es _ C) :-
+    ( get_map Id R Is -> given_ones Is Es C Gs, each (only_computes Table Pl By C) Gs ; true ).
+private type only_computes  map string (list typed_clause) -> string -> string -> typed_clause -> ex -> o.
+only_computes Table Pl By C X :-
+    ( goal_held X C Ts Vs0, ( X = xl _ _ _ -> without X C Os, filter (V1\ memb V1 Os) Vs0 Vs ; Vs = Vs0 ), ( channel_of Vs C V -> W = "it uses a channel from outside" ^ V ; way_out Table Ts X W ) ->
+        wrong_here Pl (concat [By, " runs its goal several times, so the goal must only compute; ", W])
+    ; true ).
+private type goal_held  ex -> typed_clause -> list typed_clause -> list ex -> o.
+goal_held X C Ts Vs :-
+    ( X = xl _ Ps G -> C = tcl _ _ Pl, Ts = [tcl nil G Pl], free_in Ps G Fs, map (F\ V\ V = xv F) Fs Vs
+    ; X = xa (dc _ _ So _ _ _ _ _ _) Vs _, not (So = ctor), Ts = nil ).
+-- the variables of a clause outside of the abstraction X. A sigma inside of X has left no trace, and its variables are not among them
+private type without  ex -> typed_clause -> list ex -> o.
+without X (tcl Es G _) Vs :- foldl (ex_without X) Es nil Vs1, goal_without X G Vs1 Vs.
+private type ex_without  ex -> ex -> list ex -> list ex -> o.
+ex_without X E A B :-
+    ( E = X -> B = A ; E = xv _ -> B = E :: A ; E = xa _ Es _ -> foldl (ex_without X) Es A B ; E = xl _ Vs G -> goal_without X G nil L, filter (V\ ( V = xv N, not (memb N Vs) )) L L1, append L1 A B ; B = A ).
+private type goal_without  ex -> gl -> list ex -> list ex -> o.
+goal_without X G A B :- parts_of G Es Gs, foldl (ex_without X) Es A A1, foldl (goal_without X) Gs A1 B.
+private type way_out  map string (list typed_clause) -> list typed_clause -> ex -> string -> o.
+way_out Table Ts X W :-
+    ( X = xa D _ _ -> Ns = [D] ; names_in Ts Ns ), empty_map E, foldl (new_name nil) Ns (pr nil E) (pr L Seen), rev L L1,
+    found_first (D1\ T1\ W1\ ( D1 = dc _ _ _ _ _ _ _ _ Sym, not (Sym = ""), not (computes Sym), W1 = "" )) Table L1 Seen _ Way, rev Way Way1,
+    W = concat ["it reaches ", join ", " Way1, ", which does more than compute"].
+
+-- the first one that holds a channel. What a variable holds is seen where the clause uses it
+private type channel_of  list ex -> typed_clause -> string -> o.
+channel_of Vs C T :- C = tcl _ G _, channels G nil Cs, first_channel Vs Cs T.
+private type first_channel  list ex -> list ex -> string -> o.
+first_channel (V :: Vs) Cs T :- ( V = xv X, memb V Cs -> split "'" X = X1 :: _, split "`" X1 = X2 :: _, T = ", " ^ X2 ; first_channel Vs Cs T ).
+private type channels  gl -> list ex -> list ex -> o.
+channels G A B :-
+    ( G = gcall D Es _ -> sent_to D Es A A1 ; G = gsel Bs -> foldl (X\ L\ M\ ( X = br K Ch _ _, K < 2 -> M = Ch :: L ; M = L )) Bs A A1 ; A1 = A ),
+    parts_of G Xs Gs, foldl ex_channels Xs A1 A2, foldl channels Gs A2 B.
+private type ex_channels  ex -> list ex -> list ex -> o.
+ex_channels E A B :- ( E = xa D Es _ -> sent_to D Es A A1, foldl ex_channels Es A1 B ; E = xl _ _ G -> channels G A B ; B = A ).
+private type sent_to  decl -> list ex -> list ex -> list ex -> o.
+sent_to (dc _ _ _ Ts _ _ _ _ _) Es A B :- ( Ts = T :: Ts1, Es = E :: Es1 -> ( holds_channel T -> A1 = E :: A ; A1 = A ), sent_to (dc "" "" pred Ts1 (tc "o" nil) "" 0 0 "") Es1 A1 B ; B = A ).
+private type holds_channel  ty -> o.
+holds_channel T :- T = tc K Ts, not (K = "->"), ( K = "channel" -> true ; some_type holds_channel Ts ).

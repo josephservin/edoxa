@@ -1,0 +1,717 @@
+-- edc_check: types. It turns the terms of a clause into expressions and goals in which every name is a
+-- declaration, and then takes the calls of functions out of the terms.
+module edc_check.
+accumulate edc_lists, maps, edc_read, edc_macro, edc_load.
+
+-- Expressions
+--   xv variable, xi int, xf real, xs string, xa declaration arguments place
+--   xl Function Parameters Goal: an abstraction; Function 1 if its last parameter is its result
+--   xt Parameters Term, xc Condition Then Else, xp Function Arguments: only before flat
+kind ex ::= xv string | xi string | xf string | xs string | xa decl (list ex) string
+          | xl int (list string) gl | xt (list string) ex | xc gl ex ex | xp ex (list ex).
+
+-- Goals. gho: a call of a predicate value; gap F Xs R: R is the function value F of Xs; gid: ==; gnew: a constant of pi
+kind gl ::= gtrue | gfail | gand gl gl | gor gl gl | gif gl gl gl | gcall decl (list ex) string
+          | gho ex (list ex) | gap ex (list ex) ex | geq ex ex | gid ex ex | gnew string gl
+          | gsel (list branch) | gpar (list gl) | gass (list assumed) gl string | gleave string
+          | gwhy (list ex) gl | gsome (list string) gl | gmake (list string) gl | gforget (list string)
+          | gat ty string gl.
+
+-- gsome Vs G: the variables Vs of G belong to G (sigma). Inside pi it becomes gmake, which makes them where it stands,
+-- so that they are newer than the constant; elsewhere it is G.
+
+-- gwhy Pieces Goal: what because says at the end of a clause, and the goal that computes it (edc_explain)
+
+-- gat Type Place Goal: an equation between terms of this type, or a goal without a place of its own. Only edc_modes gets them,
+-- in clauses that it has checked again with "$places" among the declarations.
+
+-- gforget Vs: behind it the variables Vs are not known.
+
+-- Processes wait for one of several branches. br Kind Channel Message Goal; kind 0: receive, 1: send, 2: tau, 3: after
+-- (the message is the time)
+kind branch ::= br int ex ex gl.
+-- D => G: the predicate, the clause as a predicate value, the arguments of its head, its place. The string of gass names the
+-- variable that keeps the clauses assumed outside; gleave goes back to them
+kind assumed ::= asm decl ex (list ex) string.
+
+-- A name that may still mean several declarations: Name Candidates Arguments Result Declaration Place
+--   pl X T E         the number X, whose type T is not known yet, is E
+--   pt T E Place     E is the description of the type T for the runtime
+--   pc U T E F Place the value E of the type U stands where one of the type T is needed; F is E or a conversion of it
+--   pw Types         a name that may mean several things waits for the types of its arguments: what stands in them is not decided yet
+private kind pend ::= pw (list ty) | pe tm (list decl) (list ty) ty decl string | pl tm ty ex | pt ty ex string | pc ty ty ex ex string.
+
+-- Where a clause is checked: Program Module Visible Variables (a list that grows at its open end) and how: 0, what is
+-- wrong is an error; 1, it only fails; 2, it fails, and values may be converted
+private kind cx ::= cx program string (list string) (list (pair string ty)) int.
+
+private type wrong  cx -> string -> string -> o.
+wrong (cx _ _ _ _ How) P Why :- ( How = 0 -> fault P Why ; fail ).
+private type converting  cx -> o.
+converting (cx _ _ _ _ 2).
+
+func t_int  ty.
+t_int = tc "int" nil.
+func t_o  ty.
+t_o = tc "o" nil.
+func t_string  ty.
+t_string = tc "string" nil.
+func t_real  ty.
+t_real = tc "real" nil.
+
+private type var_of  string -> list (pair string ty) -> ty -> o.
+var_of V (pr W U :: L) T :- ( W = V -> T = U ; var_of V L T ).
+
+-- ---------------------------------------------------------------------------
+-- Types
+
+-- a declaration with new variables for its own
+type instance  decl -> list ty -> ty -> o.
+instance (dc _ _ _ Ts R _ _ _ _) Us S :- inst_all L Ts Us, inst L R S.
+
+private type inst  list (pair string ty) -> ty -> ty -> o.
+inst L T U :- ( T = tc K Ts -> ( Ts = nil -> U = T ; inst_all L Ts Us, U = tc K Us ) ; T = tv V, var_of V L U ).
+private type inst_all  list (pair string ty) -> list ty -> list ty -> o.
+inst_all L Ts Us :- ( Ts = T :: Ts1 -> Us = U :: Us1, inst L T U, inst_all L Ts1 Us1 ; Us = nil ).
+
+func arrow  list ty -> ty -> ty.
+arrow(Ts, R) = T :- ( Ts = A :: Ts1 -> T = tc "->" [A, arrow(Ts1, R)] ; T = R ).
+
+-- what the first arguments and the rest of a declaration must be, if it is used with the types As and the result R
+private type use  decl -> list ty -> ty -> o.
+use D As R :- instance D Ts S, first_of As Ts Rest, R = arrow(Rest, S).
+private type first_of  list A -> list A -> list A -> o.
+first_of As Ts Rest :- ( As = A :: As1 -> Ts = A :: Ts1, first_of As1 Ts1 Rest ; Rest = Ts ).
+
+type open_type  ty -> o.
+open_type T :- not (not (T = tc "?1" nil)), not (not (T = tc "?2" nil)).
+
+func show_type  ty -> string.
+show_type(T) = S :-
+    ( open_type T -> S = "_"
+    ; T = tc "->" [A, B] -> ( not (open_type A), A = tc "->" _ -> S = "(" ^ show_type A ^ ") -> " ^ show_type B ; S = show_type A ^ " -> " ^ show_type B )
+    ; T = tc K Ts -> map (U\ X\ X = show_argument U) Ts Xs, S = join " " (K :: Xs)
+    ; T = tv S ).
+private func show_argument  ty -> string.
+show_argument(T) = S :- ( not (open_type T), T = tc _ (_ :: _) -> S = "(" ^ show_type T ^ ")" ; S = show_type T ).
+
+private type must  cx -> ty -> ty -> string -> string -> o.           -- must Context Is Expected Place What
+must C T U P W :-
+    ( T = U -> true ; wrong C P ("type error: " ^ W ^ " has type " ^ show_type T ^ " but is expected to have type " ^ show_type U) ).
+
+-- ---------------------------------------------------------------------------
+-- Names
+
+-- the declarations that F with N arguments may mean. Goal 1: as a goal
+private type candidates  cx -> string -> int -> int -> list decl -> o.
+candidates C F0 N Goal Cs :-
+    C = cx P M Vis _ _,
+    ( string_index "`" F0 J -> F = substring F0 0 J, Mo = substring F0 (J + 1) (size(F0) - J - 1), P = pg _ _ Vs, get_map Mo Vs Vis1,   -- from a macro of the module Mo
+        found P Mo Vis1 F N Goal Cs1, ( Cs1 = nil -> found P M Vis F N Goal Cs ; Cs = Cs1 )
+    ; found P M Vis F0 N Goal Cs ).
+private type found  program -> string -> list string -> string -> int -> int -> list decl -> o.
+found (pg Ds _ _) M Vis F N Goal Cs :-
+    ( get_map F Ds L -> Of = "", Name = F
+    ; string_index "." F I, Of = substring F 0 I, Name = substring F (I + 1) (size(F) - I - 1), get_map Name Ds L2 -> L = L2
+    ; L = nil, Of = "" ),
+    rev L L1, filter (D\ possible D M Vis Of N Goal) L1 Cs.
+
+private type possible  decl -> string -> list string -> string -> int -> int -> o.
+possible (dc _ _ So Ts R Mo Priv _ _) M Vis Of N Goal :-
+    length Ts Ar,
+    ( So = ctor -> N = Ar ; N =< Ar ),
+    ( Goal = 1 -> N = Ar, R = tc "o" nil ; true ),
+    ( Of = "" -> true ; Of = Mo ),
+    ( Priv = 1 -> Mo = M ; memb Mo Vis ).
+
+-- settle the names that may still mean several things: those that only one declaration fits first. What then stays
+-- open is a declaration of the module itself, or the first one
+private type settle  cx -> list pend -> o.
+settle C Ps0 :-
+    filter (P\ not (P = pt _ _ _)) Ps0 Ps, filter (P\ P = pt _ _ _) Ps0 Ts,
+    ( converting C -> converted C Ps 0
+    ; C = cx Pr M Vis L 0, Ps = _ :: _ -> C1 = cx Pr M Vis L 1, ( settle_names C1 Ps -> true ; solve C1 Ps 0 -> true ; settle_names C Ps )
+    ; settle_names C Ps ),
+    map (P\ U\ ( P = pt T E Q, described C T Q D, E = xs D, U = 0 )) Ts _.
+
+private type settle_names  cx -> list pend -> o.
+settle_names C Ps :-
+    narrow C Ps Ps1 0 Moved 0 _,
+    ( Ps1 = nil -> true
+    ; Moved = 1 -> settle_names C Ps1
+    ; plain_number Ps1 T T0, not (not (T = T0, all_possible Ps1)) -> T = T0, settle_names C Ps1
+    ; a_name Ps1 (pe F Cs As R D P) Ps2 -> C = cx _ M _ _ _, ( own_one M Cs D1 -> true ; Cs = D1 :: _ ), settle_names C (pe F [D1] As R D P :: Ps2)
+    ; plain_number Ps1 T T0, T = T0, settle_names C Ps1 ).
+
+-- the type of the first open number, and the one that it has as it stands
+private type plain_number  list pend -> ty -> ty -> o.
+plain_number (P :: Ps) T T0 :- ( P = pl X T1 _ -> T = T1, plain X T0 _ _ _ ; plain_number Ps T T0 ).
+private type a_name  list pend -> pend -> list pend -> o.
+a_name (P :: Ps) Q Qs :- ( P = pe _ _ _ _ _ _ -> Q = P, Qs = Ps ; Qs = P :: Qs1, a_name Ps Q Qs1 ).
+private type all_possible  list pend -> o.
+all_possible Ps :- ( Ps = P :: Ps1 -> ( P = pe _ Cs As R _ _ -> some_use Cs As R ; true ), all_possible Ps1 ; true ).
+private type some_use  list decl -> list ty -> ty -> o.
+some_use (D :: Ds) As R :- ( not (not (use D As R)) -> true ; some_use Ds As R ).
+
+-- With conversions: the reading of the clause with the fewest of them
+private type converted  cx -> list pend -> int -> o.
+converted C Ps N :- ( solve C Ps N -> true ; N < 12, converted C Ps (N + 1) ).
+
+private type solve  cx -> list pend -> int -> o.                  -- with at most N conversions; may try several readings
+solve C Ps N :-
+    narrow C Ps Ps1 0 Moved N N1,
+    ( Ps1 = nil -> true
+    ; Moved = 1 -> solve C Ps1 N1
+    ; a_value Ps1 (pc U T E F P) Ps2 ->
+        ( not (open_type T), E = xa _ _ _, N1 > 0, conversion C U T D, F = xa D [E] P, solve C Ps2 (N1 - 1)
+        ; U = T, F = E, solve C Ps2 N1
+        ; open_type T, not (open_type U), N1 > 0, conversion C U T D, F = xa D [E] P, solve C Ps2 (N1 - 1) )
+    ; a_name Ps1 (pe F1 Cs As R D1 P1) Ps3 -> one_of D2 Cs, solve C (pe F1 [D2] As R D1 P1 :: Ps3) N1
+    ; plain_number Ps1 T1 T0, T1 = T0, solve C Ps1 N1 ).
+private type a_value  list pend -> pend -> list pend -> o.
+a_value (P :: Ps) Q Qs :- ( P = pc _ _ _ _ _ -> Q = P, Qs = Ps ; Qs = P :: Qs1, a_value Ps Q Qs1 ).
+private type one_of  A -> list A -> o.
+one_of X (X :: _).
+one_of X (_ :: L) :- one_of X L.
+
+-- D makes a T from a U; one of the two is known
+private type conversion  cx -> ty -> ty -> decl -> o.
+conversion C U T D :-
+    C = cx (pg Ds _ _) _ _ _ _,
+    ( not (open_type T) -> T = tc K nil, get_map ("conversions of " ^ K) Ds Fs, one_of D Fs
+    ; get_map "$conversions" Ds Ns, one_of (dc F _ _ _ _ M _ _ _) Ns, get_map F Ds Gs, one_of D Gs, D = dc _ _ fn [_] _ M _ _ _ ),
+    D = dc _ _ _ [U] T _ _ _ _.
+
+private type own_one  string -> list decl -> decl -> o.
+own_one M (C :: Cs) D :- ( C = dc _ _ _ _ _ M _ _ _ -> D = C ; own_one M Cs D ).
+
+-- narrow Context Open Open1 Moved Moved1 Conversions Conversions1: how many conversions may still be made
+private type narrow  cx -> list pend -> list pend -> int -> int -> int -> int -> o.
+narrow C Qs Ps1 X0 X K0 K :-
+    ( Qs = nil -> Ps1 = nil, X = X0, K = K0
+    ; Qs = pe F Cs As R D P :: Ps, filter (B\ not (not (use B As R))) Cs Cs1,
+      ( Cs1 = nil -> no_reading C F Cs As R P
+      ; Cs1 = [B] -> use B As R, D = B, narrow C Ps Ps1 1 X K0 K
+      ; length Cs N, length Cs1 N1, ( N1 < N -> X1 = 1 ; X1 = X0 ), Ps1 = pe F Cs1 As R D P :: Ps2, narrow C Ps Ps2 X1 X K0 K )
+    ; Qs = pl Y T E :: Ps3, ( open_type T -> Ps1 = pl Y T E :: Ps4, narrow C Ps3 Ps4 X0 X K0 K ; literal C Y T E, narrow C Ps3 Ps1 1 X K0 K )
+    ; Qs = pc U V E1 F1 Q :: Ps5,
+      ( not (open_type U), not (open_type V) ->
+          ( U = V -> F1 = E1, K1 = K0 ; K0 > 0, conversion C U V D1, F1 = xa D1 [E1] Q, K1 = K0 - 1 ), narrow C Ps5 Ps1 1 X K1 K
+      ; (open_type U ; open_type V), not (open_type U, open_type V), not (conversion C U V _) -> U = V, F1 = E1, narrow C Ps5 Ps1 1 X K0 K
+      ; Ps1 = pc U V E1 F1 Q :: Ps6, narrow C Ps5 Ps6 X0 X K0 K ) ).
+
+private type no_reading  cx -> tm -> list decl -> list ty -> ty -> string -> o.
+no_reading Cx X Cs As R P :- X = fu F _ _,
+    X = fu _ Xs _,
+    ( not (open_type R), R = t_o, closest Cs Xs As (pr 0 "") (pr _ W), not (W = "") -> wrong Cx P ("type error: " ^ W) ; true ),
+    map (C\ S\ C = dc _ _ _ Ts U Mo _ _ _, S = show_type (arrow(Ts, U))) Cs Ss,
+    wrong Cx P (concat ["type error: no version of ", F, " fits ", term_str X, " (its versions: ", join ", " Ss, ")"]).
+
+-- ---------------------------------------------------------------------------
+-- of the versions of a predicate the one that fits the most arguments, and why the next one does not fit, if that is a variable
+private type closest  list decl -> list tm -> list ty -> pair int string -> pair int string -> o.
+closest Ds Xs As B0 B :-
+    ( Ds = D :: Ds1 -> instance D Ts _, misfit Xs As Ts 0 B1, B0 = pr N0 _, B1 = pr N1 _, ( N1 > N0 -> B2 = B1 ; B2 = B0 ), closest Ds1 Xs As B2 B ; B = B0 ).
+private type misfit  list tm -> list ty -> list ty -> int -> pair int string -> o.
+misfit Xs As Ts N B :-
+    ( Xs = X :: Xs1, As = A :: As1, Ts = T :: Ts1 ->
+        ( not (not (A = T)) -> A = T, misfit Xs1 As1 Ts1 (N + 1) B
+        ; ( X = va V _ -> W = concat ["variable ", V, " has type ", show_type A, " but is expected to have type ", show_type T] ; W = "" ), B = pr N W )
+    ; B = pr N "" ).
+
+-- ---------------------------------------------------------------------------
+-- Numbers: 4 is an int and 0.1 a real. Where a type is expected that has declared "literals f, g", they are f 4 and
+-- g "1" (~ 1)
+
+private type plain  tm -> ty -> ex -> string -> string -> o.
+plain X T E N P :- ( X = nu N P -> T = t_int, E = xi N ; X = fl N P, T = t_real, E = xf N ).
+
+private type number  cx -> tm -> ty -> ex -> list pend -> list pend -> o.
+number C X T E Ps0 Ps :-
+    C = cx (pg Ds _ _) _ _ _ _,
+    ( open_type T, get_map "$literals" Ds _ -> Ps = pl X T E :: Ps0 ; literal C X T E, Ps = Ps0 ).
+
+private type literal  cx -> tm -> ty -> ex -> o.                  -- the type is known
+literal C X T E :-
+    plain X T0 E0 N P,
+    ( T = T0 -> E = E0, ( T = t_int, not (string_to_int N _) -> wrong C P (concat ["type error: the number ", N, " does not fit an int, which has 64 bits"]) ; true )
+    ; T = tc K nil, C = cx (pg Ds _ _) _ _ _ _, get_map ("literals of " ^ K) Ds Fs, maker X Fs D Es -> E = xa D Es P
+    ; must C T0 T P N, E = E0 ).
+
+private type maker  tm -> list decl -> decl -> list ex -> o.
+maker X Fs D Es :-
+    ( X = nu N _ ->
+        ( string_to_int N _ -> memb_maker Fs [t_int] D, Es = [xi N]
+        ; memb_maker Fs [t_string] D -> Es = [xs N]
+        ; memb_maker Fs [t_string, t_int] D, Es = [xs N, xi "0"] )
+    ; X = fl N1 _, memb_maker Fs [t_string, t_int] D, decimal N1 S E, Es = [xs S, xi (int_to_string E)] ).
+private type memb_maker  list decl -> list ty -> decl -> o.
+memb_maker (F :: Fs) Ts D :- ( F = dc _ _ _ Ts _ _ _ _ _ -> D = F ; memb_maker Fs Ts D ).
+
+-- decimal "1.25e3" "125" 1
+private type decimal  string -> string -> int -> o.
+decimal N S E :-
+    M = join "e" (split "E" N),
+    ( string_index "e" M I -> A = substring M 0 I, B = substring M (I + 1) (size(M) - I - 1), ( string_index "+" B 0 -> B1 = substring B 1 (size(B) - 1) ; B1 = B ), string_to_int B1 X
+    ; A = M, X = 0 ),
+    ( string_index "." A J -> S = substring A 0 J ^ substring A (J + 1) (size(A) - J - 1), E = X - (size(A) - J - 1) ; S = A, E = X ).
+
+-- ---------------------------------------------------------------------------
+-- The description of a type for the runtime, which makes terms of it from text. For each type, the first is T itself:
+-- i, r, s, or d<number of constructors>; (D if its terms are incomparable) and for each constructor
+-- <length>:<name><number of arguments>,<type>,<type>...;
+
+private type described  cx -> ty -> string -> string -> o.
+described C T P S :-
+    ( closed_type T -> true ; fault P "the type of a term to be sent or read is not known here; let the enclosing predicate have a last argument of type typerep A, and pass it on" ),
+    describe C [T] [T] P Ss, S = concat Ss.
+private type closed_type  ty -> o.
+closed_type T :- not (open_type T), ( T = tc _ Ts -> all_closed Ts ; true ).
+private type all_closed  list ty -> o.
+all_closed Ts :- ( Ts = T :: Ts1 -> closed_type T, all_closed Ts1 ; true ).
+
+-- describe Context Waiting Known Place Text: the types in Known have numbers, their places
+private type describe  cx -> list ty -> list ty -> string -> list string -> o.
+describe C Ws Ts P Ss :-
+    ( Ws = nil -> Ss = nil
+    ; Ws = T :: Ws1,
+        ( T = tc K nil, memb K ["int", "real", "string"] -> Ss = substring K 0 1 :: Ss1, describe C Ws1 Ts P Ss1
+        ; T = tc K1 _, constructors_of C K1 Ds -> 
+            length Ds N, Ds = dc _ _ _ _ _ _ _ Ix _ :: _,
+            foldl (D\ A\ B\ constructor_text D T A B) Ds (pr nil Ts) (pr Rs Ts1), rev Rs Ds1,
+            Ss = (if Ix >= incomparable_index then "D" else "d") :: int_to_string N :: ";" :: concat Ds1 :: Ss2,
+            length Ts Known, behind Known Ts1 New, append Ws1 New Ws2, describe C Ws2 Ts1 P Ss2
+        ; fault P ("terms of type " ^ show_type T ^ " cannot be sent or read: it has no constructors") ) ).
+
+type behind  int -> list A -> list A -> o.
+behind N L M :- ( N > 0 -> L = _ :: L1, behind (N - 1) L1 M ; M = L ).
+
+private type constructors_of  cx -> string -> list decl -> o.             -- in their order
+constructors_of (cx (pg Ds _ _) M _ _ _) K Cs :-
+    get_map ("kind " ^ K) Ds L, rev L L1, L1 = dc _ _ _ _ _ M0 _ _ _ :: _, ( own_one M L1 _ -> M1 = M ; M1 = M0 ),
+    filter (D\ D = dc _ _ _ _ _ M1 _ _ _) L1 Cs.
+
+private type constructor_text  decl -> ty -> pair (list string) (list ty) -> pair (list string) (list ty) -> o.
+constructor_text D T (pr Ss Ts) (pr (S :: Ss) Ts1) :-
+    D = dc F _ _ _ _ _ _ _ _, instance D As T, length As N, argument_numbers As Ts Ts1 Ns,
+    S = concat (int_to_string (size F) :: ":" :: F :: int_to_string N :: Ns).
+private type argument_numbers  list ty -> list ty -> list ty -> list string -> o.
+argument_numbers As Ts Ts1 Ns :-
+    ( As = A :: As1 -> type_number Ts A 0 N Ts Ts2, Ns = "," :: int_to_string N :: Ns1, argument_numbers As1 Ts2 Ts1 Ns1 ; Ts1 = Ts, Ns = [";"] ).
+private type type_number  list ty -> ty -> int -> int -> list ty -> list ty -> o.
+type_number Ts A I N All All1 :-
+    ( Ts = T :: Ts1 -> ( T = A -> N = I, All1 = All ; type_number Ts1 A (I + 1) N All All1 ) ; N = I, append All [A] All1 ).
+
+-- ---------------------------------------------------------------------------
+-- Expressions: term Context Term Type Expression, and the open names before and after
+
+private type term  cx -> tm -> ty -> ex -> list pend -> list pend -> o.
+term C X T E Ps0 Ps :-
+    ( X = va V P -> C = cx _ _ _ L _, var_of V L U, must C U T P ("variable " ^ V), E = xv V, Ps = Ps0
+    ; (X = nu _ _ ; X = fl _ _) -> number C X T E Ps0 Ps
+    ; X = st S P -> must C t_string T P ("\"" ^ S ^ "\""), E = xs S, Ps = Ps0
+    ; not (open_type T), T = tc "o" nil -> goal C X G Ps0 Ps, E = xl 0 nil G
+    ; X = fu "@" (fu A0 nil _ :: Xs0) P ->                       -- @a is the nominal a, @a(F) is F at the moment that it names
+        plain A0 No, ( Xs0 = nil -> term C (fu "nom`hybrid" [st No P] P) T E Ps0 Ps ; term C (fu "sat`hybrid" (st No P :: Xs0) P) T E Ps0 Ps )
+    ; X = fu "\\" _ P -> abstraction C X T P Vs B R,
+        ( is_goal C B R -> R = t_o, goal C B G Ps0 Ps, E = xl 0 Vs G ; term C B R E1 Ps0 Ps, E = xt Vs E1 )
+    ; applied C X (H :: Xs) -> terms C Xs Ts Es Ps0 Ps1, term C H (arrow(Ts, T)) E1 Ps1 Ps, E = xp E1 Es
+    ; choice X Q Y Z -> goal C Q G Ps0 Ps1, term C Y T E1 Ps1 Ps2, term C Z T E2 Ps2 Ps, E = xc G E1 E2
+    ; X = fu "$typerep" _ P -> must C (tc "typerep" [A]) T P "a description of a type", Ps = pt A E P :: Ps0
+    ; X = fu F Xs P, converting C -> named C F Xs T1 0 P D Es Ps0 Ps1, E0 = xa D Es P,
+        ( not (open_decl D), not (is_call D Es) -> T1 = T, E = E0, Ps = Ps1 ; Ps = pc T1 T E0 E P :: Ps1 )
+    ; X = fu F Xs P, named C F Xs T 0 P D Es Ps0 Ps, E = xa D Es P ).
+
+-- F X1 ...: F is no name. call F X1 ... is the same, unless the program declares a call
+private type applied  cx -> tm -> list tm -> o.
+applied C (fu F Xs _) Ys :- ( F = "$call" -> Ys = Xs ; F = "call", length Xs N, candidates C F N 0 nil, candidates C F N 1 nil, Ys = Xs ).
+
+private type open_decl  decl -> o.
+open_decl D :- not (not (D = dc "?1" _ _ _ _ _ _ _ _)).
+
+-- a value that a function gets may be converted
+private type value  cx -> tm -> ty -> ex -> list pend -> list pend -> o.
+value C X T E Ps0 Ps :-
+    ( converting C, X = va V P -> C = cx _ _ _ L _, var_of V L U, Ps = pc U T (xv V) E P :: Ps0 ; term C X T E Ps0 Ps ).
+
+-- is the body B of an abstraction with the result R a goal or a term
+private type is_goal  cx -> tm -> ty -> o.
+is_goal C B R :-
+    ( not (open_type R) -> R = tc "o" nil
+    ; applied C B (va H _ :: _) -> C = cx _ _ _ L _, var_of H L U, ends_in_o U       -- a term, as far as one knows
+    ; applied C B (X0 :: _), X0 = fu "\\" _ _ -> parameters_of X0 _ B1, is_goal C B1 R
+    ; B = fu F Xs _,
+      ( memb F [",", "&", ";", "->", "=", "\\=", "==", "is", "not", "once", "forall", "true", "fail", "pi", "sigma", "exists", "nu", "if", "call", "{}", "=>", "!", "?", "|", "bang", "after", "tau", "false"] -> true
+      ; length Xs N, candidates C F N 1 Cs, not (Cs = nil) ) ).
+
+private type ends_in_o  ty -> o.
+ends_in_o T :- not (open_type T), ( T = tc "->" [_, U] -> ends_in_o U ; T = t_o ).
+
+private type choice  tm -> tm -> tm -> tm -> o.
+choice (fu F Xs _) Q Y Z :- ( F = "if" -> Xs = [Q, Y, Z] ; F = ";", Xs = [fu "->" [Q, Y] _, Z] ).
+
+private type abstraction  cx -> tm -> ty -> string -> list string -> tm -> ty -> o.
+abstraction C X T P Vs B R :-
+    ( X = fu "\\" [va V _, Y] _ ->
+        C = cx _ _ _ L _, var_of V L U, must C (tc "->" [U, S]) T P "the abstraction", Vs = V :: Vs1, abstraction C Y S P Vs1 B R
+    ; Vs = nil, B = X, R = T ).
+
+private type terms  cx -> list tm -> list ty -> list ex -> list pend -> list pend -> o.
+terms C Xs Ts Es Ps0 Ps :-
+    ( Xs = X :: Xs1 -> value C X T E Ps0 Ps1, Ts = T :: Ts1, Es = E :: Es1, terms C Xs1 Ts1 Es1 Ps1 Ps ; Ts = nil, Es = nil, Ps = Ps0 ).
+
+-- functions of the runtime that want more from the compiler than a call
+private type wrong_here_too  string -> string -> o.      -- reports it, and goes on
+wrong_here_too P T :- forgive, ( fault P T ; true ), forgive.
+private type beyond  decl -> string -> o.
+beyond (dc F _ _ _ _ _ _ _ Sym) P :-
+    ( Sym = "edoxa_buf_with" -> wrong_here_too P "with_buffer: give it the size and the goal that uses the buffer" ; true ).
+
+private type named  cx -> string -> list tm -> ty -> int -> string -> decl -> list ex -> list pend -> list pend -> o.
+named C F Xs T Goal P D Es Ps0 Ps :-
+    length Xs N, candidates C F N Goal Cs,
+    ( without_typerep C F N Goal Cs -> append Xs [fu "$typerep" nil P] Xs1, named C F Xs1 T Goal P D Es Ps0 Ps
+    ; Cs = nil ->
+        ( N = 0 -> wrong C P ("undefined symbol " ^ F ^ "/0")
+        ; ( Goal = 1 -> W = "predicate " ; W = "symbol " ), wrong C P (concat ["undefined ", W, F, "/", int_to_string N]) )
+    ; Cs = [D1] -> one_reading C F Xs T P D1 Es Ps0 Ps, D = D1
+    ; F = "rcons", Goal = 0, Xs = [Ab, X1], by_need Cs D1, not (not (open_type T), T = tc "->" _) ->       -- rcons [A, B] M is rcons [A, B] (x\ x = M)
+        V = va ("rcons'" ^ P) P, one_reading C F [Ab, fu "\\" [V, fu "=" [V, X1] P] P] T P D1 Es Ps0 Ps, D = D1
+    ; map (X\ A\ shape C X A) Xs Ks, filter (D2\ not (not (use D2 Ks T))) Cs Cs1, Cs1 = [D1] -> one_reading C F Xs T P D1 Es Ps0 Ps, D = D1
+    ; blanks N As, one_result Cs T, terms C Xs As Es (pw (T :: As) :: Ps0) Ps1, not_waiting Ps1 Ps2, Ps = pe (fu F Xs P) Cs As T D P :: Ps2 ).
+-- if all versions have the same result, that is known already
+private type one_result  list decl -> ty -> o.
+one_result Cs T :- ( Cs = dc _ _ fn _ (tc K nil) _ _ _ _ :: Cs1, open_type T, not (memb_not K Cs1) -> T = tc K nil ; true ).
+private type memb_not  string -> list decl -> o.
+memb_not K (D :: Ds) :- ( D = dc _ _ fn _ (tc K nil) _ _ _ _ -> memb_not K Ds ; true ).
+private type not_waiting  list pend -> list pend -> o.
+not_waiting (P :: Ps) Qs :- ( P = pw _ -> Qs = Ps ; Qs = P :: Qs1, not_waiting Ps Qs1 ).
+
+private type by_need  list decl -> decl -> o.
+by_need (C :: Cs) D :- ( C = dc _ _ fn _ _ "creals" _ _ _ -> D = C ; by_need Cs D ).
+
+-- An argument of the type typerep A at the end may be left out: the compiler gives it
+private type without_typerep  cx -> string -> int -> int -> list decl -> o.
+without_typerep C F N Goal Cs :-
+    ( Goal = 1 -> Cs = nil, candidates C F (N + 1) 1 Ds ; Ds = Cs ),
+    Ds = _ :: _, not (memb_other Ds (N + 1)).
+private type memb_other  list decl -> int -> o.                   -- one that does not end so
+memb_other (D :: Ds) N :-
+    D = dc _ _ So Ts _ _ _ _ _, length Ts Ar, ( Ar = N, not (So = ctor), rev Ts (tc "typerep" _ :: _) -> memb_other Ds N ; true ).
+
+-- what is known of the type of a term before it is checked
+private type shape  cx -> tm -> ty -> o.
+shape C X T :-
+    ( (X = nu _ _ ; X = fl _ _) -> ( C = cx (pg Ds _ _) _ _ _ _, get_map "$literals" Ds _ -> true ; plain X T _ _ _ ) ; X = st _ _ -> T = t_string
+    ; X = fu "\\" _ _ -> T = tc "->" [_, _]
+    ; X = va V _ -> ( converting C -> true ; C = cx _ _ _ L _, var_of V L T )
+    ; true ).
+private type blanks  int -> list ty -> o.
+blanks N As :- ( N > 0 -> As = _ :: As1, blanks (N - 1) As1 ; As = nil ).
+
+private type one_reading  cx -> string -> list tm -> ty -> string -> decl -> list ex -> list pend -> list pend -> o.
+one_reading C F Xs T P D Es Ps0 Ps :-
+    beyond D P,
+    length Xs N, blanks N As, use D As R, must C R T P F, ( converting C, is_call D Xs -> values C Xs As Es Ps0 Ps1 ; expected C Xs As Es Ps0 Ps1 ),
+    ( has_literals C -> all_alone C Xs As Ps0 Ps1 Ps ; Ps = Ps1 ).
+
+-- 1 + 2 alone, where nothing says of which type it is, does not become the number of some type that has declared literals
+private type has_literals  cx -> o.
+has_literals C :- C = cx (pg Ds _ _) _ _ _ _, get_map "$literals" Ds _.
+private type numbers_only  cx -> tm -> o.
+numbers_only C X :-
+    ( (X = nu _ _ ; X = fl _ _) -> true
+    ; X = fu F Xs _, Xs = _ :: _, length Xs N, candidates C F N 0 Cs, filter (D\ ( D = dc _ _ So Ts _ _ _ _ _, (So = ctor ; So = fn, length Ts N) )) Cs Ds,
+      Ds = dc _ _ _ _ (tc K _) _ _ _ _ :: _ :: _, not (memb (dc _ _ ctor _ _ _ _ _ _) Ds), other_result K Ds, all_numbers C Xs ).
+private type other_result  string -> list decl -> o.
+other_result K (dc _ _ _ _ R _ _ _ _ :: Ds) :- ( R = tc K _ -> other_result K Ds ; true ).
+private type all_numbers  cx -> list tm -> o.
+all_numbers C Xs :- ( Xs = X :: Xs1 -> numbers_only C X, all_numbers C Xs1 ; true ).
+private type all_alone  cx -> list tm -> list ty -> list pend -> list pend -> list pend -> o.
+all_alone C Xs Ts Ps0 Ps1 Ps :-
+    ( Xs = X :: Xs1, Ts = T :: Ts1 -> ( open_type T, numbers_only C X -> alone C T Ps1 Ps0 Ps2 ; Ps2 = Ps1 ), all_alone C Xs1 Ts1 Ps0 Ps2 Ps ; Ps = Ps1 ).
+-- alone Context Type Open Before Open1: the numbers among the open names that came after Before, which make a T, are what they look like,
+-- unless something else will say what T is
+private type alone  cx -> ty -> list pend -> list pend -> list pend -> o.
+alone C T Ps Ps0 Ps1 :-
+    length Ps N, length Ps0 N0, K = N - N0, makers_of K T Ps Ps Made,
+    ( not (some_pend (waits_for T) Ps), not (waits_else K T Ps Made) -> plain_ones C Made Ps Ps1 ; Ps1 = Ps ).
+-- the places of the open names that belong to the number itself: the one with the result T, and those of its arguments
+private type makers_of  int -> ty -> list pend -> list pend -> list pend -> o.
+makers_of K T Ps All Made :-
+    ( K > 0, Ps = P :: Ps1 ->
+        ( P = pl _ U _, same_type U T -> Made = P :: Made1, makers_of (K - 1) T Ps1 All Made1
+        ; P = pe X _ As R _ _, same_type R T, literal_term X -> makers_of_all K As All M1, append (P :: M1) Made1 Made, makers_of (K - 1) T Ps1 All Made1
+        ; makers_of (K - 1) T Ps1 All Made )
+    ; Made = nil ).
+private type makers_of_all  int -> list ty -> list pend -> list pend -> o.
+makers_of_all K As All M :- ( As = A :: As1 -> ( open_type A -> makers_of K A All All M1 ; M1 = nil ), makers_of_all K As1 All M2, append M1 M2 M ; M = nil ).
+private type literal_term  tm -> o.
+literal_term X :- ( (X = nu _ _ ; X = fl _ _) -> true ; X = fu _ (Y :: Ys) _, literal_terms (Y :: Ys) ).
+private type literal_terms  list tm -> o.
+literal_terms Ys :- ( Ys = Y :: Ys1 -> literal_term Y, literal_terms Ys1 ; true ).
+private type same_type  ty -> ty -> o.
+same_type A B :- open_type A, open_type B, not (not (A = tc "?1" nil, not (B = tc "?2" nil))).       -- the same unknown
+private type same_pend  pend -> pend -> o.
+same_pend P Q :-
+    ( P = pl _ _ E -> Q = pl _ _ E1, not (E = xv "?2", E1 = xv "?1"), not (not (E = xv "?1", E1 = xv "?1"))
+    ; P = pe _ _ _ _ D _, Q = pe _ _ _ _ D1 _, not (D = dc "?2" "" pred nil t_o "" 0 0 "", D1 = dc "?1" "" pred nil t_o "" 0 0 ""), not (not (D = dc "?1" "" pred nil t_o "" 0 0 "", D1 = dc "?1" "" pred nil t_o "" 0 0 "")) ).
+private type type_holds  ty -> ty -> o.
+type_holds A T :- ( open_type A -> same_type A T ; A = tc _ As, types_hold As T ).
+private type types_hold  list ty -> ty -> o.
+types_hold (A :: As) T :- ( type_holds A T -> true ; types_hold As T ).
+private type some_pend  (pend -> o) -> list pend -> o.
+some_pend F (P :: Ps) :- ( F P -> true ; some_pend F Ps ).
+private type waits_else  int -> ty -> list pend -> list pend -> o.
+waits_else K T Ps Made :-
+    some_pend (still_open T Made) Ps.
+private type still_open  ty -> list pend -> pend -> o.
+still_open T Made P :-
+    not (some_pend (same_pend P) Made), ( P = pe _ _ As R _ _ -> types_hold (R :: As) T ; P = pl _ U _ -> type_holds U T ; P = pc U1 V _ _ _ -> types_hold [U1, V] T ; P = pt U2 _ _, type_holds U2 T ).
+private type waits_for  ty -> pend -> o.
+waits_for T (pw Ts) :- types_hold Ts T.
+private type plain_ones  cx -> list pend -> list pend -> list pend -> o.
+plain_ones C Made Ps Ps1 :-
+    ( Ps = P :: Ps2 -> ( P = pl X T E, some_pend (same_pend P) Made -> plain X T _ _ _, literal C X T E, Ps1 = Ps3 ; Ps1 = P :: Ps3 ), plain_ones C Made Ps2 Ps3 ; Ps1 = nil ).
+
+private type values  cx -> list tm -> list ty -> list ex -> list pend -> list pend -> o.
+values C Xs Ts Es Ps0 Ps :-
+    ( Xs = X :: Xs1, Ts = T :: Ts1 -> value C X T E Ps0 Ps1, Es = E :: Es1, values C Xs1 Ts1 Es1 Ps1 Ps ; Es = nil, Ps = Ps0 ).
+
+private type expected  cx -> list tm -> list ty -> list ex -> list pend -> list pend -> o.
+expected C Xs Ts Es Ps0 Ps :-
+    ( Xs = X :: Xs1, Ts = T :: Ts1 -> term C X T E Ps0 Ps1, Es = E :: Es1, expected C Xs1 Ts1 Es1 Ps1 Ps ; Es = nil, Ps = Ps0 ).
+
+-- ---------------------------------------------------------------------------
+-- Goals
+
+private type goal  cx -> tm -> gl -> list pend -> list pend -> o.
+goal C X G Ps0 Ps :-
+    ( X = va V P -> C = cx _ _ _ L _, var_of V L T, must C T t_o P ("variable " ^ V), G = gho (xv V) nil, Ps = Ps0
+    ; X = fu F Xs P -> ( special F Xs C P G1 Ps0 Ps3 -> G = G1, Ps = Ps3 ; named C F Xs t_o 1 P D Es Ps0 Ps1, G = gcall D Es P,
+        ( converting C -> filter (Q\ not (Q = pt _ _ _)) Ps1 Ps2, filter (Q\ Q = pt _ _ _) Ps1 Ps, converted C Ps2 0 ; Ps = Ps1 ) )      -- each goal with as few as possible
+    ; fault (place X) "a goal was expected" ).
+
+private type special  string -> list tm -> cx -> string -> gl -> list pend -> list pend -> o.
+special F Xs C P G Ps0 Ps :-
+    ( Xs = nil -> Ps = Ps0, ( (F = "true" ; F = "tau") -> G = gtrue ; (F = "fail" ; F = "false"), placed C t_o P gfail G )
+    ; (F = "," ; F = "&") -> Xs = [A, B], goal C A G1 Ps0 Ps1, goal C B G2 Ps1 Ps, G = gand G1 G2
+    ; (F = ";" ; F = "if"), choice (fu F Xs P) Q A B -> goal C Q G1 Ps0 Ps1, goal C A G2 Ps1 Ps2, goal C B G3 Ps2 Ps, G = gif G1 G2 G3
+    ; (F = "->" ; F = "if") -> Xs = [Q, A], goal C Q G1 Ps0 Ps1, goal C A G2 Ps1 Ps,
+        ( F = "if" -> G = gif G1 G2 gtrue ; G = gif G1 G2 gfail )
+    ; F = ";" -> Xs = [A, B], goal C A G1 Ps0 Ps1, goal C B G2 Ps1 Ps, placed C t_o P (gor G1 G2) G
+    ; F = "not" -> Xs = [A], goal C A G1 Ps0 Ps, G = gif G1 gfail gtrue
+    ; F = "once" -> Xs = [A], goal C A G1 Ps0 Ps, G = gif G1 gtrue gfail
+    ; F = "forall" -> Xs = [A, B], goal C A G1 Ps0 Ps1, goal C B G2 Ps1 Ps, G = gif (gand G1 (gif G2 gfail gtrue)) gfail gtrue
+    ; (F = "=" ; F = "is") -> Xs = [A, B], term C A T E1 Ps0 Ps1, term C B T E2 Ps1 Ps2, placed C T P (geq E1 E2) G,
+        ( has_literals C, open_type T, ( numbers_only C B ; numbers_only C A ) -> alone C T Ps2 Ps0 Ps ; Ps = Ps2 )
+    ; F = "\\=" -> Xs = [A, B], term C A T E1 Ps0 Ps1, term C B T E2 Ps1 Ps, placed C T P (geq E1 E2) Gq, G = gif Gq gfail gtrue
+    ; F = "==" -> Xs = [A, B], term C A T E1 Ps0 Ps1, term C B T E2 Ps1 Ps, G = gid E1 E2
+    ; F = "{}" -> Xs = [A], goal C A G Ps0 Ps
+    ; memb F ["sigma", "exists", "pi", "nu"], Xs = [X], parameters_of X Vs B, Vs = _ :: _ ->
+        ( F = "nu" -> channels Vs P B B1 ; B1 = B ),
+        goal C B1 G1 Ps0 Ps, ( F = "pi" -> made_here G1 G2, constants Vs G2 G ; F = "nu" -> G = G1 ; G = gsome Vs G1 )
+    ; F = "$because" -> Xs = [L], list_terms L Ys0, terms C Ys0 _ Es0 Ps0 Ps, G = gwhy Es0 gtrue
+    ; F = "|" -> parallel (fu F Xs P) C Gs Ps0 Ps, G = gpar Gs
+    ; (F = "!" ; F = "?" ; F = "after"), guard (fu F Xs P) C K E1 E2 Ps0 Ps -> G = gsel [br K E1 E2 gtrue]
+    ; F = "+", Xs = [_, _] -> branches (fu F Xs P) C Bs Ps0 Ps, G = gsel Bs
+    ; F = "bang", Xs = [X], conjuncts X (fu "?" [A, va V _] _ :: Rest) ->
+        conjunction Rest P B, goal C (fu "replicate" [A, fu "\\" [va V P, B] P] P) G Ps0 Ps
+    ; F = "with_buffer", Xs = [Nv, va Vv _], candidates C F 2 1 [dc _ _ _ _ _ _ _ _ "edoxa_buf_with"] ->
+        wrong_here_too P "with_buffer: write the goal that uses the buffer in the call, as in with_buffer 100 (b\\ fill 0 b)",
+        C = cx _ _ _ Lv _, var_of Vv Lv (tc "->" [tc "buffer" nil, t_o]), term C Nv t_int _ Ps0 Ps, G = gtrue
+    ; F = "with_buffer", Xs = [Nc, Yc], not (Yc = fu "\\" _ _) -> apply_to Yc [va "B'" P] P Gc, goal C (fu F [Nc, fu "\\" [va "B'" P, Gc] P] P) G Ps0 Ps
+    ; F = "with_buffer", Xs = [Nb, fu "\\" [va Vb _, Yb] _], candidates C F 2 1 [Db], Db = dc _ _ _ _ _ _ _ _ "edoxa_buf_with" ->
+        C = cx _ _ _ Lb _, var_of Vb Lb (tc "buffer" nil), term C Nb t_int E1 Ps0 Ps1, goal C Yb G1 Ps1 Ps, G = gcall Db [E1, xl 0 [Vb] G1] P
+    ; F = "constrain", Xs = [A], constraints_seen C -> conjuncts A Qs, map (constraint C) Qs Ys, not (memb (fu "$wrong" nil "") Ys), as_list Ys P L, goal C (fu "constraints.post__" [L] P) G Ps0 Ps
+    ; F = "=>", Xs = [A, B] -> assumptions A C As Ps0 Ps1, goal C B G1 Ps1 Ps, G = gass As G1 ""
+    ; applied C (fu F Xs P) (H :: Ys) -> terms C Ys Ts Es Ps0 Ps1, term C H (arrow(Ts, t_o)) E Ps1 Ps, G = gho E Es ).
+
+private type placed  cx -> ty -> string -> gl -> gl -> o.
+placed C T P G H :- C = cx (pg Ds _ _) _ _ _ _, ( get_map "$places" Ds _ -> H = gat T P G ; H = G ).
+
+-- constrain (X + Y =< 10, X \= Y) is post__ [le__ (add__ (num__ X) (num__ Y)) (num__ 10), ne__ (num__ X) (num__ Y)]
+-- (lib/constraints.edoxa), so that the runtime sees the expressions and not their values
+private type constraints_seen  cx -> o.
+constraints_seen C :- candidates C "constrain" 1 1 [dc _ _ _ _ _ "constraints" _ _ _].
+private type constraint  cx -> tm -> tm -> o.
+constraint C X Y :-
+    ( X = fu F [A, B] P, comparison F N Swap, no_real A, no_real B -> expression A A1, expression B B1, ( Swap = 1 -> As = [B1, A1] ; As = [A1, B1] ), Y = fu ("constraints." ^ N) As P
+    ; X = va V P1 -> fault P1 ("constrain: the constraints must be written in the call, not passed as " ^ V)
+    ; X = fu "true" nil P2 -> Y = fu "constraints.eq__" [fu "constraints.num__" [nu "0" P2] P2, fu "constraints.num__" [nu "0" P2] P2] P2
+    ; forgive, ( fault (place X) (concat ["constrain: ", goal_text X, " is not a constraint: write comparisons of int expressions (= \\= < > =< >=), separated by commas"]) ; Y = fu "$wrong" nil "" ) ).
+private func goal_text  tm -> string.
+goal_text(X) = S :-
+    ( X = fu F Xs _, F = "=", Xs = [A, B] -> S = concat [term_text A, " = ", term_text B]
+    ; X = fu F Xs _, memb F [";", ","], Xs = [A1, B1] -> S = concat ["(", goal_text A1, " ", F, " ", goal_text B1, ")"]
+    ; X = fu F Xs _, Xs = _ :: _ -> map (Y\ T\ T = term_text Y) Xs Ts, S = concat [F, "(", join ", " Ts, ")"]
+    ; S = term_str X ).
+private type no_real  tm -> o.
+no_real X :- ( X = fl _ _ -> fail ; true ).
+private type comparison  string -> string -> int -> o.
+comparison F N Swap :-
+    ( (F = "=" ; F = "is") -> N = "eq__", Swap = 0 ; F = "\\=" -> N = "ne__", Swap = 0
+    ; F = "<" -> N = "lt__", Swap = 0 ; F = ">" -> N = "lt__", Swap = 1 ; F = "=<" -> N = "le__", Swap = 0 ; F = ">=", N = "le__", Swap = 1 ).
+private type expression  tm -> tm -> o.
+expression X Y :-
+    ( X = fu F Xs P, length Xs N, arithmetic N F G -> map expression Xs Ys, Y = fu ("constraints." ^ G) Ys P ; P = place X, Y = fu "constraints.num__" [X] P ).
+private type arithmetic  int -> string -> string -> o.
+arithmetic N F G :-
+    ( N = 1 -> ( (F = "~" ; F = "-") -> G = "neg__" ; F = "abs", G = "abs__" )
+    ; N = 2, ( F = "+" -> G = "add__" ; F = "-" -> G = "sub__" ; F = "*" -> G = "mul__" ; F = "min" -> G = "min__" ; F = "max", G = "max__" ) ).
+type as_list  list tm -> string -> tm -> o.
+as_list Xs P L :- ( Xs = X :: Xs1 -> as_list Xs1 P M, L = fu "::" [X, M] P ; L = fu "nil" nil P ).
+
+-- x\ y\ B: the parameters and the body
+private type parameters_of  tm -> list string -> tm -> o.
+parameters_of X Vs B :- ( X = fu "\\" [va V _, Y] _ -> Vs = V :: Vs1, parameters_of Y Vs1 B ; Vs = nil, B = X ).
+private type channels  list string -> string -> tm -> tm -> o.
+channels Vs P B B1 :- ( Vs = V :: Vs1 -> channels Vs1 P B B2, B1 = fu "," [fu "new_channel" [va V P] P, B2] P ; B1 = B ).
+private type constants  list string -> gl -> gl -> o.
+constants Vs G G1 :- ( Vs = V :: Vs1 -> constants Vs1 G G2, G1 = gnew V G2 ; G1 = G ).
+private type made_here  gl -> gl -> o.
+made_here G H :-
+    ( G = gsome Vs A -> made_here A A1, H = gmake Vs A1
+    ; G = gand A B -> made_here A A1, made_here B B1, H = gand A1 B1
+    ; G = gor A B -> made_here A A1, made_here B B1, H = gor A1 B1
+    ; G = gif A B C -> made_here A A1, made_here B B1, made_here C C1, H = gif A1 B1 C1
+    ; G = gat T P A -> made_here A A1, H = gat T P A1
+    ; G = gpar Gs -> map made_here Gs Hs, H = gpar Hs
+    ; G = gsel Bs -> map (X\ Y\ ( X = br K E1 E2 D, made_here D D1, Y = br K E1 E2 D1 )) Bs Cs, H = gsel Cs
+    ; G = gass As A W -> made_here A A1, H = gass As A1 W
+    ; H = G ).
+type conjuncts  tm -> list tm -> o.
+conjuncts X Xs :- ( X = fu "," [A, B] _ -> conjuncts A As, conjuncts B Bs, append As Bs Xs ; Xs = [X] ).
+type conjunction  list tm -> string -> tm -> o.
+conjunction Xs P X :- ( Xs = nil -> X = fu "true" nil P ; Xs = [X] -> true ; Xs = Y :: Ys, conjunction Ys P Z, X = fu "," [Y, Z] P ).
+
+private type parallel  tm -> cx -> list gl -> list pend -> list pend -> o.
+parallel X C Gs Ps0 Ps :-
+    ( X = fu "|" [A, B] _ -> parallel A C Gs1 Ps0 Ps1, parallel B C Gs2 Ps1 Ps, append Gs1 Gs2 Gs ; goal C X G Ps0 Ps, Gs = [G] ).
+
+-- C ? X, C ! V, after N, tau
+private type guard  tm -> cx -> int -> ex -> ex -> list pend -> list pend -> o.
+guard X C K E1 E2 Ps0 Ps :-
+    ( X = fu "tau" nil _ -> K = 2, E1 = xs "", E2 = xs "", Ps = Ps0
+    ; X = fu "after" [N] _ -> K = 3, E1 = xs "", term C N t_int E2 Ps0 Ps
+    ; X = fu F [A, B] _, ( F = "?" -> K = 0 ; F = "!", K = 1 ), term C A (tc "channel" [T]) E1 Ps0 Ps1, term C B T E2 Ps1 Ps ).
+private type branches  tm -> cx -> list branch -> list pend -> list pend -> o.
+branches X C Bs Ps0 Ps :-
+    ( X = fu "+" [A, B] _ -> branches A C Bs1 Ps0 Ps1, branches B C Bs2 Ps1 Ps, append Bs1 Bs2 Bs
+    ; conjuncts X (Y :: Ys), P = place X,
+      ( guard Y C K E1 E2 Ps0 Ps1 -> true ; fault P "a branch of a choice (+) must start with C ? X, C ! V, after N or tau" ),
+      conjunction Ys P Z, goal C Z G Ps1 Ps, Bs = [br K E1 E2 G] ).
+
+-- the clauses that D => G assumes
+private type assumptions  tm -> cx -> list assumed -> list pend -> list pend -> o.
+assumptions X C As Ps0 Ps :-
+    ( (X = fu "," [A, B] _ ; X = fu "&" [A, B] _) -> assumptions A C As1 Ps0 Ps1, assumptions B C As2 Ps1 Ps, append As1 As2 As
+    ; X = fu "pi" [Y] _ -> parameters_of Y _ B1, assumptions B1 C As Ps0 Ps
+    ; ( X = fu ":-" [H, B2] P -> true ; H = X, B2 = fu "true" nil (place X) ),
+      ( H = fu F Xs Q -> true ; fault (place X) "an assumed clause must have a predicate head" ),
+      named C F Xs t_o 1 Q D Es Ps0 Ps1, goal C B2 G Ps1 Ps,
+      head_equations Es 0 G Vs G1, As = [asm D (xl 0 Vs G1) Es Q] ).
+private type head_equations  list ex -> int -> gl -> list string -> gl -> o.
+head_equations Es I G Vs G1 :-
+    ( Es = E :: Es1 -> V = "h'" ^ int_to_string I, Vs = V :: Vs1, G1 = gand (geq (xv V) E) G2, head_equations Es1 (I + 1) G Vs1 G2 ; Vs = nil, G1 = G ).
+
+-- ---------------------------------------------------------------------------
+-- Clauses
+
+-- check_clause Program Module Declaration Clause Arguments Body: the arguments of the head and the body, without
+-- calls in terms. Of an equation the last argument is its result.
+type check_clause  program -> string -> decl -> clause -> list ex -> gl -> o.
+check_clause Prog M D Cl Es1 Body :-
+    Prog = pg Ds _ _,
+    ( get_map "$conversions" Ds _ -> ( typed_as 1 Prog M D Cl Es1 Body -> true ; typed_as 2 Prog M D Cl Es1 Body -> true ; typed_as 0 Prog M D Cl Es1 Body )
+    ; typed_as 0 Prog M D Cl Es1 Body ).
+
+private type typed_as  int -> program -> string -> decl -> clause -> list ex -> gl -> o.
+typed_as How Prog M D Cl Es1 Body :-
+    Prog = pg Ds _ Vs, get_map M Vs Vis, C = cx Prog M Vis L How, C0 = cx Prog M Vis L (if How = 2 then 1 else How),
+    instance D Ts R1,
+    ( Cl = cl _ Xs B _ -> same_length Xs Ts, expected C0 Xs Ts Es nil Ps1, goal C B G0 Ps1 Ps, Res = nil, G = G0
+    ; Cl = eqn _ Xs R B _, same_length Xs Ts, expected C0 Xs Ts Es nil Ps1, goal C B G1 Ps1 Ps2, value C R R1 E Ps2 Ps,
+      Res = [xv "R'"], G = gand G1 (geq (xv "R'") E) ),
+    settle C Ps,
+    flats Es Es0 Pre nil 0 N1, flat G G2 N1 _,
+    append Es0 Res Es1, before Pre G2 Body1,
+    ( get_map "$places" Ds _, get_map "library buffers" Ds _ -> names_types L Ns Us, Body = gat (tc "$types" Us) (join "," Ns) Body1 ; Body = Body1 ).
+-- the variables of a list with an open end
+private type names_types  list (pair string ty) -> list string -> list ty -> o.
+names_types L Ns Us :- ( not (not (L = nil)) -> ( L = nil -> Ns = nil, Us = nil ; true ) ; L = pr V U :: L1, Ns = V :: Ns1, Us = U :: Us1, names_types L1 Ns1 Us1 ).
+
+-- ---------------------------------------------------------------------------
+-- Calls of functions come out of the terms: p(f(X)) becomes f(X, V), p(V). The goals to be done before are a list
+-- with an open end; the numbers count the new variables.
+
+private type before  list gl -> gl -> gl -> o.
+before Gs G H :- ( Gs = X :: Xs -> H = gand X H1, before Xs G H1 ; H = G ).
+
+private func new_name  int -> string.
+new_name(N) = "f'" ^ int_to_string N.
+
+private type is_call  decl -> list A -> o.
+is_call (dc _ _ fn Ts _ _ _ _ _) Es :- same_length Ts Es.
+
+private type flat_ex  ex -> ex -> list gl -> list gl -> int -> int -> o.
+flat_ex E E1 Gs Gs1 N N1 :-
+    ( E = xa (dc _ _ _ _ _ _ _ _ "edoxa_int_neg") [xi T] _, string_to_int T _ -> E1 = xi ("-" ^ T), Gs1 = Gs, N1 = N          -- ~ 1 is a number
+    ; E = xa D Es P ->
+        flats Es Es1 Gs Gs2 N N2,
+        ( is_call D Es -> E1 = xv V, V = new_name N2, N1 = N2 + 1, append Es1 [E1] Es2, Gs2 = gcall D Es2 P :: Gs1
+        ; E1 = xa D Es1 P, Gs1 = Gs2, N1 = N2 )
+    ; E = xl K Vs G -> flat G G1 N N1, E1 = xl K Vs G1, Gs1 = Gs
+    ; E = xt Vs B -> R = xv W, W = new_name N, flat (geq R B) G (N + 1) N1, append Vs [W] Ws, E1 = xl 1 Ws G, Gs1 = Gs
+    ; E = xc _ _ _ -> E1 = xv (new_name N), flat (geq E1 E) G (N + 1) N1, Gs = G :: Gs1
+    ; E = xp F Es -> flat_ex F F1 Gs Gs2 N N2, flats Es Es1 Gs2 Gs3 N2 N3, E1 = xv (new_name N3), N1 = N3 + 1, Gs3 = gap F1 Es1 E1 :: Gs1
+    ; E1 = E, Gs1 = Gs, N1 = N ).
+
+private type flats  list ex -> list ex -> list gl -> list gl -> int -> int -> o.
+flats Es Es1 Gs Gs1 N N1 :-
+    ( Es = E :: Fs -> flat_ex E E1 Gs Gs2 N N2, Es1 = E1 :: Fs1, flats Fs Fs1 Gs2 Gs1 N2 N1 ; Es1 = nil, Gs1 = Gs, N1 = N ).
+
+private type flat  gl -> gl -> int -> int -> o.
+flat G H N N1 :-
+    ( G = gand A B -> flat A A1 N N2, flat B B1 N2 N1, H = gand A1 B1
+    ; G = gor A B -> flat A A1 N N2, flat B B1 N2 N1, H = gor A1 B1
+    ; G = gif A B C -> flat A A1 N N2, flat B B1 N2 N3, flat C C1 N3 N1, H = gif A1 B1 C1
+    ; G = gcall D Es P -> flats Es Es1 Gs nil N N1, before Gs (gcall D Es1 P) H
+    ; G = gho E Es -> flat_ex E E1 Gs Gs1 N N2, flats Es Es1 Gs1 nil N2 N1, before Gs (gho E1 Es1) H
+    ; G = geq X Y -> equation X Y H N N1
+    ; G = gid X Y -> flat_ex X X1 Gs Gs1 N N2, flat_ex Y Y1 Gs1 nil N2 N1, before Gs (gid X1 Y1) H
+    ; G = gnew V A -> flat A A1 N N1, H = gnew V A1
+    ; G = gsome _ A -> flat A H N N1
+    ; G = gat T P1 A -> flat A A1 N N1, H = gat T P1 A1
+    ; G = gmake Vs A -> flat A A1 N N1, H = gmake Vs A1
+    ; G = gwhy Es0 _ -> flats Es0 Es2 Gs0 nil N N1, before Gs0 gtrue G0, H = gwhy Es2 G0
+    ; G = gpar Gs2 -> flat_all Gs2 Gs3 N N1, H = gpar Gs3
+    ; G = gsel Bs -> flat_branches Bs Bs1 Gs nil N N1, before Gs (gsel Bs1) H
+    ; G = gass As B2 _ -> flat_assumed As As1 N N2, flat B2 B3 N2 N3, V1 = new_name N3, N1 = N3 + 1, H = gass As1 B3 V1
+    ; H = G, N1 = N ).
+
+private type flat_all  list gl -> list gl -> int -> int -> o.
+flat_all Gs Hs N N1 :- ( Gs = G :: Gs1 -> flat G H N N2, Hs = H :: Hs1, flat_all Gs1 Hs1 N2 N1 ; Hs = nil, N1 = N ).
+
+-- a message that is received is matched with its pattern afterwards
+private type flat_branches  list branch -> list branch -> list gl -> list gl -> int -> int -> o.
+flat_branches Bs Bs1 Gs Gs1 N N1 :-
+    ( Bs = br K C M G :: Bs2 ->
+        flat_ex C C1 Gs Gs2 N N2,
+        ( K = 0, not (M = xv _) -> M1 = xv (new_name N2), Gs3 = Gs2, flat (gand (geq M1 M) G) G1 (N2 + 1) N3
+        ; flat_ex M M1 Gs2 Gs3 N2 N4, flat G G1 N4 N3 ),
+        Bs1 = br K C1 M1 G1 :: Bs3, flat_branches Bs2 Bs3 Gs3 Gs1 N3 N1
+    ; Bs1 = nil, Gs1 = Gs, N1 = N ).
+
+private type flat_assumed  list assumed -> list assumed -> int -> int -> o.
+flat_assumed As As1 N N1 :-
+    ( As = asm D E Ks Q :: As2 -> flat_ex E E1 _ nil N N2, As1 = asm D E1 Ks Q :: As3, flat_assumed As2 As3 N2 N1 ; As1 = nil, N1 = N ).
+
+-- X = f(Y): the result goes into X directly
+private type equation  ex -> ex -> gl -> int -> int -> o.
+equation A B H N N1 :-
+    ( B = xa D Es P, is_call D Es -> flat_ex A A1 Gs Gs1 N N2, flats Es Es1 Gs1 nil N2 N1, append Es1 [A1] Es2, before Gs (gcall D Es2 P) H
+    ; A = xa D Es _, is_call D Es -> equation B A H N N1
+    ; B = xc C X Y -> flat_ex A A1 Gs nil N N2, flat C C1 N2 N3, equation A1 X G1 N3 N4, equation A1 Y G2 N4 N1, before Gs (gif C1 G1 G2) H
+    ; A = xc _ _ _ -> equation B A H N N1
+    ; flat_ex A A1 Gs Gs1 N N2, flat_ex B B1 Gs1 nil N2 N1, before Gs (geq A1 B1) H ).

@@ -1,0 +1,446 @@
+-- edc_read: the lexer and the reader. A text becomes tokens, and tokens become terms. Everything in a
+-- program is read as a term first, as in lambdaProlog: clauses, goals, declarations and types.
+--
+-- An error stops the compiler with its place in the source (fault).
+module edc_read.
+accumulate edc_lists.
+
+kind tok ::= tname string | tvar string | tint string | tflt string | tstr string | tpun string | tgiven tm | tend | teof.
+
+-- tgiven: a term that was read before, an argument in the body of a macro (edc_macro)
+
+-- tk Token Place Layout Number: Place is "file.edoxa:12"; Layout is 1 if a space, a new line or a comment
+-- stands before it; Number is its position in the text, different for each token of a file
+kind token ::= tk tok string int int.
+
+-- va Name Place | fu Name Arguments Place | nu Digits Place | fl Text Place | st Text Place
+kind tm ::= va string string | fu string (list tm) string | nu string string | fl string string | st string string.
+
+-- op Name Priority Left Right: an operator that a macro declares, or one of a block (edc_blocks). Left -1: a prefix operator
+kind op ::= op string int int int.
+
+-- What the reader knows at a place: the names that abstractions around have bound, with the variables they stand for,
+-- and the operators of macros
+kind scope ::= sc (list (pair string string)) (list op).
+
+-- fault Place Message: print the error and stop
+-- It fails. Only the first mistake of a declaration or a clause is reported: what comes next may follow from it.
+-- Cell 0 is 1 from then on, until forgive; cell 1 counts the mistakes
+type fault  string -> string -> o.
+fault P M :-
+    cell_set 0 1 F, F = 0, ( P = "" -> Q = "edc" ; Q = P ), printf "%s: error: %s\n" [s Q, s M], count_fault, fail.
+type count_fault  o.
+count_fault :- cell_set 1 0 N, cell_set 1 (N + 1) _.
+type faulted  o.
+faulted :- cell_set 0 0 F, cell_set 0 F _, F = 1.
+type forgive  o.
+forgive :- cell_set 0 0 _.
+-- stop if there was a mistake
+type stop_if_wrong  o.
+stop_if_wrong :- cell_set 1 0 N, ( N > 0 -> halt 1 ; true ).
+extern runtime { type cell_set (in, in, out) det  int -> int -> int -> o = "edoxa_cell_set". }
+
+-- where a term stands
+func place  tm -> string.
+place(T) = P :- ( T = va _ Q -> P = Q ; T = fu _ _ Q -> P = Q ; T = nu _ Q -> P = Q ; T = fl _ Q -> P = Q ; T = st _ P ).
+
+-- ---------------------------------------------------------------------------
+-- The lexer
+
+-- the byte at a place, -1 behind the end
+private func ch  string -> int -> int.
+ch(S, I) = C :- ( byte_at S I B -> C = B ; C = ~ 1 ).
+
+private type space, digit, lower, upper, word, symbol  int -> o.
+space C :- ( C = 32 -> true ; C >= 9, C =< 13 ).
+digit C :- C >= 48, C =< 57.
+lower C :- C >= 97, C =< 122.
+upper C :- C >= 65, C =< 90.
+word C :- ( lower C -> true ; upper C -> true ; digit C -> true ; C = 95 ).
+symbol C :- C > 0, string_index (codes_to_string [C]) "+-*/\\^<>=~:.?@#&$" _.
+
+-- A comment to the end of the line: two or more dashes that no other symbol follows
+private type dashes  string -> int -> o.
+dashes S I :- ch(S, I) = 45, ch(S, I + 1) = 45, not_symbol S (I + 2).
+private type not_symbol  string -> int -> o.
+not_symbol S I :- C = ch(S, I), ( C = 45 -> not_symbol S (I + 1) ; not (symbol C) ).
+
+private type line_end  string -> int -> int -> o.
+line_end S I J :- ( string_index_from "\n" S I K -> J = K ; J = size(S) ).
+
+private func lines_in  string -> int -> int -> int.
+lines_in(S, I, J) = N :- ( string_index_from "\n" S I K, K < J -> N = 1 + lines_in(S, K + 1, J) ; N = 0 ).
+
+-- layout S I L J L1: the first token at or after I is at J, in line L1
+private type layout  string -> int -> int -> int -> int -> o.
+layout S I L J L1 :-
+    C = ch(S, I),
+    ( C = 10 -> layout S (I + 1) (L + 1) J L1
+    ; space C -> layout S (I + 1) L J L1
+    ; C = 45, dashes S I -> line_end S I K, layout S K L J L1
+    ; C = 47, ch(S, I + 1) = 42 ->
+        ( string_index_from "*/" S (I + 2) K -> layout S (K + 2) (L + lines_in(S, I, K)) J L1
+        ; J = size(S), L1 = L )
+    ; J = I, L1 = L ).
+
+private type run_of  (int -> o) -> string -> int -> int -> o.
+run_of P S I J :- C = ch(S, I), ( P C -> run_of P S (I + 1) J ; J = I ).
+
+private type name_char  int -> o.
+name_char C :- ( word C -> true ; C = 39 ).
+
+-- name, or module.name without a space
+private type name_end  string -> int -> int -> o.
+name_end S I J :- run_of name_char S I K, ( ch(S, K) = 46, lower (ch(S, K + 1)) -> name_end S (K + 1) J ; J = K ).
+
+private type number_end  string -> int -> int -> int -> o.
+number_end S I J Real :-
+    run_of (C\ ( digit C -> true ; C = 95 )) S I K,
+    ( ch(S, K) = 46, digit (ch(S, K + 1)) -> run_of digit S (K + 1) M, R1 = 1 ; M = K, R1 = 0 ),
+    E = ch(S, M),
+    ( (E = 101 ; E = 69), sign_end S (M + 1) Q, digit (ch(S, Q)) -> run_of digit S Q J, Real = 1
+    ; J = M, Real = R1 ).
+private type sign_end  string -> int -> int -> o.
+sign_end S I J :- C = ch(S, I), ( (C = 43 ; C = 45) -> J = I + 1 ; J = I ).
+
+private func hex  int -> int.
+hex(C) = V :- ( digit C -> V = C - 48 ; C >= 97, C =< 102 -> V = C - 87 ; C >= 65, C =< 70 -> V = C - 55 ; V = ~ 1 ).
+
+-- The text between quotes Q (34 or 39), from I on, in pieces; J is behind the closing quote
+private type quoted  string -> string -> int -> int -> list string -> int -> o.
+quoted P S Q I Ps J :-
+    C = ch(S, I),
+    ( C = Q -> ( ch(S, I + 1) = Q -> Ps = codes_to_string [Q] :: Ps1, quoted P S Q (I + 2) Ps1 J
+               ; Ps = nil, J = I + 1 )
+    ; C = 92 -> escape S (I + 1) X K, Ps = X :: Ps1, quoted P S Q K Ps1 J
+    ; C < 0 -> fault P "unterminated string"
+    ; run_of (D\ (D >= 0, not (D = Q), not (D = 92))) S I K, Ps = substring S I (K - I) :: Ps1, quoted P S Q K Ps1 J ).
+
+private type escape  string -> int -> string -> int -> o.
+escape S I X J :-
+    C = ch(S, I),
+    ( C = 110 -> X = "\n", J = I + 1
+    ; C = 116 -> X = "\t", J = I + 1
+    ; C = 114 -> X = "\r", J = I + 1
+    ; C = 48 -> X = "\0", J = I + 1
+    ; C = 120, H = hex(ch(S, I + 1)), H >= 0, L = hex(ch(S, I + 2)), L >= 0 -> X = byte_string(16 * H + L), J = I + 3
+    ; X = substring S I 1, J = I + 1 ).
+
+-- the string of one byte; from 128 to 191 it is the second one of a code point in UTF-8
+private func byte_string  int -> string.
+byte_string(B) = S :-
+    ( B = 0 -> S = "\0"
+    ; B < 128 -> S = codes_to_string [B]
+    ; B < 192 -> S = substring (codes_to_string [B]) 1 1
+    ; S = substring "\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF" (B - 192) 1 ).
+
+private type without_lines  string -> string -> o.
+without_lines S T :- ( string_index "_" S _ -> T = concat (split "_" S) ; T = S ).
+
+-- one S P I Token J: the token at I, which ends before J
+private type one  string -> string -> int -> tok -> int -> o.
+one S P I T J :-
+    C = ch(S, I),
+    ( C < 0 -> T = teof, J = I
+    ; (upper C ; C = 95) -> run_of word S I J, T = tvar (substring S I (J - I))
+    ; lower C -> name_end S I J, T = tname (substring S I (J - I))
+    ; digit C -> number_end S I J Real, without_lines (substring S I (J - I)) X, ( Real = 1 -> T = tflt X ; T = tint X )
+    ; C = 34 -> quoted P S C (I + 1) Ps J, T = tstr (concat Ps)
+    ; C = 39 -> quoted P S C (I + 1) Ps J, T = tname (concat Ps)
+    ; C = 46, D = ch(S, I + 1), (D < 0 ; space D ; dashes S (I + 1)) -> T = tend, J = I + 1
+    ; string_index (codes_to_string [C]) "()[]{},|" _ -> T = tpun (substring S I 1), J = I + 1
+    ; (C = 59 ; C = 33 ; C = 92, not (ch(S, I + 1) = 61)) -> T = tname (substring S I 1), J = I + 1
+    ; symbol C -> run_of symbol S I J, T = tname (substring S I (J - I))
+    ; C = 37 -> fault P "comments start with -- in Edoxa, not %"
+    ; fault P ("unexpected character '" ^ substring S I 1 ^ "'") ).
+
+private type lex  string -> string -> int -> int -> string -> int -> list token -> o.
+lex File S I L P L0 Ts :-
+    alone (X\ ( X = lx Ys K0 P0 M, lexed 500 File S I L P L0 Ys K0 P0 M )) (lx Xs K P1 L1),
+    ( K < 0 -> Ts = Xs ; append Xs Ts1 Ts, lex File S K L1 P1 L1 Ts1 ).
+-- N tokens, the end of the last one or ~1 behind the end of the file, its place and line
+private kind lexed_some ::= lx (list token) int string int.
+private type lexed  int -> string -> string -> int -> int -> string -> int -> list token -> int -> string -> int -> o.
+lexed N File S I L P L0 Ts K P1 L1 :-
+    ( N = 0 -> Ts = nil, K = I, P1 = P, L1 = L0
+    ; lexed_one File S I L P L0 X J L2, X = tk T P2 _ _, Ts = X :: Ts1, ( T = teof -> Ts1 = nil, K = ~ 1, P1 = P2, L1 = L2 ; lexed (N - 1) File S J L2 P2 L2 Ts1 K P1 L1 ) ).
+private type lexed_one  string -> string -> int -> int -> string -> int -> token -> int -> int -> o.
+lexed_one File S I L P L0 (tk T P1 Lay J) K L1 :-
+    layout S I L J L1,
+    ( L1 = L0 -> P1 = P ; P1 = File ^ ":" ^ int_to_string L1 ),
+    one S P1 J T K,
+    ( (I = 0 ; J > I) -> Lay = 1 ; Lay = 0 ).
+
+-- tokens File Text Tokens
+type tokens  string -> string -> list token -> o.
+tokens File S Ts :- lex File S 0 1 "" 0 Ts.
+
+-- ---------------------------------------------------------------------------
+-- Operators: priority, and the greatest priorities of the left and the right argument
+
+private type infix  string -> int -> int -> int -> o.
+infix ":-"  1200 1199 1199.
+infix "-->" 1200 1199 1199.
+infix "::=" 1195 1194 1194.
+infix ":"   1175 1174 1174.
+infix "else" 1170 1169 1170.
+infix "|"   1150 1149 1150.
+infix "then" 1150 1149 1149.
+infix ";"   1100 1099 1100.
+infix "->"  1050 1049 1050.
+infix ","   1000 999 1000.
+infix "&"   1000 999 1000.
+infix "=>"  960 959 960.
+infix "="   700 699 699.
+infix "\\=" 700 699 699.
+infix "=="  700 699 699.
+infix "<"   700 699 699.
+infix ">"   700 699 700.
+infix "=<"  700 699 699.
+infix ">="  700 699 699.
+infix "is"  700 699 699.
+infix "!"   700 699 699.
+infix "?"   700 699 699.
+infix "::"  600 599 600.
+infix "+"   500 500 499.
+infix "-"   500 500 499.
+infix "*"   400 400 399.
+infix "/"   400 400 399.
+infix "div" 400 400 399.
+infix "mod" 400 400 399.
+infix "^"   150 150 149.
+
+private type prefix  string -> int -> int -> o.
+prefix "if"  1160 1159.
+prefix "not" 900 900.
+prefix "~"   200 200.
+prefix "-"   200 200.
+
+private type infix_here  scope -> string -> int -> int -> int -> o.
+infix_here (sc _ Ops) N P L R :- ( infix N P L R -> true ; given_op N Ops P L R ).
+private type given_op  string -> list op -> int -> int -> int -> o.
+given_op N (op M P L R :: Ops) P1 L1 R1 :- ( N = M, L >= 0 -> P1 = P, L1 = L, R1 = R ; given_op N Ops P1 L1 R1 ).
+
+type is_infix  scope -> string -> o.
+is_infix Bs N :- once (infix_here Bs N _ _ _).
+type is_prefix  scope -> string -> o.
+is_prefix Bs N :- once (prefix_here Bs N _ _).
+private type prefix_here  scope -> string -> int -> int -> o.
+prefix_here (sc _ Ops) N P R :- ( prefix N P R -> true ; given_prefix N Ops P R ).
+private type given_prefix  string -> list op -> int -> int -> o.
+given_prefix N (op M P L R :: Ops) P1 R1 :- ( N = M, L < 0 -> P1 = P, R1 = R ; given_prefix N Ops P1 R1 ).
+
+-- ---------------------------------------------------------------------------
+-- The reader: operator precedence, and application by writing side by side.
+
+type token_text  tok -> string -> o.
+token_text T N :-
+    ( (T = tname N1 ; T = tvar N1 ; T = tint N1 ; T = tflt N1 ; T = tpun N1) -> N = N1
+    ; T = tstr S -> N = "\"" ^ S ^ "\""
+    ; T = tend -> N = "the end of the clause"
+    ; N = "the end of the file" ).
+
+private type bound  string -> scope -> string -> o.
+bound N (sc Ns _) W :- bound_in N Ns W.
+private type bound_in  string -> list (pair string string) -> string -> o.
+bound_in N (pr M V :: Ns) W :- ( N = M -> W = V ; bound_in N Ns W ).
+
+private type binder_here  list token -> o.
+binder_here (tk T _ _ _ :: tk (tname "\\") _ _ _ :: _) :-
+    ( T = tvar _ -> true ; T = tgiven X -> ( X = va _ _ -> true ; X = fu _ nil _ ) ; T = tname N, lower (ch(N, 0)), not (string_index "." N _) ).
+
+private type arg_here  scope -> list token -> o.
+arg_here Bs Ts :-
+    Ts = tk T _ _ _ :: _, not (reason_here Ts),
+    ( T = tname N -> ( binder_here Ts -> true ; not (is_infix Bs N), not (is_prefix Bs N), not (N = "\\"), not (N = "@", nominal Ts) )
+    ; T = tpun N -> ( N = "(" -> true ; N = "[" )
+    ; not (T = tend), not (T = teof) ).
+
+-- because "text" [ ... ] at the end of a clause: why it holds (reference, explanations)
+private type reason_here  list token -> o.
+reason_here (tk (tname "because") _ _ _ :: tk (tstr _) _ _ _ :: tk T _ _ _ :: Ts) :- ( T = tend -> true ; T = tpun "[", closing Ts 0 (tk tend _ _ _ :: _) ).
+private type closing  list token -> int -> list token -> o.
+closing (tk T _ _ _ :: Ts) N Ts1 :-
+    not (T = teof),
+    ( (T = tpun "[" ; T = tpun "(" ; T = tpun "{") -> closing Ts (N + 1) Ts1
+    ; (T = tpun "]" ; T = tpun ")" ; T = tpun "}") -> ( N = 0 -> Ts1 = Ts ; closing Ts (N - 1) Ts1 )
+    ; closing Ts N Ts1 ).
+private type term_here  scope -> list token -> o.
+term_here Bs Ts :- ( arg_here Bs Ts -> true ; Ts = tk (tname N) _ _ _ :: _, ( is_prefix Bs N -> true ; N = "@", nominal Ts ) ).
+
+-- @a
+private type nominal  list token -> o.
+nominal (_ :: tk (tname _) _ _ _ :: _).
+
+type expect  string -> list token -> list token -> o.
+expect X (tk T P _ _ :: Ts) Ts1 :-
+    ( T = tpun X -> Ts1 = Ts
+    ; token_text T N, fault P ("expected '" ^ X ^ "' but found '" ^ N ^ "'") ).
+
+private type var_term  scope -> string -> string -> int -> tm -> o.
+var_term Bs N P I T :- ( bound N Bs V -> T = va V P ; N = "_" -> T = va ("_" ^ int_to_string I) P ; T = va N P ).
+
+private type name_term  scope -> string -> string -> tm -> o.
+name_term Bs N P T :- ( bound N Bs V -> T = va V P ; T = fu N nil P ).
+
+private type binder  int -> scope -> list token -> list token -> tm -> o.
+binder Max Bs (tk T P _ I :: _ :: Ts) Ts1 (fu "\\" [va V P, B] P) :-
+    ( T = tgiven X -> ( X = va N _ -> true ; X = fu N nil _ ), V = N ^ "'" ^ int_to_string I, read_term Max Bs Ts Ts1 B0 _, renamed X V B0 B
+    ; token_text T N, V = N ^ "'" ^ int_to_string I, Bs = sc Ns Ops, read_term Max (sc (pr N V :: Ns) Ops) Ts Ts1 B _ ).
+
+-- renamed X V A B: B is A with the variable V for X, a variable or a name. So X\ G binds X in G, if both are arguments of a macro
+private type renamed  tm -> string -> tm -> tm -> o.
+renamed X V A B :-
+    ( A = va N P -> ( X = va N _ -> B = va V P ; B = A )
+    ; A = fu F As P -> map (renamed X V) As Bs, ( X = fu F nil _ -> apply_to (va V P) Bs P B0, ( Bs = nil -> B = va V P ; B = B0 ) ; B = fu F Bs P )
+    ; B = A ).
+
+private type primary  scope -> list token -> list token -> tm -> o.
+primary Bs (tk T P _ I :: Ts) Ts1 X :-
+    ( T = tint N -> X = nu N P, Ts1 = Ts
+    ; T = tflt N -> X = fl N P, Ts1 = Ts
+    ; T = tstr N -> X = st N P, Ts1 = Ts
+    ; T = tvar N -> var_term Bs N P I X, Ts1 = Ts
+    ; T = tname N -> name_term Bs N P X, Ts1 = Ts
+    ; T = tgiven Y -> X = Y, Ts1 = Ts
+    ; T = tpun "(" -> read_term 1200 Bs Ts Ts2 X _, expect ")" Ts2 Ts1
+    ; T = tpun "[" -> ( Ts = tk (tpun "]") _ _ _ :: Ts2 -> X = fu "nil" nil P, Ts1 = Ts2 ; elements Bs P Ts Ts1 X )
+    ; T = tpun "{" -> read_term 1200 Bs Ts Ts2 G _, expect "}" Ts2 Ts1, X = fu "{}" [G] P
+    ; token_text T N, fault P ("unexpected '" ^ N ^ "'") ).
+
+private type elements  scope -> string -> list token -> list token -> tm -> o.
+elements Bs P Ts Ts1 (fu "::" [X, L] P) :-
+    read_term 999 Bs Ts Ts2 X _,
+    ( Ts2 = tk (tpun ",") _ _ _ :: Ts3 -> elements Bs P Ts3 Ts1 L
+    ; Ts2 = tk (tpun "|") _ _ _ :: Ts3 -> read_term 999 Bs Ts3 Ts4 L _, expect "]" Ts4 Ts1
+    ; L = fu "nil" nil P, expect "]" Ts2 Ts1 ).
+
+private type arguments  scope -> list token -> list token -> list tm -> o.
+arguments Bs Ts Ts1 (X :: Xs) :-
+    read_term 999 Bs Ts Ts2 X _,
+    ( Ts2 = tk (tpun ",") _ _ _ :: Ts3 -> arguments Bs Ts3 Ts1 Xs ; Xs = nil, expect ")" Ts2 Ts1 ).
+
+type apply_to  tm -> list tm -> string -> tm -> o.
+apply_to F Xs P T :-
+    ( F = fu N Ys _, not (N = "\\") -> append Ys Xs Zs, T = fu N Zs P ; T = fu "$call" (F :: Xs) P ).
+
+private type open_paren  list token -> list token -> o.        -- with no space before it
+open_paren (tk (tpun "(") _ 0 _ :: Ts) Ts.
+
+private type keyword  string -> list token -> list token -> o.
+keyword K (tk T P _ _ :: Ts) Ts1 :-
+    ( T = tname K -> Ts1 = Ts ; token_text T N, fault P ("expected '" ^ K ^ "' but found '" ^ N ^ "'") ).
+
+-- what stands before the first infix operator
+private type left  int -> scope -> list token -> list token -> tm -> int -> o.
+left Max Bs Ts Ts1 X Prec :-
+    Ts = tk T P _ I :: Ts2,
+    ( binder_here Ts -> binder Max Bs Ts Ts1 X, Prec = 0
+    ; (T = tname _ ; T = tvar _ ; T = tgiven F0, applicable F0), open_paren Ts2 Ts3 ->
+        ( T = tvar V -> var_term Bs V P I F ; T = tname V -> name_term Bs V P F ; T = tgiven F ),
+        ( Ts3 = tk (tpun ")") _ _ _ :: Ts4 -> Xs = nil, Ts1 = Ts4 ; arguments Bs Ts3 Ts1 Xs ),
+        apply_to F Xs P X, Prec = 0
+    ; T = tname N, not (bound N Bs _) -> left_name Max Bs N P Ts2 Ts1 X Prec
+    ; primary Bs Ts Ts1 X, Prec = 0 ).
+
+private type left_name  int -> scope -> string -> string -> list token -> list token -> tm -> int -> o.
+left_name Max Bs N P Ts Ts1 X Prec :-
+    ( N = "-", negative Ts Ts2 Y -> X = Y, Ts1 = Ts2, Prec = 0
+    ; N = "if", term_here Bs Ts -> conditional Max Bs P Ts Ts1 X, Prec = 1
+    ; N = "@", Ts = tk (tname No) Q _ _ :: Ts2 ->                                  -- @a, @a(F)
+        ( Ts2 = tk (tpun "(") _ _ _ :: Ts3 -> read_term 1200 Bs Ts3 Ts4 F _, expect ")" Ts4 Ts1, X = fu "@" [fu No nil Q, F] P
+        ; term_here Bs Ts2 -> fault P ("write @" ^ No ^ "(F): the formula after a nominal is in parentheses")
+        ; X = fu "@" [fu No nil Q] P, Ts1 = Ts2 ), Prec = 0
+    ; prefix_here Bs N Pr ArgMax, term_here Bs Ts ->
+        ( Pr > Max -> Prec = Max, A = Max - (Pr - ArgMax) ; Prec = Pr, A = ArgMax ),
+        read_term A Bs Ts Ts1 Y _, X = fu N [Y] P
+    ; X = fu N nil P, Ts1 = Ts, Prec = 0 ).
+
+-- -3 is a number, but -3 ^ 2 is -(3 ^ 2)
+private type negative  list token -> list token -> tm -> o.
+negative (tk T P 0 _ :: Ts) Ts X :-
+    ( T = tint N -> X = nu ("-" ^ N) P ; T = tflt N, X = fl ("-" ^ N) P ),
+    not (Ts = tk (tname "^") _ _ _ :: _).
+
+private type conditional  int -> scope -> string -> list token -> list token -> tm -> o.
+conditional Max Bs P Ts Ts1 X :-
+    read_term 1149 Bs Ts Ts2 C _, keyword "then" Ts2 Ts3,
+    read_term 1149 Bs Ts3 Ts4 T _,
+    ( Ts4 = tk (tname "else") _ _ _ :: Ts5 ->
+        ( Max < 1170 -> M = max(Max, 999) ; M = 1170 ),
+        read_term M Bs Ts5 Ts1 E _, X = fu "if" [C, T, E] P
+    ; Ts1 = Ts4, X = fu "if" [C, T] P ).
+
+-- read_term Max Scope Tokens Rest Term Priority
+type read_term  int -> scope -> list token -> list token -> tm -> int -> o.
+read_term Max Bs Ts Ts1 X Prec :- left Max Bs Ts Ts2 Y Pr, more Max Bs Ts2 Ts1 Y Pr X Prec.
+
+private type more  int -> scope -> list token -> list token -> tm -> int -> tm -> int -> o.
+more Max Bs Ts Ts1 L Pr X Prec :-
+    ( Pr = 0, applicable L, arg_here Bs Ts -> side_by_side Max Bs Ts Ts2 Xs, P0 = place L, apply_to L Xs P0 L1, more Max Bs Ts2 Ts1 L1 0 X Prec
+    ; operator Ts N P Ts2, infix_here Bs N OpPrec LeftMax RightMax, OpPrec =< Max, Pr =< LeftMax ->
+        read_term RightMax Bs Ts2 Ts3 R _, more Max Bs Ts3 Ts1 (fu N [L, R] P) OpPrec X Prec
+    ; X = L, Prec = Pr, Ts1 = Ts ).
+
+private type operator  list token -> string -> string -> list token -> o.
+operator (tk T P _ _ :: Ts) N P Ts :- ( T = tname N -> true ; T = tpun N ).
+
+private type applicable  tm -> o.
+applicable T :- ( T = va _ _ -> true ; T = fu _ _ _ ).
+
+private type side_by_side  int -> scope -> list token -> list token -> list tm -> o.
+side_by_side Max Bs Ts Ts1 Xs :-
+    ( arg_here Bs Ts -> ( binder_here Ts -> binder Max Bs Ts Ts2 X ; primary Bs Ts Ts2 X ),
+                     Xs = X :: Xs1, side_by_side Max Bs Ts2 Ts1 Xs1
+    ; Xs = nil, Ts1 = Ts ).
+
+-- a whole clause or declaration, with the point that ends it
+type read_clause  list token -> list token -> tm -> o.
+read_clause Ts Ts1 X :- read_with nil Ts Ts1 X.
+
+-- ... with the operators of macros
+type read_with  list op -> list token -> list token -> tm -> o.
+read_with Ops Ts Ts1 X :-
+    -- the term alone stays, if the clause ends at the first point
+    ( to_point Ts Ts2, alone (Y\ once ( read_all Ops Ts Ts3 Y, Ts3 = tk _ _ _ I :: _, Ts2 = tk _ _ _ I :: _ )) X1 -> X = X1, Ts1 = Ts2
+    ; not faulted, read_all Ops Ts Ts1 X ).
+private type to_point  list token -> list token -> o.
+to_point (tk T _ _ _ :: Ts) Ts1 :- ( T = tend -> Ts1 = Ts ; not (T = teof), to_point Ts Ts1 ).
+private type read_all  list op -> list token -> list token -> tm -> o.
+read_all Ops Ts Ts1 X :-
+    read_term 1200 (sc nil Ops) Ts Ts2 X0 _, Ts2 = tk T P _ _ :: Ts3,
+    ( T = tend -> Ts1 = Ts3 ; reason_here Ts2 -> Ts3 = tk (tstr S) Q _ _ :: Ts4, ( Ts4 = tk tend _ _ _ :: Ts5 -> L = fu "nil" nil Q, Ts1 = Ts5 ; read_term 1200 (sc nil Ops) Ts4 (_ :: Ts1) L _ ) ; token_text T N, fault P ("operator expected before '" ^ N ^ "'") ),
+    ( T = tend -> X = X0 ; because X0 S L Q X ).
+
+func term_list  list tm -> string -> tm.
+term_list(Ts, P) = L :- ( Ts = T :: Ts1 -> L = fu "::" [T, term_list(Ts1, P)] P ; L = fu "nil" nil P ).
+type list_terms  tm -> list tm -> o.                     -- fails if it is no list with a known end
+list_terms L Ts :- ( L = fu "::" [X, L1] _ -> Ts = X :: Ts1, list_terms L1 Ts1 ; L = fu "nil" nil _, Ts = nil ).
+type variables  tm -> list string -> list string -> o.   -- those of a term, added to a list
+variables X A B :- ( X = va V _ -> ( memb V A -> B = A ; B = V :: A ) ; X = fu _ Xs _ -> foldl variables Xs A B ; B = A ).
+
+-- text_pieces What Text Arguments In Place Pieces: "%s did %s" [X, Y] is X, " did ", Y; the number of a piece is 1 if it is
+-- an argument. The variables of the arguments must occur in In
+type text_pieces  string -> string -> tm -> tm -> string -> list (pair int tm) -> o.
+text_pieces W S L In P Ps :-
+    ( list_terms L Xs -> true ; fault P (concat [W, ": the arguments of the text are a list, as in ", W, " \"%s is a minor\" [X]"]) ),
+    variables In nil Known, foldl variables Xs nil Used, filter (V\ not (memb V Known)) Used Un,
+    ( Un = nil -> true ; rev Un (V0 :: _), ( string_index "_" V0 0 -> V1 = "_" ; V1 = V0 ), fault P (concat [W, ": the variable ", V1, " does not occur in the clause"]) ),
+    cut_text W S 0 "" Xs P 0 N Ps, length Xs M,
+    ( N = M -> true ; fault P (format "%s: the text has %d %%s, but there are %d arguments" [s W, i N, i M]) ).
+private type cut_text  string -> string -> int -> string -> list tm -> string -> int -> int -> list (pair int tm) -> o.
+cut_text W S From A Xs P N0 N Ps :-
+    ( string_index_from "%" S From I ->
+        K = substring S (I + 1) 1, B = A ^ substring S From (I - From),
+        ( K = "%" -> cut_text W S (I + 2) (B ^ "%") Xs P N0 N Ps
+        ; K = "s" -> ( B = "" -> Ps = Ps1 ; Ps = pr 0 (st B P) :: Ps1 ), ( Xs = X :: Xs1 -> Ps1 = pr 1 X :: Ps2 ; Xs1 = nil, Ps1 = Ps2 ), cut_text W S (I + 2) "" Xs1 P (N0 + 1) N Ps2
+        ; fault P (W ^ ": in the text, %s stands for an argument of any type and %% for a percent sign") )
+    ; N = N0, C = A ^ substring S From (size(S) - From), ( C = "" -> Ps = nil ; Ps = [pr 0 (st C P)] ) ).
+
+-- p :- B because "text" [X, ...]. is p :- B, $because [X, "...", ...]
+private type because  tm -> string -> tm -> string -> tm -> o.
+because X S L Q Y :-
+    text_pieces "because" S L X Q Ps, map (A\ T\ A = pr _ T) Ps Ts, R = fu "$because" [term_list(Ts, Q)] Q,
+    ( X = fu ":-" [H, B] P -> Y = fu ":-" [H, fu "," [B, R] P] P
+    ; X = fu F _ P, (F = "-->" ; F = "=") -> fault P "because: an equation of a function has no part in a proof; give the reason to a predicate"
+    ; Y = fu ":-" [X, R] (place X) ).

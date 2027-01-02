@@ -1,0 +1,267 @@
+-- edc_macro: macros (reference, 14.11). A macro rewrites what is written before it is given a meaning: its pattern and
+-- the use are terms, its body are tokens, into which the arguments go as terms that were read before.
+module edc_macro.
+accumulate edc_lists, maps, edc_read.
+
+-- mac Pattern Items Body Module Private Operator. Items 1: the body is a block of declarations and clauses.
+-- Operator: [op Name Priority Left Right] or []
+kind mac ::= mac tm int (list token) string int (list op).
+
+-- The macros that a module can use, by name, those of a name in the order of the text, and the operators among them
+kind macs ::= mt (map string (list mac)) (list op).
+
+private func at_end  string -> list token.
+at_end(P) = [tk tend P 0 0, tk teof P 0 0].
+
+-- ---------------------------------------------------------------------------
+-- Names of a body that belong to the module of the macro: N`M is N, looked up in M first. Nobody can write such a name
+
+type plain  string -> string -> o.
+plain N N1 :- ( string_index "`" N I -> N1 = substring N 0 I ; N1 = N ).
+
+-- what a user wrote: without the numbers of bound and of new variables
+private func written  string -> string.
+written(V) = W :- ( string_index "'" V I, I > 0 -> W = substring V 0 I ; W = V ).
+
+private type quoted_name  string -> o.
+quoted_name N :-
+    not (memb N ["[]", "{}", ";", "!", ",", "nil"]), Cs = string_to_codes N,
+    ( Cs = C :: _, C >= 97, C =< 122 -> other_char "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_." Cs
+    ; Cs = nil -> true ; other_char "+-*/\\^<>=~:.?@#&$" Cs ).
+private type other_char  string -> list int -> o.
+other_char S (C :: Cs) :- ( string_index (codes_to_string [C]) S _ -> other_char S Cs ; true ).
+
+-- the text of a term, for #X and for messages
+type inner_text  tm -> string -> o.
+inner_text T S :-
+    ( T = va V _ -> S = written(V)
+    ; (T = nu S0 _ ; T = fl S0 _) -> S = S0
+    ; T = st X0 _ -> S = "\"" ^ X0 ^ "\""
+    ; T = fu "::" [X1, L] _ -> inner_text X1 A, rest_text L A1, S = "[" ^ A ^ A1
+    ; T = fu "\\" [X, B] _ -> inner_text X S1, inner_text B S2, S = "(" ^ S1 ^ "\\ " ^ S2 ^ ")"
+    ; (T = fu "call" Xs _ ; T = fu "$call" Xs _), Xs = _ :: _ -> map inner_text Xs Ss, S = "(" ^ join " " Ss ^ ")"
+    ; T = fu F Xs _, plain F N, ( quoted_name N -> Q = "'" ^ N ^ "'" ; Q = written(N) ), map inner_text Xs Ss,
+        ( Xs = nil -> S = Q
+        ; Ss = [S1, S2], memb N [",", ";", "->", "=", ":-", "+", "-", "*", "/", "<", ">", "=<", ">=", "\\=", "^", "&", "=>", "is", "!", "?", "|", "div", "mod"] ->
+            S = "(" ^ S1 ^ " " ^ N ^ " " ^ S2 ^ ")"
+        ; S = "(" ^ join " " (Q :: Ss) ^ ")" ) ).
+private type rest_text  tm -> string -> o.
+rest_text L S :-
+    ( L = fu "::" [X, L1] _ -> inner_text X A, rest_text L1 B, S = ", " ^ A ^ B
+    ; L = fu "nil" nil _ -> S = "]" ; inner_text L A, S = " | " ^ A ^ "]" ).
+-- with the brackets around it
+func term_str  tm -> string.
+term_str(T) = S :- inner_text T S.
+func term_text  tm -> string.
+term_text(T) = S :- inner_text T A, ( string_index "(" A 0, T = fu _ (_ :: _) _ -> S = substring A 1 (size(A) - 2) ; S = A ).
+
+-- ---------------------------------------------------------------------------
+-- Definitions
+
+-- up_to End: the tokens before the first one, outside brackets, for which End holds, and those from it on
+private type up_to  (tok -> o) -> int -> list token -> list token -> list token -> o.
+up_to End N (X :: Ts) Is Ts1 :-
+    X = tk T _ _ _,
+    ( N = 0, End T -> Is = nil, Ts1 = X :: Ts
+    ; T = teof -> fail
+    ; ( memb T [tpun "(", tpun "[", tpun "{"] -> N1 = N + 1 ; memb T [tpun ")", tpun "]", tpun "}"] -> N1 = N - 1 ; N1 = N ),
+      Is = X :: Is1, up_to End N1 Ts Is1 Ts1 ).
+
+private type head_end  tok -> o.
+head_end T :- ( T = tname "=" -> true ; T = tpun "{" -> true ; T = tend ).
+
+-- the name behind the first token or bracket
+private type behind_first  int -> list token -> string -> o.
+behind_first N (tk T _ _ _ :: Ts) Name :-
+    ( memb T [tpun "(", tpun "["] -> N1 = N + 1 ; memb T [tpun ")", tpun "]"] -> N1 = N - 1 ; N1 = N ),
+    ( N1 > 0 -> behind_first N1 Ts Name ; Ts = tk (tname Name) _ _ _ :: _, not (Name = "=") ).
+
+private type priority  list token -> list token -> string -> op -> int -> o.
+priority Ts Ts1 S O Given :-
+    ( Ts = tk (tname K) _ _ _ :: tk (tint D) P _ _ :: Ts2, memb K ["infix", "infixl", "infixr"] ->
+        string_to_int D N, ( N >= 1, N =< 1149 -> true ; fault P "the priority of an operator is a number from 1 to 1149" ),
+        ( K = "infixl" -> L = N ; L = N - 1 ), ( K = "infixr" -> R = N ; R = N - 1 ), O = op S N L R, Ts1 = Ts2, Given = 1
+    ; O = op S 950 949 949, Ts1 = Ts, Given = 0 ).
+
+-- define Module Private Place Tokens Rest Macros Macros1: the definition behind the word macro
+type define  string -> int -> string -> list token -> list token -> macs -> macs -> o.
+define M Priv P Ts Ts1 (mt Tb Ops) (mt Tb1 Ops1) :-
+    priority Ts Ts2 Name O Given,
+    ( Given = 0, Ts2 = tk (tname Name) _ _ _ :: _ -> Os = nil
+    ; behind_first 0 Ts2 Name ->
+        ( is_infix (sc nil nil) Name -> fault P (Name ^ " is an operator of the language already") ; true ),
+        ( Given = 0, is_infix (sc nil Ops) Name -> Os = nil ; Os = [O] )
+    ; fault P "expected the name of a macro, or an operator as in macro A unless B = ..." ),
+    append Os Ops Ops1,
+    ( up_to head_end 0 Ts2 Ps (tk H _ _ _ :: Ts3), not (H = tend) -> true
+    ; fault P ("write a macro as macro " ^ Name ^ " X Y = term.  or macro " ^ Name ^ " X Y { declarations }") ),
+    ( H = tpun "{" -> Items = 1, E = tpun "}" ; Items = 0, E = tend ),
+    ( up_to (T\ T = E) 0 Ts3 Body (_ :: Ts4) -> true ; fault P ("the macro " ^ Name ^ " has no end") ),
+    ( Items = 1, Ts4 = tk tend _ _ _ :: Ts5 -> Ts1 = Ts5 ; Ts1 = Ts4 ),
+    append Ps (at_end P) Ps1, read_with Ops1 Ps1 _ X,
+    ( X = fu Name _ _ -> true ; fault P ("a macro starts with its name: macro " ^ Name ^ " X Y ...") ),
+    ( get_map Name Tb L -> true ; L = nil ),
+    ( L = mac _ _ _ M1 _ _ :: _, not (M1 = M) -> fault P ("the module already has a macro " ^ Name ^ ", from " ^ M1 ^ ".edoxa")
+    ; L = mac _ I1 _ _ _ _ :: _, not (I1 = Items) -> fault P ("one macro " ^ Name ^ " stands for a term and another for declarations")
+    ; true ),
+    append L [mac X Items Body M Priv Os] L1, put_map Name L1 Tb Tb1.
+
+-- ---------------------------------------------------------------------------
+-- Macros of other modules
+
+-- take_in Private From Macros Macros1: a module accumulates another, whose macros are From
+type take_in  int -> macs -> macs -> macs -> o.
+take_in Priv (mt Tf Of) (mt Tb Ops) (mt Tb1 Ops1) :-
+    map_keys Tf Ks, foldl (take_one Priv Tf) Ks Tb Tb1, append Of Ops Ops1.
+private type take_one  int -> map string (list mac) -> string -> map string (list mac) -> map string (list mac) -> o.
+take_one Priv Tf K Tb Tb1 :-
+    ( get_map K Tb _ -> Tb1 = Tb
+    ; get_map K Tf Ms, ( Priv = 1, not (string_index ":" K I, I > 0) -> map (X\ Y\ private_copy X Y) Ms Ms1 ; Ms1 = Ms ), put_map K Ms1 Tb Tb1 ).
+private type private_copy  mac -> mac -> o.
+private_copy (mac X I B M _ O) (mac X I B M 1 O).
+
+-- handed_on Module Known Macros Macros1: what the modules that accumulate Module get. A private macro p of a module m
+-- is m:p for them, a name that nobody can write, since the bodies of the public ones may use it. Known says whether
+-- a name is a declaration that Module sees
+type handed_on  string -> (string -> o) -> macs -> macs -> o.
+handed_on M Known (mt Tb _) (mt Tb1 Ops1) :-
+    map_keys Tb Ks, empty_map E, filter (is_private Tb) Ks Ps, foldl (hand_on M Known Tb Ps) Ks E Tb1,
+    map_values Tb1 Ls, foldl (L\ A\ B\ foldl add_operator L A B) Ls nil Ops1.
+private type is_private  map string (list mac) -> string -> o.
+is_private Tb K :- get_map K Tb (mac _ _ _ _ 1 _ :: _), not (string_index ":" K I, I > 0).
+private type add_operator  mac -> list op -> list op -> o.
+add_operator (mac _ _ _ _ _ O) A B :- append O A B.
+
+private type hidden_name  map string (list mac) -> list string -> string -> string -> o.
+hidden_name Tb Ps K K1 :- ( memb K Ps, get_map K Tb (mac _ _ _ M _ _ :: _) -> K1 = M ^ ":" ^ K ; K1 = K ).
+private type hand_on  string -> (string -> o) -> map string (list mac) -> list string -> string -> map string (list mac) -> map string (list mac) -> o.
+hand_on M Known Tb Ps K A B :-
+    get_map K Tb Ms, hidden_name Tb Ps K K1, map (handed M Known Tb Ps K1) Ms Ms1, put_map K1 Ms1 A B.
+private type handed  string -> (string -> o) -> map string (list mac) -> list string -> string -> mac -> mac -> o.
+handed M Known Tb Ps K (mac (fu _ Xs P) I Bs Mo Pr O) (mac (fu K Xs P) I Bs1 Mo Pr O1) :-
+    map (X\ Y\ ( X = op _ N L R, Y = op K N L R )) O O1,
+    ( Mo = M -> map (handed_token M Known Tb Ps) Bs Bs1 ; Pr = 1 -> map (handed_token M (_\ fail) Tb Ps) Bs Bs1 ; Bs1 = Bs ).
+private type handed_token  string -> (string -> o) -> map string (list mac) -> list string -> token -> token -> o.
+handed_token M Known Tb Ps (tk T P L I) (tk T1 P L I) :-
+    ( T = tname N -> ( memb N Ps -> hidden_name Tb Ps N N1 ; Known N -> N1 = N ^ "`" ^ M ; N1 = N ), T1 = tname N1 ; T1 = T ).
+
+-- ---------------------------------------------------------------------------
+-- A pattern and a use
+
+type same_term  tm -> tm -> o.
+same_term A B :-
+    ( A = va V _ -> B = va V _
+    ; A = nu N _ -> B = nu N _
+    ; A = fl X _ -> B = fl X _
+    ; A = st S _ -> B = st S _
+    ; A = fu F Xs _, B = fu G Ys _, plain F N1, plain G N1, same_terms Xs Ys ).
+private type same_terms  list tm -> list tm -> o.
+same_terms Xs Ys :- ( Xs = X :: Xs1 -> Ys = Y :: Ys1, same_term X Y, same_terms Xs1 Ys1 ; Ys = nil ).
+
+typeabbrev given (list (pair string tm)).
+
+private type given_for  string -> given -> tm -> o.
+given_for V (pr W X :: B) T :- ( V = W -> T = X ; given_for V B T ).
+
+-- first N L A B: A are the first N of L, B the others
+private type first  int -> list A -> list A -> list A -> o.
+first N L A B :- ( N = 0 -> A = nil, B = L ; L = X :: L1, A = X :: A1, first (N - 1) L1 A1 B ).
+
+private type fits  tm -> tm -> given -> given -> o.
+fits X T B B1 :-
+    ( X = va V _ -> ( given_for V B U -> same_term U T, B1 = B ; B1 = pr V T :: B )
+    ; (X = fu "call" (H :: Xs) _ ; X = fu "$call" (H :: Xs) _), H = va _ _, Xs = _ :: _, T = fu F Ys P ->      -- Who owes What
+        length Xs N, length Ys N1, N1 >= N, first (N1 - N) Ys As Zs,
+        ( (F = "call" ; F = "$call") -> As = A :: As1, ( As1 = nil -> T1 = A ; T1 = fu F As P ) ; T1 = fu F As P ),
+        fits H T1 B B2, all_fit Xs Zs B2 B1
+    ; X = fu F Xs _, not (Xs = nil) -> T = fu G Ys _, plain G F, all_fit Xs Ys B B1
+    ; same_term X T, B1 = B ).
+private type all_fit  list tm -> list tm -> given -> given -> o.
+all_fit Xs Ts B B1 :- ( Xs = X :: Xs1 -> Ts = T :: Ts1, fits X T B B2, all_fit Xs1 Ts1 B2 B1 ; Ts = nil, B1 = B ).
+
+private type one_of  list mac -> tm -> mac -> given -> o.
+one_of (M :: Ms) T M1 B :- ( M = mac X _ _ _ _ _, fits X T nil B0 -> M1 = M, B = B0 ; one_of Ms T M1 B ).
+
+-- with K arguments at the end that the pattern has not, as in twice_of F x
+private type fitting  list mac -> string -> list tm -> string -> int -> int -> mac -> given -> list tm -> o.
+fitting Ms F Xs P K Most M B Rest :-
+    length Xs N, first (N - K) Xs As Zs,
+    ( one_of Ms (fu F As P) M0 B0 -> M = M0, B = B0, Rest = Zs ; K < Most, fitting Ms F Xs P (K + 1) Most M B Rest ).
+
+-- ---------------------------------------------------------------------------
+-- The body of a use
+
+private type binders  list token -> list string -> o.
+binders Ts Ns :-
+    ( Ts = tk (tname N) _ _ _ :: Ts1, Ts1 = tk (tname "\\") _ _ _ :: Ts2 -> Ns = N :: Ns1, binders Ts2 Ns1
+    ; Ts = _ :: Ts3 -> binders Ts3 Ns
+    ; Ns = nil ).
+
+-- Use numbers the use, and with it the new variables and the places of the tokens
+private type filled  string -> string -> given -> int -> list op -> list string -> list token -> list token -> o.
+filled Name P B Use Ops Ns Ts Out :-
+    ( Ts = nil -> Out = nil
+    ; Ts = tk T _ L I :: Ts1, J = Use * 10000000 + I,
+        ( Ts1 = tk (tname "##") _ _ _ :: _ -> joined Name P B Ts Ts2 Ss, T1 = tname (concat Ss)
+        ; T = tname "#", Ts1 = tk (tvar V) _ _ _ :: Ts3, given_for V B X -> Ts2 = Ts3, ( ( X = st S _ ; X = fu N0 nil _, plain N0 S ) -> true ; S = term_text X ), T1 = tstr S
+        ; Ts2 = Ts1,
+          ( T = tvar V1, given_for V1 B X1 -> argument X1 Ops Ts1 T1
+          ; T = tvar V2, not (V2 = "_") -> T1 = tvar (V2 ^ "'m" ^ int_to_string Use)
+          ; T = tname N3, memb N3 Ns -> T1 = tname (N3 ^ "'m" ^ int_to_string Use)
+          ; T1 = T ) ),
+        Out = tk T1 P L J :: Out1, filled Name P B Use Ops Ns Ts2 Out1 ).
+
+-- an argument as a token: names, numbers and texts can stand wherever the body needs one
+private type argument  tm -> list op -> list token -> tok -> o.
+argument X Ops Ts T :-
+    ( X = st S _ -> T = tstr S
+    ; X = nu N _, not (string_index "-" N 0) -> T = tint N
+    ; X = fu F nil _, not (Ts = tk (tname "\\") _ _ _ :: _), not (is_infix (sc nil Ops) F), not (is_prefix (sc nil nil) F), not (memb F ["\\", "@", "then"]) -> T = tname F
+    ; T = tgiven X ).
+
+-- A ## B ## ...
+private type joined  string -> string -> given -> list token -> list token -> list string -> o.
+joined Name P B (tk T _ _ _ :: Ts) Ts1 (S :: Ss) :-
+    ( T = tvar V, given_for V B X -> ( ( X = st S _ ; X = nu S _ ; X = fu F nil _, plain F S ) -> true ; fault P ("macro " ^ Name ^ ": ## joins names, texts and numbers, not " ^ term_text X) )
+    ; T = tname F1 -> plain F1 S
+    ; ( T = tstr S ; T = tint S ) -> true
+    ; token_text T N, fault P ("macro " ^ Name ^ ": ## joins names, texts and numbers, not " ^ N) ),
+    ( Ts = tk (tname "##") _ _ _ :: Ts2 -> joined Name P B Ts2 Ts1 Ss ; Ss = nil, Ts1 = Ts ).
+
+-- ---------------------------------------------------------------------------
+-- Uses
+
+private type fits_not  list mac -> tm -> string -> string -> o.
+fits_not (mac X _ _ _ _ _ :: _) T F P :- fault P ("no pattern of the macro " ^ F ^ " fits " ^ term_text T ^ "; the first is " ^ term_text X).
+
+private type counted  string -> string -> int -> int -> o.
+counted F P N Depth :- ( (N > 100000 ; Depth > 1000) -> fault P ("the macro " ^ F ^ " does not come to an end") ; true ).
+
+-- expand Macros Depth N N1 Term Term1: Term without uses of macros. N counts the uses
+type expand  macs -> int -> int -> int -> tm -> tm -> o.
+expand Mt Depth N0 N T U :-
+    Mt = mt Tb Ops,
+    ( T = fu F Xs P ->
+        ( get_map F Tb Ms ->
+            ( Ms = mac _ 1 _ _ _ _ :: _ -> fault P ("the macro " ^ F ^ " stands for declarations: it is an item of its own, not a part of a term") ; true ),
+            counted F P N0 Depth, length Xs Most,
+            ( fitting Ms F Xs P 0 Most (mac _ _ Body _ _ _) B Rest ->
+                N1 = N0 + 1, binders Body Ns, filled F P B N1 Ops Ns Body Ts, append Ts (at_end P) Ts1, read_with Ops Ts1 _ X,
+                ( Rest = nil -> X1 = X ; apply_to X Rest P X1 ), expand Mt (Depth + 1) N1 N X1 U
+            ; expand_all Mt Depth N0 N2 Xs Ys, ( N2 = N0 -> fits_not Ms T F P ; expand Mt (Depth + 1) N2 N (fu F Ys P) U ) )
+        ; expand_all Mt Depth N0 N Xs Zs, U = fu F Zs P )
+    ; U = T, N = N0 ).
+private type expand_all  macs -> int -> int -> int -> list tm -> list tm -> o.
+expand_all Mt Depth N0 N Xs Ys :-
+    ( Xs = X :: Xs1 -> expand Mt Depth N0 N1 X Y, Ys = Y :: Ys1, expand_all Mt Depth N1 N Xs1 Ys1 ; Ys = nil, N = N0 ).
+
+-- F is a macro for declarations
+type item_macro  macs -> string -> o.
+item_macro (mt Tb _) F :- get_map F Tb (mac _ 1 _ _ _ _ :: _).
+
+-- made Macros N N1 Use Tokens: the declarations that Use stands for
+type made  macs -> int -> int -> tm -> list token -> o.
+made Mt N0 N (fu F Xs P) Ts :-
+    Mt = mt Tb Ops, get_map F Tb Ms, counted F P N0 0,
+    ( fitting Ms F Xs P 0 0 (mac _ _ Body _ _ _) B _ -> N = N0 + 1, binders Body Ns, filled F P B N Ops Ns Body Ts
+    ; expand_all Mt 0 N0 N2 Xs Ys, ( N2 = N0 -> fits_not Ms (fu F Xs P) F P ; made Mt N2 N (fu F Ys P) Ts ) ).

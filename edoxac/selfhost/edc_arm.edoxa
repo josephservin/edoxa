@@ -1,0 +1,547 @@
+-- edc_arm: from the LLVM text that edc_print writes to a program for ARM64 (ELF), without LLVM and without a linker. It knows the
+-- instructions that edc writes, and no others.
+--
+-- The program is the runtime (edoxart.elf, made once, at 0x50000000), then the code at 0x50800000, then the data at 0x51800000.
+-- The runtime jumps to the first address of the code, which is main. edoxart.sym says where its functions are.
+--
+-- Every value has a place in the frame of its function. Three things need none, and are written where they are used: an address
+-- with a number behind it, a comparison, and the lower half of a number. x9 to x11, x16 and x17 are used in between.
+module edc_arm.
+accumulate edc_lists, maps, edc_read.
+
+-- the numbers, each as 32 bits with the lowest byte first
+extern runtime { func words_to_string  list int -> string = "edoxa_words_str". }
+
+private func code_at, data_at  int.
+code_at = 1350565888.
+data_at = 1367343104.
+
+-- ---------------------------------------------------------------------------
+-- The words of a line
+
+-- tw: a word or a number, tl: %name, tg: @name, tp: one character, tt: the text in c"..."
+private kind tok ::= tw string | tl string | tg string | tp int | tt string.
+
+private type letter  int -> o.                               -- A-Z a-z 0-9 . _ -
+letter B :- ( B >= 97 -> B =< 122 ; B >= 65 -> ( B =< 90 -> true ; B = 95 ) ; B >= 48 -> B =< 57 ; B >= 45, B =< 46 ).
+private func word_end  string -> int -> int -> int.
+word_end(S, I, N) = ( if (I < N, byte_at S I B, letter B) then word_end(S, I + 1, N) else I ).
+-- a name from I on, in quotes or not, and where it ends
+private type name_at  string -> int -> int -> string -> int -> o.
+name_at S I N X J :-
+    ( I < N, byte_at S I 34 -> string_index_from "\"" S (I + 1) K, X = substring S (I + 1) (K - I - 1), J = K + 1 ; J = word_end(S, I, N), X = substring S I (J - I) ).
+private type tokens  string -> int -> int -> list tok -> o.
+tokens S I N Ts :-
+    ( I >= N -> Ts = nil
+    ; byte_at S I B,
+        ( B = 32 -> tokens S (I + 1) N Ts
+        ; B = 59 -> Ts = nil
+        ; B = 37 -> name_at S (I + 1) N X1 J1, Ts = tl X1 :: Ts1, tokens S J1 N Ts1
+        ; B = 64 -> name_at S (I + 1) N X2 J2, Ts = tg X2 :: Ts2, tokens S J2 N Ts2
+        ; B = 99, I + 1 < N, byte_at S (I + 1) 34 -> name_at S (I + 1) N X3 J3, Ts = tt X3 :: Ts3, tokens S J3 N Ts3
+        ; letter B -> J4 = word_end(S, I, N), Ts = tw (substring S I (J4 - I)) :: Ts4, tokens S J4 N Ts4
+        ; Ts = tp B :: Ts5, tokens S (I + 1) N Ts5 ) ).
+
+-- ---------------------------------------------------------------------------
+-- Operands
+
+-- ol: a local value, og: the address of a global name and a number, on: a number; for more than 64 bits oh: its words, the lowest first
+private kind opd ::= ol string | og string int | on int | oh (list int).
+
+private func hex_digit  int -> int.
+hex_digit(B) = ( if B >= 97 then B - 87 else if B >= 65 then B - 55 else B - 48 ).
+private func hex  string -> int -> int -> int -> int.
+hex(S, I, J, A) = ( if I < J then hex(S, I + 1, J, bit_or(shift_left(A, 4), hex_digit(byte_of(S, I)))) else A ).
+private func byte_of  string -> int -> int.
+byte_of(S, I) = B :- byte_at S I B.
+private func hex_words  string -> int -> int -> list int.     -- the digits from I to J
+hex_words(S, I, J) = ( if J =< I then nil else if J - I =< 16 then [hex(S, I, J, 0)] else hex(S, J - 16, J, 0) :: hex_words(S, I, J - 16) ).
+
+private type number_of  string -> opd -> o.
+number_of T X :-
+    ( T = "null" -> X = on 0 ; T = "true" -> X = on 1 ; T = "false" -> X = on 0
+    ; string_index "u0x" T 0 -> Ws = hex_words(T, 3, size T), ( Ws = [W] -> X = on W ; X = oh Ws )
+    ; string_index "." T _ -> string_to_real T R, X = on (real_bits(R)) ; string_to_int T I, X = on I ).
+
+private type operand  list tok -> opd -> list tok -> o.
+operand (T :: Ts) X Us :-
+    ( T = tl V -> X = ol V, Us = Ts
+    ; T = tg G -> X = og G 0, Us = Ts
+    ; T = tw "getelementptr" -> Ts = tp _ :: tw _ :: tp _ :: tw _ :: tg G1 :: tp _ :: tw _ :: tw N :: tp _ :: Us, string_to_int N I, X = og G1 I
+    ; T = tw W, number_of W X, Us = Ts ).
+
+-- a type: the number of its bits; ~1 for a real
+private func bits_of  string -> int.
+bits_of(T) = N :- ( T = "ptr" -> N = 64 ; T = "double" -> N = ~ 1 ; string_index "i" T 0, string_to_int (substring T 1 (size T - 1)) N ).
+private func words_of  int -> int.                           -- of 64 bits
+words_of(N) = ( if N =< 64 then 1 else (N + 63) div 64 ).
+
+-- The bits of a real. Doubling and halving are exact
+private func real_bits  real -> int.
+real_bits(R) = B :-
+    ( R = 0.0 -> B = 0 ; R < 0.0 -> B = bit_or(shift_left(1, 63), positive_bits(~ R)) ; B = positive_bits(R) ).
+private func positive_bits  real -> int.
+positive_bits(R) = B :- scaled_real R 0 M E,
+    ( E >= ~ 1022 -> B = (E + 1023) * 4503599627370496 + (truncate (M * 4503599627370496.0) - 4503599627370496)
+    ; B = shift_right (truncate (M * 4503599627370496.0)) (~ 1022 - E) ).
+private type scaled_real  real -> int -> real -> int -> o.    -- 1 =< M < 2
+scaled_real R E M E1 :- ( R >= 2.0 -> scaled_real (R / 2.0) (E + 1) M E1 ; R < 1.0 -> scaled_real (R * 2.0) (E - 1) M E1 ; M = R, E1 = E ).
+
+-- ---------------------------------------------------------------------------
+-- The code of a function
+
+-- ow: an instruction. To be done when the places are known: ob: jump, oc: jump on a condition, oz: on a register that is 0 (1) or
+-- not (0), at a label; os: an instruction b or bl for a global name; oa: the address of a global name and a number in a register;
+-- od: the address of a label in a register. lb: a label
+private kind item ::= ow int | ob string | oc int string | os int string | oa int string int | od int string | lb string.
+-- vs: in the frame; vo: a value and a number; va: memory of the function; vr: the same, which has no place yet; vc: a comparison
+-- (condition, bits, operands); vl: the lower half of a value
+private kind val ::= vs int | vo opd int | va int | vr int | vc int int opd opd | vl opd.
+-- gn Values Code Free Last Dead: Code with the last one first, Free: the first free byte of the frame, Last: the value in x9 or "",
+-- Dead: 1 behind a jump, until the next label
+private kind gen ::= gn (map string val) (list item) int string int.
+
+private type put  item -> gen -> gen -> o.
+put I (gn Vs Is F _ D) (gn Vs (I :: Is) F "" D).
+private type keep  item -> gen -> gen -> o.                   -- an instruction that leaves x9 as it is
+keep I (gn Vs Is F L D) (gn Vs (I :: Is) F L D).
+private type knows  string -> val -> gen -> gen -> o.
+knows V X (gn Vs Is F L D) (gn Vs1 Is F L D) :- put_map V X Vs Vs1.
+private type holds  string -> gen -> gen -> o.                -- x9 has this value now
+holds V (gn Vs Is F _ D) (gn Vs Is F V D).
+private type value_in  string -> gen -> val -> o.
+value_in V (gn Vs _ _ _ _) X :- ( get_map V Vs X -> true ; printf "error: edc_arm: %%%s has no value\n" [s V], halt 1 ).
+private type room  int -> gen -> int -> gen -> o.             -- N bytes of the frame
+room N (gn Vs Is F L D) F (gn Vs Is (F + N) L D).
+
+private func rrr  int -> int -> int -> int -> int.            -- an instruction with three registers
+rrr(Op, D, N, M) = Op + M * 65536 + N * 32 + D.
+private func imm  int -> int -> int -> int -> int.            -- with a number of 12 bits
+imm(Op, D, N, I) = Op + I * 1024 + N * 32 + D.
+
+-- a number into a register
+private type constant  int -> int -> gen -> gen -> o.
+constant R I G G1 :-
+    ( I >= 0, I < 65536 -> put (ow (3531603968 + I * 32 + R)) G G1
+    ; I < 0, I >= ~ 65536 -> put (ow (2457862144 + (~ 1 - I) * 32 + R)) G G1
+    ; parts R I 0 3531603968 G G1 ).
+private type parts  int -> int -> int -> int -> gen -> gen -> o.       -- 16 bits at a time; Op is movz, then movk
+parts R I K Op G G1 :-
+    ( K = 4 -> G1 = G
+    ; P = bit_and(shift_right I (16 * K), 65535),
+        ( P = 0 -> parts R I (K + 1) Op G G1 ; put (ow (Op + K * 2097152 + P * 32 + R)) G G2, parts R I (K + 1) 4068474880 G2 G1 ) ).
+
+private func masked  int -> int -> int.                       -- the lowest N bits
+masked(I, N) = ( if N < 64 then bit_and(I, shift_left(1, N) - 1) else I ).
+
+-- R = N + I, where N is a register and I a number
+private type add_number  int -> int -> int -> gen -> gen -> o.
+add_number R N I G G1 :-
+    ( I = 0, R = N -> G1 = G
+    ; I >= 0, I < 4096 -> put (ow (imm(2432696320, R, N, I))) G G1
+    ; I >= 0, I < 16777216 -> put (ow (imm(2436890624, R, N, I div 4096))) G G2, add_number R R (I mod 4096) G2 G1
+    ; constant 17 I G G3, put (ow (rrr(2334154752, R, N, 17))) G3 G1 ).        -- add with an extended register, which can be sp
+
+-- load or store: the register R and the address N + I; Op is that for 8 bytes, Op4 that for 4
+private type memory  int -> int -> int -> int -> int -> gen -> gen -> o.
+memory Op Bytes R N I G G1 :-
+    ( I >= 0, I < 4096 * Bytes, I mod Bytes = 0 -> keep (ow (imm(Op, R, N, I div Bytes))) G G1
+    ; constant 17 I G G2, put (ow (rrr(2334154752, 17, N, 17))) G2 G3, keep (ow (imm(Op, R, 17, 0))) G3 G1 ).
+private type load_from  int -> int -> int -> int -> gen -> gen -> o.       -- Bits, register, address
+load_from B R N I G G1 :- ( B = 32 -> memory 3107979264 4 R N I G G2 ; memory 4181721088 8 R N I G G2 ), ( R = 9 -> holds "" G2 G1 ; G1 = G2 ).
+private type store_to  int -> int -> int -> int -> gen -> gen -> o.
+store_to B R N I G G1 :- ( B = 32 -> memory 3103784960 4 R N I G G1 ; memory 4177526784 8 R N I G G1 ).
+
+-- the operand X of B bits into the register R; of a long number the word J
+private type into  int -> int -> opd -> int -> gen -> gen -> o.
+into R B X J G G1 :-
+    ( X = on I -> ( I = ~ 1, B > 64 -> I1 = masked(~ 1, B - 64 * J) ; J > 0 -> I1 = 0 ; I1 = masked(I, B) ), constant R I1 G G1
+    ; X = oh Ws -> ( nth (J + 1) Ws I2 -> true ; I2 = 0 ), constant R I2 G G1
+    ; X = og N O -> put (oa R N O) G G1
+    ; X = ol V, G = gn _ _ _ L _, ( L = V, J = 0 -> ( R = 9 -> G1 = G ; keep (ow (rrr(2852127712, R, 0, 9))) G G1 ) ; value_in V G Y, value_into R B V Y J G G1 ) ).
+private type value_into  int -> int -> string -> val -> int -> gen -> gen -> o.
+value_into R B V Y J G G1 :-
+    ( Y = vs O -> load_from B R 31 (O + 8 * J) G G1
+    ; Y = vo X I -> into R 64 X 0 G G2, add_number R R I G2 G1
+    ; Y = va O1 -> add_number R 31 O1 G G1
+    ; Y = vr N -> given V N G O2 G3, add_number R 31 O2 G3 G1
+    ; Y = vl X1 -> into R 64 X1 J G G7, put (ow (rrr(704644064, R, 0, R))) G7 G1            -- mov w, w
+    ; Y = vc C _ _ _, compared V Y C1 G G4, put (ow (2594113504 + bit_xor(C1, 1) * 4096 + R)) G4 G1 ).
+private type given  string -> int -> gen -> int -> gen -> o.  -- memory of N bytes gets its place at the first use
+given V N G O G1 :- room N G O G2, knows V (va O) G2 G1.
+
+-- sets the flags by a comparison; C: the condition under which it holds
+private type compared  string -> val -> int -> gen -> gen -> o.
+compared V Y C G G1 :-
+    ( Y = vc C0 B X Z ->
+        C = C0,
+        ( B > 64 -> into 9 B X 0 G G2, all_words X 1 (words_of(B)) B G2 G3, put (ow 4043309375) G3 G1                     -- with 0
+        ; into 9 B X 0 G G4,
+          ( Z = on I, I >= 0, I < 4096 -> ( B = 32 -> Op = 1895825439 ; Op = 4043309087 ), keep (ow (imm(Op, 0, 9, I))) G4 G1
+          ; into 10 B Z 0 G4 G5, ( B = 32 -> Op1 = 1795162143 ; Op1 = 3942645791 ), keep (ow (rrr(Op1, 0, 9, 10))) G5 G1 ) )
+    ; C = 1, into 9 64 (ol V) 0 G G6, keep (ow 4043309375) G6 G1 ).
+private type all_words  opd -> int -> int -> int -> gen -> gen -> o.
+all_words X J K B G G1 :- ( J < K -> into 10 B X J G G2, put (ow (rrr(2852126720, 9, 9, 10))) G2 G3, all_words X (J + 1) K B G3 G1 ; G1 = G ).
+private type condition  opd -> int -> gen -> gen -> o.
+condition X C G G1 :-
+    ( X = ol V -> value_in V G Y, compared V Y C G G1 ; X = on I, constant 9 I G G2, put (ow 4043309375) G2 G1, C = 1 ).
+
+-- the register R is the value of V
+private type result  string -> int -> gen -> gen -> o.
+result V R G G1 :- room 8 G O G2, store_to 64 R 31 O G2 G3, knows V (vs O) G3 G4, ( R = 9 -> holds V G4 G1 ; G1 = G4 ).
+
+-- A comparison needs x9 and the flags. Where these are in use, it is done before and gets a place; only here, since other blocks
+-- may not come by
+private type settled_first  opd -> opd -> gen -> gen -> o.
+settled_first X Y G G1 :-
+    ( X = ol V, value_in V G V0, V0 = vc _ _ _ _ -> Y = ol V1, V1 = V ^ " settled", into 9 64 X 0 G G2, result V1 9 G2 G1 ; Y = X, G1 = G ).
+
+-- the address X as a register and a number
+private type address  opd -> int -> int -> int -> gen -> gen -> o.
+address X R N I G G1 :-
+    ( X = ol V, value_in V G Y, ( Y = vo Z I0 -> true ; Y = va _, Z = X, I0 = 0 ; Y = vr _, Z = X, I0 = 0 ) ->
+        ( Z = ol W, value_in W G Y1, ( Y1 = va O -> G2 = G ; Y1 = vr Nb, given W Nb G O G2 ) -> N = 31, I = O + I0, G1 = G2 ; N = R, I = I0, into R 64 Z 0 G G1 )
+    ; N = R, I = 0, into R 64 X 0 G G1 ).
+
+-- ---------------------------------------------------------------------------
+-- Instructions
+
+private type wrong_line  list tok -> o.
+wrong_line Ts :- print "error: edc_arm: an instruction that is not known: ", print Ts, print "\n", halt 1.
+
+-- of a call: the operands with their bits
+private type call_operands  list tok -> list (pair int opd) -> list tok -> o.
+call_operands Ts As Us :-
+    ( Ts = tp 41 :: Us1 -> As = nil, Us = Us1
+    ; Ts = tp 44 :: Ts1 -> call_operands Ts1 As Us
+    ; Ts = tw T :: Ts2, operand Ts2 X Ts3, As = pr (bits_of(T)) X :: As1, call_operands Ts3 As1 Us ).
+private type arguments  list (pair int opd) -> int -> int -> gen -> gen -> o.
+arguments As R F G G1 :-                                      -- numbers in x0, x1, ...; reals in d0, d1, ...
+    ( As = pr B X :: As1 ->
+        ( B = ~ 1 -> into 9 64 X 0 G G2, put (ow (2657550336 + 9 * 32 + F)) G2 G3, R1 = R, F1 = F + 1 ; into R B X 0 G G3, R1 = R + 1, F1 = F ), arguments As1 R1 F1 G3 G1
+    ; G1 = G ).
+private type leave  gen -> gen -> o.                          -- mov sp, x29; ldp x29, x30, [sp], #16
+leave G G1 :- put (ow 2432697279) G G2, put (ow 2831252477) G2 G1.
+private type dead  gen -> gen -> o.
+dead (gn Vs Is F _ _) (gn Vs Is F "" 1).
+
+-- call Type Name(operands), without the word call. Tail: 1 if it is the last one
+private type call_code  list tok -> int -> gen -> gen -> o.
+call_code Ts Tail G G1 :-
+    Ts = tw _ :: Fn :: tp 40 :: Ts1, call_operands Ts1 As _,
+    ( Fn = tg F ->
+        ( string_index "llvm.cttz" F 0 -> As = pr B X :: _, lowest_bit X B G G1
+        ; F = "llvm.trap" -> put (ow 3558866944) G G1
+        ; string_index "llvm.memcpy" F 0 -> As = [A1, A2, A3, _], arguments [A1, A2, A3] 0 0 G G2, put (os 2483027968 "memcpy") G2 G1
+        ; arguments As 0 0 G G3, ( Tail = 1 -> leave G3 G4, put (os 335544320 F) G4 G5, dead G5 G1 ; put (os 2483027968 F) G3 G1 ) )
+    ; Fn = tl V, into 16 64 (ol V) 0 G G6, arguments As 0 0 G6 G7,
+      ( Tail = 1 -> leave G7 G8, put (ow (3592355840 + 16 * 32)) G8 G9, dead G9 G1 ; put (ow (3594452992 + 16 * 32)) G7 G1 ) ).
+
+-- x0 = the number of the lowest bit that is set
+private type lowest_bit  opd -> int -> gen -> gen -> o.
+lowest_bit X B G G1 :- constant 0 0 G G2, lowest_from X B (words_of(B) - 1) G2 G1.
+private type lowest_from  opd -> int -> int -> gen -> gen -> o.
+lowest_from X B J G G1 :-
+    ( J < 0 -> G1 = G
+    ; into 9 B X J G G2, put (ow (3670016000 + 9 * 32 + 10)) G2 G3, put (ow (3670020096 + 10 * 32 + 10)) G3 G4, add_number 10 10 (64 * J) G4 G5, put (ow (4043309087 + 9 * 32)) G5 G6,
+      put (ow (rrr(2592079872 + 4096, 0, 10, 0))) G6 G7, lowest_from X B (J - 1) G7 G1 ).
+
+-- V = Op A, B of N bits, word by word
+private type words_done  string -> string -> int -> opd -> opd -> gen -> gen -> o.
+words_done Op V N A0 B0 G0 G1 :-
+    settled_first A0 A G0 Gs, settled_first B0 B Gs G, K = words_of(N), ( K = 1, N = 32 -> Less = 2147483648 ; Less = 0 ),
+    ( Op = "add" -> C1 = 2332033024 ; Op = "sub" -> C1 = 3405774848 ; Op = "and" -> C1 = 2315255808 ; Op = "or" -> C1 = 2852126720 ; Op = "mul", C1 = 2600500224 ),
+    ( Op = "sub", K > 1 -> C2 = 3942645760, C3 = 4194304000 ; C2 = C1, C3 = C1 ),
+    room (8 * K) G O G2, each_word A B N 0 K (C2 - Less) (C3 - Less) O G2 G3, knows V (vs O) G3 G4, ( K = 1 -> holds V G4 G1 ; holds "" G4 G1 ).
+private type each_word  opd -> opd -> int -> int -> int -> int -> int -> int -> gen -> gen -> o.
+each_word A B N J K C2 C3 O G G1 :-
+    ( J < K -> into 9 N A J G G2, into 10 N B J G2 G3, put (ow (rrr(C2, 9, 9, 10))) G3 G4, store_to 64 9 31 (O + 8 * J) G4 G5, each_word A B N (J + 1) K C3 C3 O G5 G1 ; G1 = G ).
+private type chosen  int -> opd -> opd -> int -> int -> int -> int -> gen -> gen -> o.       -- by the flags
+chosen C A B N J K O G G1 :-
+    ( J < K -> into 9 N A J G G2, into 10 N B J G2 G3, put (ow (rrr(2592079872 + C * 4096, 9, 9, 10))) G3 G4, store_to 64 9 31 (O + 8 * J) G4 G5, chosen C A B N (J + 1) K O G5 G1 ; G1 = G ).
+
+private func condition_code  string -> int.
+condition_code(P) = C :-
+    ( P = "eq" -> C = 0 ; P = "ne" -> C = 1 ; P = "uge" -> C = 2 ; P = "ult" -> C = 3 ; P = "ugt" -> C = 8 ; P = "ule" -> C = 9
+    ; P = "sge" -> C = 10 ; P = "slt" -> C = 11 ; P = "sgt" -> C = 12 ; P = "sle", C = 13 ).
+
+-- V = ...
+private type defined  string -> list tok -> gen -> gen -> o.
+defined V Ts G G1 :-
+    Ts = tw Op :: Us,
+    ( Op = "getelementptr" -> Us = tw "inbounds" :: tw T :: tp _ :: tw _ :: Us1, operand Us1 X (tp _ :: tw _ :: Us2), operand Us2 Y _,
+        ( T = "i8", Y = on I -> ( X = og N O -> Z = vo (og N (O + I)) 0 ; Z = vo X I ), knows V Z G G1
+        ; T = "ptr", into 9 64 X 0 G G2, into 10 64 Y 0 G2 G3, put (ow (rrr(2332033024 + 3072, 9, 9, 10))) G3 G4, result V 9 G4 G1 )      -- 8 times the index
+    ; Op = "load" -> Us = tw T1 :: tp _ :: tw _ :: Us3, operand Us3 X1 _, address X1 9 N1 I1 G G5, load_from (bits_of(T1)) 9 N1 I1 G5 G6, result V 9 G6 G1
+    ; Op = "icmp" -> Us = tw P :: tw T2 :: Us4, operand Us4 X2 (tp _ :: Us5), operand Us5 Y2 _, settled_first X2 X7 G G13, settled_first Y2 Y7 G13 G14, knows V (vc (condition_code(P)) (bits_of(T2)) X7 Y7) G14 G1
+    ; Op = "call" -> call_code Us 0 G G7, returned Us V G7 G1
+    ; Op = "musttail" -> Us = _ :: Us6, call_code Us6 1 G G1
+    ; Op = "alloca" -> Us = tp _ :: tw Nt :: _, string_to_int Nt Na, knows V (vr ((Na * 8 + 15) div 16 * 16)) G G1
+    ; Op = "trunc" -> Us = _ :: Us7, operand Us7 X3 _, knows V (vl X3) G G1
+    ; Op = "zext" -> Us = tw T3 :: Us8, operand Us8 X4 _, into 9 (bits_of(T3)) X4 0 G G8, result V 9 G8 G1
+    ; memb Op ["add", "sub", "and", "or", "mul"] -> Us = tw T4 :: Us9, operand Us9 X5 (tp _ :: Us10), operand Us10 Y5 _, words_done Op V (bits_of(T4)) X5 Y5 G G1
+    ; Op = "select" -> Us = tw _ :: Us11, operand Us11 X6 (tp _ :: tw T5 :: Us12), operand Us12 A0 (tp _ :: tw _ :: Us13), operand Us13 B0 _, settled_first A0 A G Gs, settled_first B0 B Gs Gt,
+        condition X6 C Gt G9, Bi = bits_of(T5), K = words_of(Bi), room (8 * K) G9 Oc G10, chosen C A B Bi 0 K Oc G10 G11, holds "" G11 G12, knows V (vs Oc) G12 G1
+    ; Op = "phi" -> G1 = G
+    ; wrong_line Ts, fail ).
+-- what a call gives: a long number if it is that of cttz with more than 64 bits
+private type returned  list tok -> string -> gen -> gen -> o.
+returned (tw T :: _) V G G1 :- result V 0 G G2, K = words_of(bits_of(T)), ( K > 1 -> G2 = gn _ _ F _ _, O = F, room (8 * (K - 1)) G2 _ G3, zeros O (K - 1) G3 G1 ; G1 = G2 ).
+private type zeros  int -> int -> gen -> gen -> o.
+zeros O K G G1 :- ( K > 0 -> store_to 64 31 31 O G G2, zeros (O + 8) (K - 1) G2 G1 ; G1 = G ).
+
+-- Jumps. A label with phi gets its values before the jump. ph Value Bits Operands by label; the block where the jump stands
+private kind phi ::= ph string int (list (pair string opd)).
+private type coming  list phi -> string -> gen -> gen -> o.
+coming Ps From G G1 :-
+    ( Ps = ph V B Xs :: Ps1 ->
+        operand_from Xs From X, K = words_of(B), ( value_known V G O -> G2 = G ; room (8 * K) G O G3, knows V (vs O) G3 G2 ), moved X B 0 K O G2 G4, holds "" G4 G5, coming Ps1 From G5 G1
+    ; G1 = G ).
+private type value_known  string -> gen -> int -> o.
+value_known V (gn Vs _ _ _ _) O :- get_map V Vs (vs O).
+private type operand_from  list (pair string opd) -> string -> opd -> o.
+operand_from (pr L X :: Xs) From Y :- ( L = From -> Y = X ; operand_from Xs From Y ).
+private type moved  opd -> int -> int -> int -> int -> gen -> gen -> o.
+moved X B J K O G G1 :- ( J < K -> into 9 B X J G G2, store_to 64 9 31 (O + 8 * J) G2 G3, moved X B (J + 1) K O G3 G1 ; G1 = G ).
+
+private type phis_of  map string (list phi) -> string -> list phi -> o.
+phis_of Ph L Ps :- ( get_map L Ph Ps0 -> Ps = Ps0 ; Ps = nil ).
+private type jump  map string (list phi) -> string -> string -> gen -> gen -> o.
+jump Ph From L G G1 :- phis_of Ph L Ps, coming Ps From G G2, put (ob L) G2 G3, dead G3 G1.
+
+-- a case of a switch: number and label
+private type switch_cases  list tok -> list (pair int string) -> o.
+switch_cases Ts Cs :- ( Ts = tw _ :: tw N :: tp _ :: tw _ :: tl L :: Ts1 -> string_to_int N I, Cs = pr I L :: Cs1, switch_cases Ts1 Cs1 ; Cs = nil ).
+private type in_order  list (pair int string) -> int -> o.
+in_order Cs I :- ( Cs = pr J _ :: Cs1 -> J = I, in_order Cs1 (I + 1) ; true ).
+private type compare_cases  list (pair int string) -> int -> gen -> gen -> o.
+compare_cases Cs B G G1 :-
+    ( Cs = pr I L :: Cs1 ->
+        ( I >= 0, I < 4096 -> ( B = 32 -> Op = 1895825439 ; Op = 4043309087 ), put (ow (imm(Op, 0, 9, I))) G G2
+        ; constant 10 (masked(I, B)) G G3, ( B = 32 -> Op1 = 1795162143 ; Op1 = 3942645791 ), put (ow (rrr(Op1, 0, 9, 10))) G3 G2 ),
+        put (oc 0 L) G2 G4, compare_cases Cs1 B G4 G1
+    ; G1 = G ).
+private type table_of  list (pair int string) -> gen -> gen -> o.
+table_of Cs G G1 :- ( Cs = pr _ L :: Cs1 -> put (ob L) G G2, table_of Cs1 G2 G1 ; G1 = G ).
+
+-- one line; From: the block in which it stands
+private type line  map string (list phi) -> list tok -> string -> gen -> gen -> o.
+line Ph Ts From G G1 :-
+    ( G = gn _ _ _ _ 1 -> G1 = G
+    ; Ts = tl V :: _ :: Ts1 -> defined V Ts1 G G1
+    ; Ts = tw Op :: Us,
+        ( Op = "store" -> Us = tw T :: Us1, operand Us1 X (tp _ :: tw _ :: Us2), operand Us2 Y _, B = bits_of(T), address Y 10 N I G G2,
+            ( X = on 0 -> store_to B 31 N I G2 G1 ; into 9 B X 0 G2 G3, store_to B 9 N I G3 G1 )
+        ; Op = "br" ->
+            ( Us = [tw "label", tl L] -> jump Ph From L G G1
+            ; Us = _ :: Us3, operand Us3 X1 [tp _, tw _, tl L1, tp _, tw _, tl L2],
+              condition X1 C G G4, phis_of Ph L1 Ps1,
+              ( Ps1 = nil -> put (oc C L1) G4 G5, jump Ph From L2 G5 G1
+              ; L3 = concat [L1, " from ", From], put (oc C L3) G4 G6, jump Ph From L2 G6 (gn Vs Is F _ _), put (lb L3) (gn Vs Is F "" 0) G7, jump Ph From L1 G7 G1 ) )
+        ; Op = "ret" -> ( Us = [tw "void"] -> G8 = G ; Us = tw T1 :: Us4, operand Us4 X2 _, into 0 (bits_of(T1)) X2 0 G G8 ), leave G8 G9, put (ow 3596551104) G9 G10, dead G10 G1
+        ; Op = "call" -> call_code Us 0 G G1
+        ; Op = "switch" -> Us = tw T2 :: Us5, operand Us5 X3 (tp _ :: tw _ :: tl L4 :: tp _ :: Us6), switch_cases Us6 Cs, map (X5\ Y5\ ( X5 = pr Y5 Lc, phis_of Ph Lc nil )) Cs _, B2 = bits_of(T2), length Cs Nc, into 9 B2 X3 0 G G11,
+            ( Nc > 4, Nc < 4096, in_order Cs 0 ->
+                Tb = concat [From, " table"], put (ow (imm(4043309087, 0, 9, Nc))) G11 G12, put (oc 2 L4) G12 G13, put (od 10 Tb) G13 G14, put (ow (rrr(2332033024 + 2048, 10, 10, 9))) G14 G15,
+                put (ow (3592355840 + 320)) G15 G16, put (lb Tb) G16 G17, table_of Cs G17 G18, dead G18 G1
+            ; compare_cases Cs B2 G11 G19, jump Ph From L4 G19 G1 )
+        ; Op = "unreachable" -> dead G G1
+        ; wrong_line Ts, fail ) ).
+
+-- A label. A jump to it right before it goes away
+private type label  string -> gen -> gen -> o.
+label L (gn Vs Is F _ _) (gn Vs (lb L :: Is1) F "" 0) :-
+    ( Is = ob L :: Is2 -> Is1 = Is2 ; Is = ob M :: oc C L :: Is3 -> Is1 = oc (bit_xor(C, 1)) M :: Is3 ; Is1 = Is ).
+
+-- lines up to the } of a function; those with phi are looked at first
+private type phi_lines  list (list tok) -> string -> map string (list phi) -> map string (list phi) -> o.
+phi_lines Ls At A B :-
+    ( Ls = T :: Ls1 ->
+        ( T = [tw L, tp 58] -> phi_lines Ls1 L A B
+        ; T = tl V :: _ :: tw "phi" :: tw Ty :: Ts -> phi_operands Ts Xs, phis_of A At Ps, append Ps [ph V (bits_of(Ty)) Xs] Ps1, put_map At Ps1 A A1, phi_lines Ls1 At A1 B
+        ; phi_lines Ls1 At A B )
+    ; B = A ).
+private type phi_operands  list tok -> list (pair string opd) -> o.
+phi_operands Ts Xs :- ( Ts = tp 91 :: Ts1 -> operand Ts1 X (tp _ :: tl L :: tp _ :: Ts2), Xs = pr L X :: Xs1, phi_operands Ts2 Xs1 ; Ts = tp 44 :: Ts3 -> phi_operands Ts3 Xs ; Xs = nil ).
+private type lines  map string (list phi) -> list (list tok) -> string -> gen -> gen -> o.
+lines Ph Ls At G G1 :-
+    ( Ls = T :: Ls1 -> ( T = [tw L, tp 58] -> label L G G2, lines Ph Ls1 L G2 G1 ; T = nil -> lines Ph Ls1 At G G1 ; once (line Ph T At G G3), lines Ph Ls1 At G3 G1 ) ; G1 = G ).
+
+-- the parameters, from x0 on
+private type parameters  list tok -> int -> gen -> gen -> o.
+parameters Ts R G G1 :-
+    ( Ts = tw _ :: tl V :: Ts1 -> result V R G G2, parameters Ts1 (R + 1) G2 G1 ; Ts = tp 44 :: Ts2 -> parameters Ts2 R G G1 ; G1 = G ).
+
+-- function Head Lines Code: Head is what stands behind the name and (
+private type function_code  list tok -> list (list tok) -> list item -> o.
+function_code Head Ls Code :-
+    empty_map E, empty_map Ep, phi_lines Ls "" Ep Ph, parameters Head 0 (gn E nil 0 "" 0) G, lines Ph Ls "" G (gn _ Is F _ _),
+    Size = (F + 15) div 16 * 16, sink Size Ss, rev Is Is1, append (ow 2847898621 :: ow 2432697341 :: Ss) Is1 Code.      -- stp x29, x30, [sp, #-16]!; mov x29, sp
+private type sink  int -> list item -> o.                     -- sp = sp - N
+sink N Is :-
+    ( N = 0 -> Is = nil ; N < 4096 -> Is = [ow (imm(3506438144, 31, 31, N))]
+    ; Is = ow (imm(3510632448, 31, 31, N div 4096)) :: Is1, ( N mod 4096 = 0 -> Is1 = nil ; Is1 = [ow (imm(3506438144, 31, 31, N mod 4096))] ) ).
+
+-- ---------------------------------------------------------------------------
+-- Places. The code is a list of instructions; those with a global name wait until all functions have their place
+
+private func length_of  item -> int.                          -- in instructions
+length_of(I) = ( if I = lb _ then 0 else if I = oa _ _ _ then 2 else 1 ).
+private type label_places  list item -> int -> map string int -> map string int -> int -> o.
+label_places Is P A B P1 :- ( Is = I :: Is1 -> ( I = lb L -> put_map L P A A1 ; A1 = A ), label_places Is1 (P + length_of(I)) A1 B P1 ; B = A, P1 = P ).
+private func low_bits  int -> int -> int.                     -- N bits of a number that may be negative
+low_bits(I, N) = bit_and(I, shift_left(1, N) - 1).
+private type jumps_done  list item -> int -> map string int -> list item -> list item -> o.        -- in front of the code so far, the last one first
+jumps_done Is P Ls A B :-
+    ( Is = I :: Is1 ->
+        ( I = lb _ -> A1 = A
+        ; I = ob L -> label_at Ls L Q, A1 = ow (335544320 + low_bits(Q - P, 26)) :: A
+        ; I = oc C L1 -> label_at Ls L1 Q1, A1 = ow (1409286144 + low_bits(Q1 - P, 19) * 32 + C) :: A
+        ; I = od R L2 -> label_at Ls L2 Q2, D = 4 * (Q2 - P), A1 = ow (268435456 + (D mod 4) * 536870912 + low_bits(D div 4, 19) * 32 + R) :: A
+        ; A1 = I :: A ),
+        jumps_done Is1 (P + length_of(I)) Ls A1 B
+    ; B = A ).
+private type label_at  map string int -> string -> int -> o.
+label_at Ls L Q :- ( get_map L Ls Q -> true ; printf "error: edc_arm: no label %s\n" [s L], halt 1 ).
+
+-- A function in its place among the instructions of a text: its name, its code, and a line for each instruction in it that
+-- waits for the address of a global name
+private kind placed ::= fc string string string.
+-- what one piece of the text gives
+private kind found ::= fd (list data) (list placed).
+private type found_in  string -> found -> o.
+found_in T (fd Ds Fs) :-
+    Ls = lines_of T, filter (L\ ( string_index "@" L 0, not (string_index " = external global" L _, not (string_index "c\"" L _)) )) Ls Gs, map data_line Gs Ds, functions Ls Fs.
+private type functions  list string -> list placed -> o.
+functions Ls Fs :-
+    ( Ls = L :: Ls1 ->
+        ( string_index "define " L 0 -> behind_function Ls1 Ls2, alone (one_function L Ls1) F, Fs = F :: Fs1, functions Ls2 Fs1 ; functions Ls1 Fs )
+    ; Fs = nil ).
+private type one_function  string -> list string -> placed -> o.
+one_function L Ls (fc Name Code Waits) :-
+    tokens L 0 (size L) Ts, head_of Ts Name Head, body_lines Ls Body _, function_code Head Body Is,
+    empty_map E, label_places Is 0 E Lp _, jumps_done Is 0 Lp nil Is1, rev Is1 Is2, in_words Is2 0 Ws Rs, Code = words_to_string Ws, Waits = concat Rs.
+private type behind_function  list string -> list string -> o.
+behind_function (L :: Ls) Ls1 :- ( L = "}" -> Ls1 = Ls ; behind_function Ls Ls1 ).
+-- zeros stand where something waits
+private type in_words  list item -> int -> list int -> list string -> o.
+in_words Is I Ws Rs :-
+    ( Is = X :: Is1 ->
+        ( X = ow W -> Ws = W :: Ws1, Rs = Rs1
+        ; X = os Op N -> Ws = 0 :: Ws1, Rs = waits(I, ~ 1, Op, N) :: Rs1
+        ; X = oa R N1 O, Ws = 0 :: 0 :: Ws1, Rs = waits(I, R, O, N1) :: Rs1 ),
+        in_words Is1 (I + length_of(X)) Ws1 Rs1
+    ; Ws = nil, Rs = nil ).
+-- place, register (~1: a jump or a call), number, name
+private func waits  int -> int -> int -> string -> string.
+waits(I, R, A, N) = concat [int_to_string I, "\t", int_to_string R, "\t", int_to_string A, "\t", N, "\n"].
+private type head_of  list tok -> string -> list tok -> o.
+head_of (T :: Ts) N Hs :- ( T = tg N -> Ts = tp _ :: Hs ; head_of Ts N Hs ).
+private type body_lines  list string -> list (list tok) -> list string -> o.
+body_lines (L :: Ls) Ts Ls1 :- ( L = "}" -> Ts = nil, Ls1 = Ls ; tokens L 0 (size L) T, Ts = T :: Ts1, body_lines Ls Ts1 Ls1 ).
+
+private type function_places  list placed -> int -> map string int -> map string int -> o.
+function_places Ps At Fs Fs1 :- ( Ps = fc N C _ :: Ps1 -> put_map N At Fs Fs2, function_places Ps1 (At + size C) Fs2 Fs1 ; Fs1 = Fs ).
+-- The functions with all addresses. Ms: names that nobody has
+private kind finished ::= fi string (list string).
+private type all_finished  list placed -> int -> map string int -> list string -> list string -> list string -> o.
+all_finished Ps At Fs Cs Ms Ms1 :-
+    ( Ps = fc _ C W :: Ps1 ->
+        alone (X\ ( X = fi C1 Ms2, finished (lines_of W) C ((At - code_at) div 4) 0 Fs Ss Ms Ms2, C1 = concat Ss )) (fi C2 Ms3), Cs = C2 :: Cs1, all_finished Ps1 (At + size C) Fs Cs1 Ms3 Ms1
+    ; Cs = nil, Ms1 = Ms ).
+-- P: the number of the first instruction; what begins at From is not yet taken
+private type finished  list string -> string -> int -> int -> map string int -> list string -> list string -> list string -> o.
+finished Ls C P From Fs Ss Ms Ms1 :-
+    ( Ls = L :: Ls1, split "\t" L = [Ti, Tr, Ta, N] ->
+        string_to_int Ti I, string_to_int Tr R, string_to_int Ta A, global Fs N Q Ms Ms2,
+        ( R < 0 -> Ws = [A + low_bits((Q - code_at) div 4 - (P + I), 26)]
+        ; V = Q + A, Ws = [3531603968 + low_bits(V, 16) * 32 + R, 4068474880 + 2097152 + shift_right V 16 * 32 + R] ),
+        length Ws K, Ss = substring C (4 * From) (4 * (I - From)) :: words_to_string Ws :: Ss1, finished Ls1 C P (I + K) Fs Ss1 Ms2 Ms1
+    ; Ss = [substring C (4 * From) (size C - 4 * From)], Ms1 = Ms ).
+private type global  map string int -> string -> int -> list string -> list string -> o.
+global Fs N Q Ms Ms1 :- ( get_map N Fs Q -> Ms1 = Ms ; Q = code_at, ( memb N Ms -> Ms1 = Ms ; Ms1 = N :: Ms ) ).
+
+-- ---------------------------------------------------------------------------
+-- Data. Each global name begins at a place that 16 divides
+
+-- da Name Bytes Fields Text: numbers with their bits, or a text as it stands in c"..."
+private kind data ::= da string int (list (pair int opd)) string.
+
+private type data_line  string -> data -> o.
+data_line L (da Name Bytes Fs Text) :-
+    tokens L 0 (size L) (tg Name :: _ :: Ts), behind_kind Ts Us,
+    ( Us = tp 91 :: tw N :: _ :: tw _ :: tp 93 :: Vs ->
+        string_to_int N I,
+        ( Vs = tt T :: _ -> Text = T, Fs = nil, Bytes = I
+        ; Text = "", ( Vs = tw "zeroinitializer" :: _ -> repeated I Fs ; Vs = _ :: Vs1, fields Vs1 Fs ), bytes_of Fs 0 Bytes )
+    ; Text = "", ( Us = tp 123 :: Us1 -> up_to_brace Us1 (_ :: Us2), fields Us2 Fs ; fields Us Fs ), bytes_of Fs 0 Bytes ).
+private type behind_kind  list tok -> list tok -> o.
+behind_kind (T :: Ts) Us :- ( (T = tw "constant" ; T = tw "global") -> Us = Ts ; behind_kind Ts Us ).
+private type up_to_brace  list tok -> list tok -> o.          -- behind the }
+up_to_brace (T :: Ts) Us :- ( T = tp 125 -> Us = Ts ; up_to_brace Ts Us ).
+private type repeated  int -> list (pair int opd) -> o.
+repeated N Fs :- ( N > 0 -> Fs = pr 64 (on 0) :: Fs1, repeated (N - 1) Fs1 ; Fs = nil ).
+private type fields  list tok -> list (pair int opd) -> o.
+fields Ts Fs :-
+    ( Ts = tp 44 :: tw "align" :: _ -> Fs = nil ; Ts = tp 44 :: Ts1 -> fields Ts1 Fs
+    ; Ts = tw T :: Ts2 -> operand Ts2 X Ts3, Fs = pr (bits_of(T)) X :: Fs1, fields Ts3 Fs1 ; Fs = nil ).
+private type bytes_of  list (pair int opd) -> int -> int -> o.
+bytes_of Fs A N :- ( Fs = pr B _ :: Fs1 -> ( B = 32 -> A1 = A + 4 ; A1 = (A + 7) div 8 * 8 + 8 ), bytes_of Fs1 A1 N ; N = A ).
+
+private func rounded  int -> int -> int.                      -- up
+rounded(N, To) = (N + To - 1) div To * To.
+private type data_places  list data -> int -> map string int -> map string int -> int -> o.
+data_places Ds P A B P1 :- ( Ds = da N Bytes _ _ :: Ds1 -> put_map N P A A1, data_places Ds1 (P + rounded(Bytes, 16)) A1 B P1 ; B = A, P1 = P ).
+private type data_text  map string int -> data -> string -> o.
+data_text Fs (da _ Bytes Xs T) S :-
+    ( T = "" -> numbers Xs 0 Fs Ws, S0 = words_to_string Ws ; unescaped T 0 (size T) 0 Ps, S0 = concat Ps ), S = S0 ^ zero_text(rounded(Bytes, 16) - size S0).
+private type numbers  list (pair int opd) -> int -> map string int -> list int -> o.
+numbers Xs P Fs Ws :-
+    ( Xs = pr B X :: Xs1 ->
+        ( X = on I -> V = I ; X = og N O, ( get_map N Fs V0 -> V = V0 + O ; printf "error: edc_arm: no %s\n" [s N], halt 1 ) ),
+        ( B = 32 -> Ws = V :: Ws1, P1 = P + 1 ; ( P mod 2 = 1 -> Ws = 0 :: Ws2, P2 = P + 1 ; Ws = Ws2, P2 = P ), Ws2 = V :: shift_right V 32 :: Ws1, P1 = P2 + 2 ), numbers Xs1 P1 Fs Ws1
+    ; Ws = nil ).
+-- \XX stands for a byte; what begins at From is not yet taken
+private type unescaped  string -> int -> int -> int -> list string -> o.
+unescaped S I N From Ps :-
+    ( string_index_from "\\" S I J -> Ps = substring S From (J - From) :: substring (words_to_string [hex(upper_as_lower(S, J + 1), 0, 2, 0)]) 0 1 :: Ps1, unescaped S (J + 3) N (J + 3) Ps1 ; Ps = [substring S From (N - From)] ).
+private func upper_as_lower  string -> int -> string.
+upper_as_lower(S, I) = substring S I 2.
+private func zero_text  int -> string.
+zero_text(N) = ( if N =< 0 then "" else substring (words_to_string (zero_words((N + 3) div 4))) 0 N ).
+private func zero_words  int -> list int.
+zero_words(N) = ( if N > 0 then 0 :: zero_words(N - 1) else nil ).
+
+-- ---------------------------------------------------------------------------
+-- The file
+
+private func at32  string -> int -> int.                      -- 32 bits of a file
+at32(S, I) = byte_of(S, I) + 256 * byte_of(S, I + 1) + 65536 * byte_of(S, I + 2) + 16777216 * byte_of(S, I + 3).
+private func segment  int -> int -> int -> int -> list int.   -- of a program header: flags, place in the file, address, bytes
+segment(Fl, O, A, N) = [1, Fl, O, 0, A, 0, A, 0, N, 0, N, 0, 4096, 0].
+private func header_words  string -> int -> int -> list int.  -- numbers of 32 bits from I to J
+header_words(S, I, J) = ( if I < J then at32(S, I) :: header_words(S, I + 4, J) else nil ).
+
+-- the names of the runtime: a name and its address in each line
+private type runtime_names  list string -> map string int -> map string int -> o.
+runtime_names Ls A B :- ( Ls = L :: Ls1 -> ( split " " L = [N, T], string_to_int T I -> put_map N I A A1 ; A1 = A ), runtime_names Ls1 A1 B ; B = A ).
+
+-- arm_program Texts Runtime Names File: File is a program, from the LLVM text in pieces, the runtime and its names
+type arm_program  list string -> string -> string -> string -> o.
+arm_program Texts Rt Names File :-
+    map (T\ X\ alone (found_in T) X) Texts Xs, foldl (X\ A\ B\ ( X = fd Ds0 _, append A Ds0 B )) (shortened(Xs)) nil Ds, rev Xs Xr, foldl (X\ A\ B\ ( X = fd _ Fs0, append Fs0 A B )) Xr nil Ps,
+    Nl = lines_of Names, empty_map E, runtime_names Nl E M0, data_places Ds data_at M0 M1 De,
+    -- main is the first function: the runtime jumps to the first instruction, which is b main; then one that does nothing
+    All = fc "" (words_to_string [0, 3573751839]) (waits(0, ~ 1, 335544320, "main")) :: Ps, function_places All code_at M1 M2, all_finished All code_at M2 Cs nil Ms,
+    ( Ms = nil -> true ; map (X\ T\ T = missing_text(X)) Ms Ts, printf "error: the small runtime does not have what this program needs: %s\n" [s (join ", " Ts)], halt 1 ),
+    map (D\ S\ alone (data_text M2 D) S) Ds Dt, Data = concat Dt, Code = concat Cs,
+    Old = at32(Rt, 56) mod 65536, Base = rounded(size Rt, 4096), Dat = rounded(Base + size Code, 4096), Hd = 64 + 56 * Old,
+    ( Old =< 14 -> true ; print "error: the runtime has too many segments\n", halt 1 ),
+    append (header_words(Rt, 0, 40)) [0, 0, 0, 3670080, Old + 2, 0] H1, append H1 (header_words(Rt, 64, Hd)) H2,
+    append (segment(5, Base, code_at, size Code)) (segment(6, Dat, data_at, size Data)) H3, append H2 H3 H4, Head = words_to_string H4,
+    File = concat [Head, zero_text(4096 - size Head), substring Rt 4096 (size Rt - 4096), zero_text(Base - size Rt), Code, zero_text(Dat - Base - size Code), Data].
+private func missing_text  string -> string.
+missing_text(N) = ( if string_index "edoxa_" N 0 then substring N 6 (size N - 6) else N ).
+-- without the pieces that have no data
+private func shortened  list found -> list found.
+shortened(Xs) = ( if Xs = X :: Xs1 then (if X = fd nil _ then shortened(Xs1) else X :: shortened(Xs1)) else nil ).

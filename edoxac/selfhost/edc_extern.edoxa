@@ -1,0 +1,456 @@
+-- edc_extern: the glue of extern blocks.
+--
+--   extern c "math.h" link "m" { func hypot  real -> real -> real. }
+--
+-- gives a C++ file that includes math.h and defines the symbol of the predicate, which takes its arguments as terms:
+--
+--   extern "C" int32_t edoxa_x_m_0(edoxaTerm **a) { ... edoxa_x_m_0_n(...) ... }
+--
+-- Nobody here reads the header: the C++ compiler checks the call and the conversions (runtime/edoxa_extern.h), and
+-- #line makes it report mistakes at the declaration in the .edoxa file. extern rust and export rust give the text of a
+-- Rust module that must be called edoxa in its crate, and functions in LLVM between its numbers and terms.
+module edc_extern.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check.
+
+func text_of  tm -> string.
+text_of(X) = T :- ( X = st T _ -> true ; X = nu T _ -> true ; T = "" ).
+func texts_of  tm -> list string.
+texts_of(X) = Ts :- ( X = fu "::" [Y, X1] _ -> Ts = text_of(Y) :: texts_of(X1) ; Ts = nil ).
+private func number_of  tm -> int.
+number_of(X) = N :- ( string_to_int (text_of X) N -> true ; N = 0 ).
+type records  map string (list clause) -> string -> list clause -> o.        -- the first one first
+records Cs K L :- ( get_map K Cs L0 -> rev L0 L ; L = nil ).
+private type file_line  string -> string -> string -> o.
+file_line P F L :- rev (split ":" P) (L :: Rs), rev Rs Qs, F = join ":" Qs.
+private func folder  string -> string.
+folder(F) = D :- rev (split "/" F) (_ :: Rs), rev Rs Qs, ( Qs = nil -> D = "." ; D = join "/" Qs ).
+private func beside  string -> string -> string.
+beside(M, F) = ( if string_index "/" F 0 then F else folder(M) ^ "/" ^ F ).
+
+-- "..." in C and Rust
+private func quoted  string -> string.
+quoted(S) = "\"" ^ join "\\\"" (split "\"" (join "\\\\" (split "\\" S))) ^ "\"".
+private func str  int -> string.
+str(N) = int_to_string N.
+
+-- ---------------------------------------------------------------------------
+-- The code of a declaration: text, and $1, $2, ... Strings and characters of C stay as they are
+
+private kind piece ::= txt string | arg int | dots.
+
+private func char_at  string -> int -> string.
+char_at(S, I) = ( if (I >= 0, I < size S) then substring S I 1 else "" ).
+private type digit  string -> o.
+digit C :- not (C = ""), string_index C "0123456789" _.
+private type word_char  string -> o.
+word_char C :- byte_at C 0 B, ( (B >= 48, B =< 57 ; B >= 65, B =< 90 ; B >= 97, B =< 122 ; B = 95) -> true ).
+
+-- pieces Code Place Begin Pieces: the text from Begin to Place is not in a piece yet
+private type pieces  string -> int -> int -> list piece -> o.
+pieces S I B Ps :-
+    C = char_at(S, I),
+    ( C = "" -> Ps = [txt (substring S B (I - B))]
+    ; (C = "\"" ; C = "'", not (word_char (char_at(S, I - 1)))) -> behind_quote S (I + 1) C J, pieces S J B Ps
+    ; C = ".", substring S I 3 = "...", last_solid S (I - 1) ",", next_solid S (I + 3) ")" -> Ps = txt (substring S B (I - B)) :: dots :: Ps1, pieces S (I + 3) (I + 3) Ps1
+    ; C = "$", digit (char_at(S, I + 1)) -> number_at S (I + 1) 0 K J1, Ps = txt (substring S B (I - B)) :: arg K :: Ps2, pieces S J1 J1 Ps2
+    ; pieces S (I + 1) B Ps ).
+private type behind_quote  string -> int -> string -> int -> o.
+behind_quote S I Q J :- C = char_at(S, I), ( C = "" -> J = I ; C = Q -> J = I + 1 ; C = "\\" -> behind_quote S (I + 2) Q J ; behind_quote S (I + 1) Q J ).
+private type number_at  string -> int -> int -> int -> int -> o.
+number_at S I N0 N J :- C = char_at(S, I), ( digit C, string_to_int C D -> number_at S (I + 1) (min 100000 (N0 * 10 + D)) N J ; N = N0, J = I ).
+private type last_solid  string -> int -> string -> o.
+last_solid S I C :- X = char_at(S, I), ( (X = " " ; X = "\t") -> last_solid S (I - 1) C ; C = X ).
+private type next_solid  string -> int -> string -> o.
+next_solid S I C :- X = char_at(S, I), ( (X = " " ; X = "\t") -> next_solid S (I + 1) C ; C = X ).
+
+-- filled Pieces Arguments Code Used: fails if an argument does not exist; Used: the numbers of those that are named,
+-- with those that ', ...)' stands for
+private type filled  list piece -> list string -> string -> list int -> o.
+filled Ps As Code Used :-
+    length As N, foldl (P\ A\ B\ ( P = arg K -> K >= 1, K =< N, B = K :: A ; B = A )) Ps nil Ks, foldl (K\ A\ B\ B = max A K) Ks 0 Last,
+    filter (P\ P = dots) Ps Ds,
+    ( Ds = [_], Last < N -> behind Last As Rest, map (A\ B\ B = "edoxa_extern::vararg(" ^ A ^ ")") Rest Rs, Dots = join ", " Rs, from_to (Last + 1) N More, append Ks More Used
+    ; Dots = "...", Used = Ks ),
+    map (piece_text As Dots) Ps Ts, Code = concat Ts.
+private type piece_text  list string -> string -> piece -> string -> o.
+piece_text As Dots P T :- ( P = txt T -> true ; P = arg K -> nth K As T ; T = Dots ).
+private type from_to  int -> int -> list int -> o.
+from_to I N L :- ( I > N -> L = nil ; L = I :: L1, from_to (I + 1) N L1 ).
+
+-- the first argument of the code that is not in the list
+private type not_used  int -> int -> list int -> int -> o.
+not_used I N Used K :- I =< N, ( not (memb I Used) -> K = I ; not_used (I + 1) N Used K ).
+
+-- Does the code name W, and not as a part of a longer name?
+private type mentions  string -> string -> int -> o.
+mentions S W From :-
+    string_index_from W S From I, J = I + size W,
+    ( (not (word_char (char_at(S, I - 1))) ; not (word_char (char_at(W, 0)))), (not (word_char (char_at(S, J))) ; not (word_char (char_at(W, size W - 1)))) -> true
+    ; mentions S W (I + 1) ).
+
+-- Does the code only pass the argument K to functions of C, or ask for its size() and data()? Then it needs no
+-- std::string, which would copy the bytes
+private type viewed  list piece -> int -> int -> string -> o.
+viewed Ps K IsC Before :-
+    ( Ps = arg K1 :: Ps1, K1 = K ->
+        ( Ps1 = txt T :: _ -> true ; T = "" ),
+        ( (string_index ".size(" T 0 ; string_index ".data(" T 0) -> true
+        ; IsC = 1, last_solid Before (size Before - 1) B, memb B ["(", ","], next_solid T 0 A, memb A [")", ","] ),
+        viewed Ps1 K IsC ""
+    ; Ps = P :: Ps2 -> ( P = txt T2 -> viewed Ps2 K IsC T2 ; viewed Ps2 K IsC "" )
+    ; true ).
+
+-- ---------------------------------------------------------------------------
+-- How the values of a type go to C and back: the class of edoxa_extern.h, the type of C and what frees it (only for
+-- kinds of extern blocks), and the type in which a function f_n takes them
+
+private kind conversion ::= cv string string string string.
+
+private func free_class  string -> string -> string.
+free_class(M, N) = "edoxa_free_" ^ M ^ "_" ^ N.
+private type conversion_of  map string (list clause) -> ty -> conversion -> o.
+conversion_of Cs T C :-
+    ( T = tc "int" nil -> C = cv "edoxa_extern::AsInt" "" "" "int64_t "
+    ; T = tc "real" nil -> C = cv "edoxa_extern::AsReal" "" "" "double "
+    ; T = tc "string" nil -> C = cv "edoxa_extern::AsString" "" "" "edoxaTerm *"
+    ; T = tc N nil, get_map ("$kind " ^ N) Cs (cl M [Ct, Fr] _ _ :: _) ->
+        Ct1 = text_of Ct, Fr1 = text_of Fr,
+        ( Fr1 = "" -> As = "edoxa_extern::AsKind<" ^ Ct1 ^ ">" ; As = "edoxa_extern::AsOwned<" ^ Ct1 ^ ", " ^ free_class(M, N) ^ ">" ), C = cv As Ct1 Fr1 "edoxaTerm *"
+    ; C = cv "edoxa_extern::AsTerm" "" "" "edoxaTerm *" ).
+
+-- What an argument adds to the glue: ga Types Read Given Parameter Pass Place Unify Argument Wrapped Plain Name Number
+private kind part ::= ga string string string string string string string string string string string int.
+
+-- what a function needs to know: the clauses, the name, its symbol, the code, its pieces, 1 for C, the number of arguments
+private kind about ::= ab (map string (list clause)) string string string (list piece) int int string.
+
+private type in_out  string -> string -> string -> string -> string -> string -> string -> string -> o.
+in_out Native Mode A Term Header Pass Place Unify :-
+    ( Mode = "out" -> Header = Native ^ "*" ^ A, Pass = "&" ^ A, Place = concat ["  ", Native, A, "{};\n"], Unify = concat [" && edoxa_unify(", Term, ", edoxa_extern::term(", A, "))"]
+    ; Header = Native ^ A, Place = "", Unify = "",
+      ( Native = "int64_t " -> Pass = "edoxa_int_value(" ^ Term ^ ")" ; Native = "double " -> Pass = "edoxa_float_value(" ^ Term ^ ")" ; Pass = Term ) ).
+
+private type part_of  about -> int -> ty -> string -> part -> o.
+part_of X I T Mode Ga :-
+    X = ab Cs F Sym Code Ps IsC N P,
+    A = "edoxa_a" ^ str I, V = "edoxa_v" ^ str I, Xn = "edoxa_x" ^ str I, Term = "edoxa_t[" ^ str (I - 1) ^ "]", arrows T Us R,
+    ( I =< N, (Us = _ :: _ ; R = tc "o" nil) ->          -- a callback: a type without a state, and its closure for the time of the call
+        ( Mode = "out" -> fault P ("extern " ^ F ^ ": a callback must be an argument in mode in") ; true ),
+        in_out "edoxaTerm *" "in" A Term H Pa Pl Un, Name = concat ["edoxa_cb_", Sym, "_", str I],
+        map (U\ S\ ( conversion_of Cs U C0, C0 = cv S0 _ _ _, S = ", " ^ S0 )) Us Ss, ( R = tc "o" nil -> Res = "edoxa_extern::Goal" ; conversion_of Cs R (cv Res _ _ _) ),
+        Ga = ga (concat ["using ", Name, " = edoxa_extern::Callback<struct ", Name, "_tag, ", Res, concat Ss, ">;\n"]) (concat ["  ", Name, "::Frame ", V, "(", A, ");\n"]) "" H Pa Pl Un "" "" "" (Name ^ "{}") 0
+    ; conversion_of Cs T (cv As Ct Fr Native), in_out Native Mode A Term H1 Pa1 Pl1 Un1,
+      ( I > N -> Ga = ga "" "" "" H1 Pa1 Pl1 Un1 "" "" "" "" 0
+      ; ( Mode = "free", Fr = "" -> fault P ("extern " ^ F ^ ": the mode free is for a kind that says how it is freed (kind k = \"type *\" free \"f\".)") ; true ),
+        W0 = V,
+        ( Mode = "out" -> Rd = ["  edoxa_extern::Out<", As, "> ", V, ";\n"], W = W0, Nu = 0
+        ; not (Fr = "") ->
+            ( (Mode = "free" ; mentions Code Fr 0) -> Rd = ["  ", Ct, " ", V, " = ", As, "::from(", A, ", edoxa_c, true);\n"]
+            ; Rd = ["  ", Ct, " ", V, " = ", As, "::from(", A, ", edoxa_c);\n  edoxa_c.keep(", A, ");\n"] ), W = W0, Nu = 0
+        ; not (Ct = "") -> Rd = ["  ", Ct, " ", V, " = ", As, "::from(", A, ", edoxa_c);\n"], W = W0, Nu = 0
+        ; Native = "int64_t " -> Rd = ["  int64_t ", V, " = ", A, ";\n"], W = concat ["edoxa_extern::Int(", V, ", edoxa_c.fn)"], Nu = 1
+        ; Native = "double " -> Rd = ["  double ", V, " = ", A, ";\n"], W = concat ["edoxa_extern::Real(", V, ")"], Nu = 1
+        ; As = "edoxa_extern::AsTerm" -> Rd = ["  edoxa_extern::Term ", V, "{", A, "};\n"], W = W0, Nu = 0
+        ; seen_only Code Ps I IsC -> Rd = ["  edoxa_extern::View ", V, "(", A, ", edoxa_c.fn);\n"], W = W0, Nu = 0
+        ; Rd = ["  edoxa_extern::Str ", V, " = edoxa_extern::str(", A, ", edoxa_c.fn);\n"], W = W0, Nu = 0 ),
+        ( Mode = "out" -> Ou = concat [" && ", V, ".give(*", A, ", edoxa_c)"] ; Ou = "" ),
+        Ga = ga "" (concat Rd) Ou H1 Pa1 Pl1 Un1 ("const auto &" ^ Xn) W V Xn Nu ) ).
+private type seen_only  string -> list piece -> int -> int -> o.
+seen_only Code Ps I IsC :- ( string_index "$" Code _ -> ( IsC = 1, not (string_index "std::" Code _) -> C = 1 ; C = 0 ), viewed Ps I C "" ; IsC = 1 ).
+private type parts_from  about -> int -> list ty -> list string -> list part -> o.
+parts_from X I Ts Ms Gs :- ( Ts = T :: Ts1, Ms = M :: Ms1 -> part_of X I T M G, Gs = G :: Gs1, parts_from X (I + 1) Ts1 Ms1 Gs1 ; Gs = nil ).
+
+private func not_empty  list string -> list string.
+not_empty(L) = M :- filter (X\ not (X = "")) L M.
+
+private type at_lines  string -> string -> string -> o.       -- every line is reported as the declaration
+at_lines P Text Out :-
+    file_line P F L, Line = concat ["#line ", L, " ", quoted F, "\n"], map (X\ Y\ ( X = "" -> Y = "" ; Y = concat [Line, X, "\n"] )) (split "\n" Text) Ls, Out = concat Ls.
+
+private type glue  map string (list clause) -> int -> decl -> clause -> string -> o.
+glue Cs IsC (dc F _ So Ts0 R _ _ _ Sym) (cl Code [_, Ms0, _] _ P) Out :-
+    ( So = fn -> append Ts0 [R] Ts ; Ts = Ts0 ), length Ts0 N, texts_of Ms0 = Ms, length Ms Nm, length Ts Nt,
+    ( Nm = Nt -> true ; fault P ("extern " ^ F ^ ": " ^ str Nm ^ " modes for " ^ str Nt ^ " arguments") ),
+    pieces Code 0 0 Ps, parts_from (ab Cs F Sym Code Ps IsC N P) 1 Ts Ms Gs,
+    map (G\ S\ G = ga S _ _ _ _ _ _ _ _ _ _ _) Gs Types, map (G\ S\ G = ga _ S _ _ _ _ _ _ _ _ _ _) Gs Reads, map (G\ S\ G = ga _ _ S _ _ _ _ _ _ _ _ _) Gs Outs,
+    map (G\ S\ G = ga _ _ _ S _ _ _ _ _ _ _ _) Gs Heads, map (G\ S\ G = ga _ _ _ _ S _ _ _ _ _ _ _) Gs Passes, map (G\ S\ G = ga _ _ _ _ _ S _ _ _ _ _ _) Gs Places,
+    map (G\ S\ G = ga _ _ _ _ _ _ S _ _ _ _ _) Gs Unifies, map (G\ S\ G = ga _ _ _ _ _ _ _ S _ _ _ _) Gs Params0, map (G\ S\ G = ga _ _ _ _ _ _ _ _ S _ _ _) Gs Wrapped0,
+    map (G\ S\ G = ga _ _ _ _ _ _ _ _ _ S _ _) Gs Plain0, map (G\ S\ G = ga _ _ _ _ _ _ _ _ _ _ S _) Gs Args0, map (G\ S\ G = ga _ _ _ _ _ _ _ _ _ _ _ S) Gs Nums,
+    Args = not_empty Args0, Params = join ", " (not_empty Params0), Wrapped = join ", " (not_empty Wrapped0), Plain = join ", " (not_empty Plain0),
+    ( filled Ps Args Code1 Used -> true ; fault P ("extern " ^ F ^ ": the C code names an argument that does not exist: " ^ Code) ),
+    ( Used = _ :: _ -> ( not_used 1 N Used K -> fault P ("extern " ^ F ^ ": the C code does not use $" ^ str K) ; Code2 = Code1 )
+    ; N > 0 -> Code2 = concat [Code1, "(", join ", " Args, ")"]
+    ; not (Code1 = ""), char_at(Code1, size Code1 - 1) = ")" -> Code2 = Code1
+    ; So = fn -> Code2 = concat ["edoxa_extern::valueOrCall(", Code1, ")"]
+    ; Code2 = Code1 ^ "()" ),
+    Text0 = concat [concat Types, "extern \"C\" int32_t ", Sym, "_n(", join ", " Heads, ") {\n  edoxa_extern::Call edoxa_c(", quoted F, ");\n", concat Reads,
+                    "  auto edoxa_call_ = [&](", Params, ") -> auto {\n    return ", Code2, ";\n  };\n"],
+    ( So = fn -> conversion_of Cs R (cv As _ _ _) ; As = "" ),
+    finish So As (str (N + 1)) (concat Outs) ("edoxa_call_(" ^ Wrapped ^ ")") End1, finish So As (str (N + 1)) (concat Outs) ("edoxa_call_(" ^ Plain ^ ")") End2,
+    ( string_index "](" Code2 _ -> Text1 = End1          -- an expression with a lambda cannot be tried out with decltype
+    ; memb 1 Nums ->
+        Text1 = concat ["  auto edoxa_fits_ = [&](", Params, ") -> decltype((void)(", Code2, ")) {};\n  return [&](auto &edoxa_call_, auto &edoxa_fits_) -> int32_t {\n    if constexpr (requires { edoxa_fits_(", Wrapped, "); }) {\n  ",
+                        End1, "    } else {\n  ", End2, "    }\n  }(edoxa_call_, edoxa_fits_);\n"]
+    ; Text1 = End2 ),
+    at_lines P (concat [Text0, Text1, "}\nextern \"C\" int32_t ", Sym, "(edoxaTerm **edoxa_t) {\n  (void)edoxa_t;\n", concat Places, "  return ", Sym, "_n(", join ", " Passes, ")", concat Unifies, ";\n}\n"]) Out.
+private type finish  sort -> string -> string -> string -> string -> string -> o.
+finish So As N Outs Call S :-
+    ( So = fn -> X = ["      return ", As, "::to(", Call, ", edoxa_c, *edoxa_a", N, ");\n"] ; X = ["      return edoxa_extern::succeeds([&]() -> decltype(auto) { return ", Call, "; })", Outs, ";\n"] ),
+    S = concat ["    return edoxa_extern::guard(edoxa_c.fn, [&] {\n", concat X, "    });\n"].
+
+-- the function that frees the pointers of a kind
+private type free_glue  map string (list clause) -> string -> string -> o.
+free_glue Cs N Out :-
+    get_map ("$kind " ^ N) Cs (cl M [Ct, Fr] _ P :: _), Code = text_of Fr,
+    ( Code = "" -> Out = ""
+    ; pieces Code 0 0 Ps, ( filled Ps ["edoxa_p"] C1 Used -> true ; fault P ("kind " ^ N ^ ": the code that frees it has one argument, $1") ),
+      ( Used = nil -> C2 = C1 ^ "(edoxa_p)" ; C2 = C1 ),
+      at_lines P (concat ["struct ", free_class(M, N), " {\n  static constexpr const char *kind = ", quoted N, ";\n  static void free(", text_of Ct, " edoxa_p) { (void)(", C2, "); }\n};\n"]) Out ).
+
+-- the declaration of each function that a block gives
+private type given_by  map string (list decl) -> map string (list clause) -> list (pair decl clause) -> o.
+given_by Ds Cs Gs :-
+    map_values Ds Ls, foldl (L\ A\ B\ foldl (one_given Cs) L A B) Ls nil Gs0, sort_unique Gs0 Gs1, map (X\ Y\ X = pr _ Y) Gs1 Gs.
+private type one_given  map string (list clause) -> decl -> list (pair int (pair decl clause)) -> list (pair int (pair decl clause)) -> o.
+one_given Cs D A B :-                                 -- with the number of the declaration, which is the last part of its identity
+    ( D = dc _ Id _ _ _ _ _ _ Sym, not (Sym = ""), get_map ("$calls " ^ Sym) Cs (C :: _) -> rev (split "." Id) (X :: _), string_to_int X N, B = pr N (pr D C) :: A ; B = A ).
+
+private type language  list clause -> clause -> string -> o.
+language Bs (cl _ [I, _, _] _ _) L :- nth (number_of I + 1) Bs (cl _ (X :: _) _ _), L = text_of X.
+
+-- cpp_glue Declarations Clauses Text Arguments: Text is the C++ file, "" if there is nothing for it; Arguments are for
+-- the compiler and the linker
+type cpp_glue  map string (list decl) -> map string (list clause) -> string -> list string -> o.
+cpp_glue Ds Cs Text Args :-
+    records Cs "$blocks" Bs, filter (B\ ( B = cl _ (L :: _) _ _, not (text_of L = "rust") )) Bs Bs1, given_by Ds Cs Gs,
+    filter (G\ ( G = pr _ C, language Bs C Lg, not (Lg = "rust") )) Gs Gs1,
+    map (G\ S\ ( G = pr D C, language Bs C Lg, ( Lg = "c" -> IsC = 1 ; IsC = 0 ), glue Cs IsC D C S )) Gs1 Ss,
+    map (included "c") Bs1 Ic, map (included "cpp") Bs1 Ip, records Cs "$kinds" Ks, map (K\ S\ ( K = cl N _ _ _, free_glue Cs N S )) Ks Fs,
+    foldl (B\ A\ R\ ( B = cl _ [_, _, Ls, So] _ P, file_line P F _, map (library_argument F) (texts_of Ls) As1, map (X\ Y\ Y = beside(F, X)) (texts_of So) As2, append A As1 A1, append A1 As2 R )) Bs nil Args0,
+    foldl (B\ A\ R\ ( B = cl _ _ _ P, file_line P F _, X = "-I" ^ folder F, ( memb X A -> R = A ; R = X :: A ) )) Bs1 nil Dirs, remove_dups Args0 Args1, append Dirs Args1 Args,
+    C0 = concat Ic, P0 = concat Ip, B0 = concat Ss,
+    ( C0 = "", P0 = "", B0 = "" -> Text = ""
+    ; ( C0 = "" -> Std = "", C1 = ""
+      ; map (X\ Y\ Y = concat ["#include <", X, ">\n"]) ["cassert", "cctype", "cerrno", "cfenv", "cfloat", "cinttypes", "climits", "clocale", "cmath", "csetjmp", "csignal", "cstdarg", "cstddef", "cstdint", "cstdio", "cstdlib", "cstring", "ctime", "cwchar", "cwctype"] Hs,
+        Std = concat Hs, C1 = concat ["extern \"C\" {\n", C0, "}\n"] ),
+      Text = concat ["// Written by edc for the extern blocks of the program\n#include <edoxa_extern.h>\n", Std, P0, C1,
+                     "#line 1 \"edoxa extern glue\"\n#pragma GCC diagnostic error \"-Wfloat-conversion\"\n#pragma GCC diagnostic error \"-Wformat\"\n#ifdef __clang__\n#pragma GCC diagnostic error \"-Wshorten-64-to-32\"\n#endif\n\n", concat Fs, B0] ).
+private type included  string -> clause -> string -> o.
+included W (cl _ [L, Hs, _, _] _ P) S :-
+    ( text_of L = W -> file_line P F N, map (H\ X\ X = concat ["#line ", N, " ", quoted F, "\n#include ", quoted H, "\n"]) (texts_of Hs) Xs, S = concat Xs ; S = "" ).
+private type library_argument  string -> string -> string -> o.        -- a name for -l, or a file beside the module
+library_argument F L X :- ( string_index "/" L _ -> X = beside(F, L) ; X = "-l" ^ L ).
+
+-- ---------------------------------------------------------------------------
+-- Rust
+
+private func rust_head  string.
+rust_head = "// Written by edoxac from the blocks extern rust and export rust: changes are lost.
+// This is the module `edoxa` of a crate. It needs only `core`.
+#![allow(dead_code, unused_imports, unused_parens, unused_braces, unused_unsafe, clippy::all)]
+
+/// What an int (S = i64) or a real (S = f64) of Edoxa can be given as
+#[diagnostic::on_unimplemented(message = \"a Rust function called from Edoxa takes numbers, not `{Self}`\", label = \"an int goes to an integer type, a real to f64\")]
+pub trait EdoxaArgument<S>: Sized {
+    fn edoxa_from(value: S) -> Option<Self>;
+}
+/// What can be given to Edoxa as an int (S = i64) or a real (S = f64)
+#[diagnostic::on_unimplemented(message = \"a Rust function called from Edoxa gives numbers, not `{Self}`\", label = \"an int comes from an integer type, a real from f64 or f32\")]
+pub trait EdoxaResult<S>: Sized {
+    fn edoxa_to(self) -> Option<S>;
+}
+macro_rules! edoxa_integers {
+    ($($t:ty)*) => { $(
+        impl EdoxaArgument<i64> for $t {
+            #[inline(always)]
+            fn edoxa_from(value: i64) -> Option<Self> { value.try_into().ok() }
+        }
+        impl EdoxaResult<i64> for $t {
+            #[inline(always)]
+            fn edoxa_to(self) -> Option<i64> { self.try_into().ok() }
+        }
+    )* };
+}
+edoxa_integers!(i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize);
+impl EdoxaArgument<f64> for f64 {
+    #[inline(always)]
+    fn edoxa_from(value: f64) -> Option<Self> { Some(value) }
+}
+impl EdoxaResult<f64> for f64 {
+    #[inline(always)]
+    fn edoxa_to(self) -> Option<f64> { Some(self) }
+}
+impl EdoxaResult<f64> for f32 {
+    #[inline(always)]
+    fn edoxa_to(self) -> Option<f64> { Some(self as f64) }
+}
+#[inline(always)]
+fn edoxa_arg<S, T: EdoxaArgument<S>>(value: S, what: &'static str) -> T {
+    T::edoxa_from(value).expect(what)
+}
+#[inline(always)]
+fn edoxa_res<S, T: EdoxaResult<S>>(value: T, what: &'static str) -> S {
+    value.edoxa_to().expect(what)
+}
+".
+
+-- a name of Edoxa in Rust; fails if it cannot be one
+private type rust_name  string -> string -> o.
+rust_name N R :-
+    not (N = ""), not (memb N ["self", "super", "crate", "_"]), not (digit (char_at(N, 0))), all_word N 0,
+    ( memb N ["abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in",
+              "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "static", "struct", "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use",
+              "virtual", "where", "while", "yield"] -> R = "r#" ^ N ; R = N ).
+private type all_word  string -> int -> o.
+all_word S I :- ( I >= size S -> true ; word_char (char_at(S, I)), all_word S (I + 1) ).
+
+private func every_type  decl -> list ty.
+every_type(dc _ _ So Ts R _ _ _ _) = Us :- ( So = fn -> append Ts [R] Us ; Us = Ts ).
+private type rust_types  decl -> string -> list string -> o.
+rust_types D P Ts :-
+    D = dc F _ _ _ _ _ _ _ _,
+    map (T\ S\ ( T = tc "int" nil -> S = "i64" ; T = tc "real" nil -> S = "f64" ; fault P (concat [F, ": Rust gets and gives int and real, not ", show_type T]) )) (every_type D) Ts.
+private func tuple  list string -> string.
+tuple(Xs) = ( if Xs = [X] then X else concat ["(", join ", " Xs, ")"] ).
+
+-- numbered I List: pairs with the numbers from I on
+private type numbered  int -> list A -> list (pair int A) -> o.
+numbered I L M :- ( L = X :: L1 -> M = pr I X :: M1, numbered (I + 1) L1 M1 ; M = nil ).
+
+-- The function that Edoxa calls. Path: of the file of the block
+private type rust_called  string -> decl -> clause -> string -> o.
+rust_called Path D (cl Code [_, Ms0, D0] _ P) Out :-
+    D = dc F _ _ _ _ _ _ _ Sym, rust_types D P Ts, Ms = texts_of Ms0, length Ts N, length Ms Nm,
+    ( Nm = N -> true ; fault P (concat [F, ": ", str Nm, " modes for ", str N, " arguments"]) ),
+    ( rust_name F _ -> true ; fault P (F ^ ": what Rust implements needs a name without '") ),
+    numbered 1 Ms Ns, numbered 1 Ts Nt, map (X\ Y\ ( X = pr I T, nth I Ms M, ( M = "out" -> Y = concat ["edoxa_a", str I, ": *mut ", T] ; Y = concat ["edoxa_a", str I, ": ", T] ) )) Nt Params,
+    filter (X\ X = pr _ "out") Ns Os, filter (X\ not (X = pr _ "out")) Ns Is, map (X\ Y\ X = pr Y _) Os Oi, map (X\ Y\ X = pr Y _) Is Ii,
+    map (I\ Y\ Y = "edoxa_r" ^ str I) Oi Results, numbered 1 Oi Nr,
+    map (X\ Y\ ( X = pr J I, Y = concat ["unsafe { *edoxa_a", str I, " = edoxa_res(edoxa_r", str I, ", ", quoted (concat [F, ": result ", str J, " is out of the range of its type"]), ") }; "] )) Nr Stores,
+    map (I\ Y\ Y = concat ["edoxa_arg(edoxa_a", str I, ", ", quoted (concat [F, ": argument ", str I, " is out of the range of its type"]), ")"]) Ii Checked,
+    ( string_index "$" Code _ ->
+        pieces Code 0 0 Ps, map (X\ Y\ ( X = pr I _, Y = "edoxa_a" ^ str I )) Ns Places,
+        ( filled Ps Places C Used -> true ; fault P (concat [F, ": the Rust code names an argument that does not exist: ", Code]) ),
+        ( filter (I\ memb I Oi) Used (I1 :: _) -> fault P (concat [F, ": $", str I1, " is a result: the Rust code returns it"]) ; true ),
+        ( filter (I\ not (memb I Used)) Ii (I2 :: _) -> fault P (concat [F, ": the Rust code does not use $", str I2]) ; true )
+    ; ( all_word Code 0 -> ( rust_name Code Cr -> C0 = Path ^ Cr ; fault P (concat [F, ": needs the name of a function of Rust, not '", Code, "'"]) ) ; C0 = Code ),
+      ( Checked = nil, char_at(C0, size C0 - 1) = ")" -> C = C0 ; C = concat [C0, "(", join ", " Checked, ")"] ) ),
+    R = tuple Results,
+    ( text_of D0 = "det" -> Body = ["let ", R, " = ", C, "; ", concat Stores, "1"]
+    ; Results = nil -> Body = ["let edoxa_ok: bool = ", C, "; edoxa_ok as i32"]
+    ; Body = ["if let Some(", R, ") = ", C, " { ", concat Stores, "1 } else { 0 }"] ),
+    Out = concat ["    // ", F, ", ", P, "\n    #[unsafe(no_mangle)]\n    unsafe extern \"C\" fn ", Sym, "_n(", join ", " Params, ") -> i32 {\n        ", concat Body, "\n    }\n"].
+
+-- block_files Block Files: the modules of Rust that a block names, and their files
+private type block_files  clause -> list (pair string string) -> o.
+block_files (cl _ [_, Hs, _, _] _ P) Fs :-
+    file_line P M _,
+    map (H\ X\ ( rev (split "/" H) (Last :: _), J = size Last - 3,
+                 ( J > 0, substring Last J 3 = ".rs", Stem = substring Last 0 J, rust_name Stem Stem, not (Stem = "edoxa") -> X = pr Stem (absolute(beside(M, H)))
+                 ; fault P (concat ["extern rust: '", H, "' must be a file whose name is that of a Rust module, as policy.rs, and not edoxa.rs"]) ) )) (texts_of Hs) Fs.
+func absolute  string -> string.
+absolute(F) = ( if string_index "/" F 0 then F else Dir ^ "/" ^ F ) :- cwd Dir.
+
+private type rust_block  list (pair decl clause) -> pair int clause -> string -> o.
+rust_block Gs (pr I B) Out :-
+    B = cl M (L :: _) _ _, J = I - 1,
+    ( text_of L = "rust" ->
+        block_files B Fs, map (X\ Y\ ( X = pr N _, Y = concat ["    use crate::", N, "::*;\n"] )) Fs Us,
+        ( Us = nil -> Uses = "    use crate::*;\n" ; Uses = concat Us ), ( Fs = [pr N1 _] -> Path = concat ["crate::", N1, "::"] ; Fs = nil -> Path = "crate::" ; Path = "" ),
+        filter (G\ ( G = pr _ (cl _ (K :: _) _ _), number_of K = J )) Gs Gs1, map (G\ S\ ( G = pr D C, rust_called Path D C S )) Gs1 Ss,
+        Out = concat ["\nmod edoxa_", M, "_", str J, " {\n    use super::{edoxa_arg, edoxa_res};\n", Uses, concat Ss, "}\n"]
+    ; Out = "" ).
+
+-- exports Declarations Clauses Exports: what Rust may call
+type exports  map string (list decl) -> map string (list clause) -> list (pair decl clause) -> o.
+exports Ds Cs Es :-
+    records Cs "$exports" Rs,
+    map (R\ E\ ( R = cl F [_, _, Nx, Kx, Mx] _ _, ( text_of Kx = "func" -> So = fn ; So = pred ), M = text_of Mx, N = number_of Nx,
+                 get_map F Ds L, filter (D\ ( D = dc _ _ So1 Ts _ M1 _ _ _, So1 = So, M1 = M, length Ts N )) L (D1 :: _), E = pr D1 R )) Rs Es.
+func export_symbol  decl -> string.
+export_symbol(D) = concat ["edoxa_export_", M, "_", F, "_", str N] :- D = dc F _ _ _ _ M _ _ _, length (every_type D) N.
+
+-- The function that calls Edoxa
+private type rust_exported  pair decl clause -> string -> o.
+rust_exported (pr D (cl F [Ms0, D0, _, _, _] _ P)) Out :-
+    ( rust_name F Name, not (Name = "start"), not (string_index "edoxa_" Name 0) -> true ; fault P (F ^ ": a function of Rust cannot have this name here: export it by another one") ),
+    rust_types D P Ts, Ms = texts_of Ms0, numbered 1 Ts Ns, Sym = export_symbol D, Det = text_of D0,
+    map (X\ Y\ ( X = pr I T, nth I Ms M, ( M = "out" -> Y = concat ["a", str I, ": *mut ", T] ; Y = concat ["a", str I, ": ", T] ) )) Ns Outside,
+    map (X\ Y\ ( X = pr I _, nth I Ms M, ( M = "out" -> Y = "&mut a" ^ str I ; Y = "a" ^ str I ) )) Ns Args,
+    filter (X\ ( X = pr I _, nth I Ms "out" )) Ns Os, filter (X\ ( X = pr I _, not (nth I Ms "out") )) Ns Is,
+    map (X\ Y\ ( X = pr I T, Y = concat ["a", str I, ": ", T] )) Is Params, map (X\ Y\ ( X = pr I T, Y = concat ["    let mut a", str I, ": ", T, " = Default::default();\n"] )) Os Places,
+    map (X\ Y\ ( X = pr I _, Y = "a" ^ str I )) Os Results, map (X\ Y\ X = pr _ Y) Os Gives, R = tuple Results,
+    ( Det = "det" -> ( Os = nil -> Type = "", End = "" ; Type = " -> " ^ tuple Gives, End = concat ["    ", R, "\n"] ), Found = "", Test = ""
+    ; Found = "let found = ", Test = " != 0", ( Os = nil -> Type = " -> bool", End = "    found\n" ; Type = concat [" -> Option<", tuple Gives, ">"], End = concat ["    if found { Some(", R, ") } else { None }\n"] ) ),
+    Out = concat ["\nunsafe extern \"C\" {\n    fn ", Sym, "(", join ", " Outside, ") -> i32;\n}\n/// `", F, "`, ", P, "\npub fn ", Name, "(", join ", " Params, ")", Type, " {\n", concat Places,
+                  "    // SAFETY: edoxac has made this function with these types\n    ", Found, "unsafe { ", Sym, "(", join ", " Args, ") }", Test, ";\n", End, "}\n"].
+private type exported_once  list (pair decl clause) -> list (pair string string) -> o.
+exported_once Es Seen :-
+    ( Es = pr _ (cl F _ _ P) :: Es1 -> ( memb (pr F Q) Seen -> fault P (concat [F, ": exported to Rust twice, here and at ", Q]) ; exported_once Es1 (pr F P :: Seen) ) ; true ).
+
+-- rust_glue Main HasMain Declarations Clauses Exports Module Root: the texts of the module edoxa and of a crate with the files
+-- of the blocks, each "" if the program has no use for it
+type rust_glue  string -> int -> map string (list decl) -> map string (list clause) -> list (pair decl clause) -> string -> string -> o.
+rust_glue Main HasMain Ds Cs Es Text Root :-
+    records Cs "$blocks" Bs, filter (B\ ( B = cl _ (L :: _) _ _, text_of L = "rust" )) Bs Rs,
+    ( Rs = nil, Es = nil -> Text = "", Root = ""
+    ; given_by Ds Cs Gs, numbered 1 Bs Bn, map (rust_block Gs) Bn Ss, exported_once Es nil, map rust_exported Es Xs,
+      ( HasMain = 1 -> Start = ""
+      ; Start = concat ["\nunsafe extern \"C\" {\n    fn edoxa_start_", Main, "();\n}\n/// Call this once, after the runtime of Edoxa is ready and before any other function here\npub fn start() {\n    // SAFETY: it only tells the runtime the names of the constructors\n    unsafe { edoxa_start_", Main, "() }\n}\n"] ),
+      Text = concat [rust_head, concat Ss, concat Xs, Start],
+      ( Rs = nil -> Root = ""
+      ; foldl (B\ A\ Z\ ( block_files B Fs, B = cl _ _ _ P, foldl (add_file P) Fs A Z )) Rs nil Files, sort_unique Files Files1,
+        map (X\ Y\ ( X = pr N F, Y = concat ["#[path = ", quoted F, "]\npub mod ", N, ";\n"] )) Files1 Ms, Root = concat ["// Written by edc: the crate of the extern rust blocks\n", concat Ms] ) ).
+private type add_file  string -> pair string string -> list (pair string string) -> list (pair string string) -> o.
+add_file P X A B :- X = pr N F, ( memb (pr N F1) A -> ( F1 = F -> B = A ; fault P ("extern rust: two files have the name of the Rust module " ^ N) ) ; B = X :: A ).
+
+-- ---------------------------------------------------------------------------
+-- In LLVM: the functions between the numbers of Rust and terms
+
+private func number_type  ty -> string.
+number_type(T) = ( if T = tc "int" nil then "i64" else "double" ).
+private func maker  ty -> string.
+maker(T) = ( if T = tc "int" nil then "edoxa_int" else "edoxa_float" ).
+
+-- the function that takes terms, for one of Rust that takes numbers
+type called_rust  map string (list decl) -> map string (list clause) -> list string -> list string -> o.     -- for those with these symbols
+called_rust Ds Cs Syms Xs :-
+    given_by Ds Cs Gs, filter (G\ ( G = pr (dc _ _ _ _ _ _ _ _ Sym) _, memb Sym Syms )) Gs Gs1, map (G\ X\ ( G = pr D _, with_terms Cs D X )) Gs1 Xs.
+private type with_terms  map string (list clause) -> decl -> string -> o.
+with_terms Cs D Out :-
+    D = dc _ _ _ _ _ _ _ _ Sym, get_map ("$calls " ^ Sym) Cs (cl _ [_, Ms0, _] _ P :: _), rust_types D P _, every_type D = Ts, Ms = texts_of Ms0, numbered 0 Ts Ns,
+    map (X\ Y\ ( X = pr I T, nth (I + 1) Ms M, ( M = "out" -> Y = "ptr" ; Y = number_type T ) )) Ns Us,
+    map (X\ Y\ ( X = pr I T, nth (I + 1) Ms M, N = str I, U = number_type T, Get = concat ["  %p", N, " = getelementptr ptr, ptr %a, i64 ", N, "\n  %t", N, " = load ptr, ptr %p", N, "\n"],
+                 ( M = "out" -> Y = concat [Get, "  %v", N, " = alloca ", U, "\n"]
+                 ; Y = concat [Get, "  %d", N, " = call ptr @deref(ptr %t", N, ")\n  %q", N, " = getelementptr i8, ptr %d", N, ", i64 16\n  %v", N, " = load ", U, ", ptr %q", N, "\n"] ) )) Ns Gets,
+    map (X\ Y\ ( X = pr I _, nth (I + 1) Us U, Y = concat [U, " %v", str I] )) Ns Args,
+    filter (X\ ( X = pr I _, nth (I + 1) Ms "out" )) Ns Os,
+    map (X\ Y\ ( X = pr I T, N = str I, U = number_type T,
+                 Y = concat ["  br i1 %b, label %do", N, ", label %skip", N, "\ndo", N, ":\n  %w", N, " = load ", U, ", ptr %v", N, "\n  %m", N, " = call ptr @", maker T, "(", U, " %w", N, ")\n  %u", N, " = call i32 @edoxa_unify(ptr %t", N, ", ptr %m", N,
+                             ")\n  br label %skip", N, "\nskip", N, ":\n  %z", N, " = phi i32 [ 0, %", entry_of(I, Os), " ], [ %u", N, ", %do", N, " ]\n"] )) Os Gives,
+    both_all Os "%r" 0 Ands Last,
+    Out = concat ["declare i32 @", Sym, "_n(", join ", " Us, ")\ndefine internal i32 @", Sym, "(ptr %a) {\nentry:\n", concat Gets, "  %r = call i32 @", Sym, "_n(", join ", " Args, ")\n  %b = icmp ne i32 %r, 0\n", concat Gives, concat Ands, "  ret i32 ", Last, "\n}\n"].
+-- the block from which the test for argument I comes
+private func entry_of  int -> list (pair int ty) -> string.
+entry_of(I, Os) = B :- ( Os = pr J _ :: pr K T :: Os1 -> ( I = J -> B = "entry" ; I = K -> B = "skip" ^ str J ; B = entry_of(I, pr K T :: Os1) ) ; B = "entry" ).
+private type both_all  list (pair int ty) -> string -> int -> list string -> string -> o.
+both_all Os R I Ls Last :-
+    ( Os = pr J _ :: Os1 ->
+        Ls = concat ["  %x", str I, " = icmp ne i32 ", R, ", 0\n  %y", str I, " = icmp ne i32 %z", str J, ", 0\n  %e", str I, " = and i1 %x", str I, ", %y", str I, "\n  %o", str I, " = zext i1 %e", str I, " to i32\n"] :: Ls1,
+        both_all Os1 ("%o" ^ str I) (I + 1) Ls1 Last
+    ; Ls = nil, Last = R ).
+
+-- the function that Rust calls: it makes terms, runs the procedure Id to its first solution and reads the results
+type exported_text  pair decl clause -> string -> o.
+exported_text (pr D (cl _ [Ms0, D0, _, _, _] _ _)) Out :-
+    D = dc _ Id _ _ _ _ _ _ _, every_type D = Ts, Ms = texts_of Ms0, numbered 0 Ts Ns, length Ts Ar,
+    map (X\ Y\ ( X = pr I T, nth (I + 1) Ms M, ( M = "out" -> U = "ptr" ; U = number_type T ), Y = concat [U, " %a", str I] )) Ns Params,
+    map (X\ Y\ ( X = pr I T, nth (I + 1) Ms M, N = str I,
+                 ( M = "out" -> V = "edoxa_var()" ; V = concat [maker T, "(", number_type T, " %a", N, ")"] ),
+                 Y = concat ["  %t", N, " = call ptr @", V, "\n  %p", N, " = getelementptr ptr, ptr %s, i64 ", N, "\n  store ptr %t", N, ", ptr %p", N, "\n"] )) Ns Sets,
+    filter (X\ ( X = pr I _, nth (I + 1) Ms "out" )) Ns Os,
+    map (X\ Y\ ( X = pr I T, N = str I, U = number_type T,
+                 Y = concat ["  %d", N, " = call ptr @deref(ptr %t", N, ")\n  %q", N, " = getelementptr i8, ptr %d", N, ", i64 16\n  %v", N, " = load ", U, ", ptr %q", N, "\n  store ", U, " %v", N, ", ptr %a", N, "\n"] )) Os Gives,
+    ( text_of D0 = "det" -> No = "  call void @llvm.trap()\n  unreachable\n" ; No = "  ret i32 0\n" ),
+    Out = concat ["define i32 @", export_symbol D, "(", join ", " Params, ") {\n  %s = alloca [", str (Ar + 1), " x ptr]\n", concat Sets, "  %r = call i64 @\"", Id, "\"(ptr %s, ptr @stop)\n  %b = icmp ne i64 %r, 0\n  br i1 %b, label %yes, label %no\nyes:\n",
+                  concat Gives, "  ret i32 1\nno:\n", No, "}\n"].

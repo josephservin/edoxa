@@ -1,0 +1,125 @@
+-- edc_once: which functions have at most one value. Their calls are ordinary calls that return; a call of any other
+-- leaves alternatives behind, as that of a predicate does.
+module edc_once.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check.
+
+-- typed clauses: arguments of the head, body
+-- tcl Arguments Body Place
+kind typed_clause ::= tcl (list ex) gl string.
+kind proc ::= proc decl (list typed_clause).
+
+-- the expressions and the goals of which a goal consists
+type parts_of  gl -> list ex -> list gl -> o.
+parts_of G Es Gs :-
+    ( (G = gand X Y ; G = gor X Y) -> Es = nil, Gs = [X, Y]
+    ; G = gif X1 Y1 Z1 -> Es = nil, Gs = [X1, Y1, Z1]
+    ; G = gcall _ Es1 _ -> Es = Es1, Gs = nil
+    ; G = gho E Es1 -> Es = E :: Es1, Gs = nil
+    ; G = gap E Es1 R -> Es = E :: R :: Es1, Gs = nil
+    ; (G = geq E1 E2 ; G = gid E1 E2) -> Es = [E1, E2], Gs = nil
+    ; (G = gnew _ X2 ; G = gmake _ X2 ; G = gat _ _ X2) -> Es = nil, Gs = [X2]
+    ; G = gpar Gs1 -> Es = nil, Gs = Gs1
+    ; G = gsel Bs -> branch_parts Bs Es Gs
+    ; G = gass As X3 _ -> map (S\ E4\ S = asm _ E4 _ _) As Es, Gs = [X3]
+    ; Es = nil, Gs = nil ).
+type branch_parts  list branch -> list ex -> list gl -> o.
+branch_parts Bs Es Gs :- ( Bs = br _ E1 E2 G :: Bs1 -> Es = E1 :: E2 :: Es1, Gs = G :: Gs1, branch_parts Bs1 Es1 Gs1 ; Es = nil, Gs = nil ).
+
+-- What a clause wants in an argument: a constructor, a number, a string, or anything
+kind want ::= wc string int | wi int | ws string | any.
+func wanted  ex -> want.
+wanted(E) = W :-
+    ( E = xa (dc F _ ctor _ _ _ _ I _) _ _ -> W = wc F I ; E = xi T, string_to_int T N -> W = wi N ; E = xs S -> W = ws S ; W = any ).
+
+-- A procedure may have several solutions if two of its clauses may fit, if its body has a choice, or if it calls one that
+-- may, outside of a condition. at_most_once Procedures Assumed Procedures1: in the goals, a call of a procedure with
+-- several solutions is one of a predicate (pred), also if it is a function
+type at_most_once  list proc -> map string (list int) -> list proc -> o.
+at_most_once Ps As Ps1 :-
+    empty_map E, empty_map E0, foldl callers Ps E Callers,
+    filter (P\ several P As) Ps Ms, map (P\ I\ P = proc (dc _ I _ _ _ _ _ _ _) _) Ms Ids,
+    spread Ids Callers E0 Many,
+    ( some_function Ps Many -> map (P\ Q\ ( P = proc D Ts, map (marked_clause Many) Ts Us, Q = proc D Us )) Ps Ps1 ; Ps1 = Ps ).
+
+private type some_function  list proc -> map string int -> o.
+some_function (proc (dc _ Id So _ _ _ _ _ _) _ :: Ps) Many :- ( So = fn, get_map Id Many _ -> true ; some_function Ps Many ).
+
+-- who calls whom, outside of conditions
+private type callers  proc -> map string (list string) -> map string (list string) -> o.
+callers (proc (dc _ Id _ _ _ _ _ _ _) Ts) A B :-
+    foldl (T\ L\ M\ ( T = tcl _ G _, called G L M )) Ts nil Is, foldl (I\ A1\ B1\ put_more I Id A1 B1) Is A B.
+private type called  gl -> list string -> list string -> o.
+called G L M :-
+    ( G = gcall (dc _ Id _ _ _ _ _ _ Sym) _ _ -> ( Sym = "" -> M = Id :: L ; M = L )
+    ; (G = gand A B ; G = gor A B ; G = gif _ A B) -> called A L L1, called B L1 M
+    ; (G = gnew _ A ; G = gmake _ A ; G = gass _ A _) -> called A L M
+    ; G = gsel Bs -> foldl (X\ L2\ M2\ ( X = br _ _ _ H, called H L2 M2 )) Bs L M
+    ; M = L ).
+
+private type spread  list string -> map string (list string) -> map string int -> map string int -> o.
+spread Ids Callers Many0 Many :-
+    ( Ids = I :: Is ->
+        ( get_map I Many0 _ -> spread Is Callers Many0 Many
+        ; put_map I 1 Many0 Many1, ( get_map I Callers Js -> append Js Is Is1 ; Is1 = Is ), spread Is1 Callers Many1 Many )
+    ; Many = Many0 ).
+
+private type several  proc -> map string (list int) -> o.
+several (proc (dc _ Id _ _ _ _ _ _ _) Ts) As :-
+    ( get_map Id As _ -> true ; some_choice Ts -> true ; Ts = tcl Es _ _ :: _ :: _, not (exclusive Ts), length Es N, not (told_apart Ts 0 N) ).
+private type some_choice  list typed_clause -> o.
+some_choice (tcl _ G _ :: Ts) :- ( has_choice G -> true ; some_choice Ts ).
+private type has_choice  gl -> o.
+has_choice G :-
+    ( G = gand A B -> ( has_choice A -> true ; has_choice B )
+    ; G = gif _ A B -> ( has_choice A -> true ; has_choice B )
+    ; (G = gnew _ A ; G = gmake _ A ; G = gass _ A _) -> has_choice A
+    ; G = gsel Bs -> map (X\ Y\ X = br _ _ _ Y) Bs Gs, some_of Gs
+    ; (G = gor _ _ ; G = gho _ _) ).
+private type some_of  list gl -> o.
+some_of (G :: Gs) :- ( has_choice G -> true ; some_of Gs ).
+
+-- an argument in which every clause wants something else
+private type told_apart  list typed_clause -> int -> int -> o.
+told_apart Ts I N :-
+    I < N, map (T\ W\ ( T = tcl Es _ _, nth (I + 1) Es E, W = wanted E )) Ts Ws, sort_unique Ws Us,
+    ( not (memb any Us), length Ws L, length Us L -> true ; told_apart Ts (I + 1) N ).
+-- for each two clauses an argument in which they want different things; for a few clauses
+private type exclusive  list typed_clause -> o.
+exclusive Ts :- length Ts N, N =< 12, map (T\ W\ ( T = tcl Es _ _, map (E\ X\ X = wanted E) Es W )) Ts Ws, all_apart Ws.
+private type all_apart  list (list want) -> o.
+all_apart Ws :- ( Ws = W :: Ws1 -> not (fits_one W Ws1), all_apart Ws1 ; true ).
+private type fits_one  list want -> list (list want) -> o.
+fits_one W (V :: Vs) :- ( not (differ W V) -> true ; fits_one W Vs ).
+private type differ  list want -> list want -> o.
+differ (X :: Xs) (Y :: Ys) :- ( not (X = any), not (Y = any), not (X = Y) -> true ; differ Xs Ys ).
+
+-- the calls of procedures with several solutions become calls of predicates
+private type marked_clause  map string int -> typed_clause -> typed_clause -> o.
+marked_clause Many (tcl Es G P) (tcl Es1 G1 P) :- map (marked_ex Many) Es Es1, marked Many G G1.
+private type marked_ex  map string int -> ex -> ex -> o.
+marked_ex Many E E1 :-
+    ( E = xl K Vs G -> marked Many G G1, E1 = xl K Vs G1
+    ; E = xa D Es P, Es = _ :: _ -> map (marked_ex Many) Es Es1, E1 = xa D Es1 P
+    ; E1 = E ).
+private type marked  map string int -> gl -> gl -> o.
+marked Many G H :-
+    ( G = gand A B -> marked Many A A1, marked Many B B1, H = gand A1 B1
+    ; G = gor A B -> marked Many A A1, marked Many B B1, H = gor A1 B1
+    ; G = gif A B C -> marked Many A A1, marked Many B B1, marked Many C C1, H = gif A1 B1 C1
+    ; G = gcall D Es P ->
+        map (marked_ex Many) Es Es1, D = dc F Id So Ts R M Pr Ix Sym,
+        ( So = fn, get_map Id Many _ -> D1 = dc F Id pred Ts R M Pr Ix Sym ; D1 = D ), H = gcall D1 Es1 P
+    ; G = gho E Es -> marked_ex Many E E1, map (marked_ex Many) Es Es1, H = gho E1 Es1
+    ; G = gap E Es Z -> map (marked_ex Many) (E :: Z :: Es) (E1 :: Z1 :: Es1), H = gap E1 Es1 Z1
+    ; G = geq X Y -> marked_ex Many X X1, marked_ex Many Y Y1, H = geq X1 Y1
+    ; G = gid X Y -> marked_ex Many X X1, marked_ex Many Y Y1, H = gid X1 Y1
+    ; G = gnew V A -> marked Many A A1, H = gnew V A1
+    ; G = gmake Vs A -> marked Many A A1, H = gmake Vs A1
+    ; G = gpar Gs -> map (marked Many) Gs Gs1, H = gpar Gs1
+    ; G = gsel Bs -> map (marked_branch Many) Bs Cs, H = gsel Cs
+    ; G = gass As A V -> map (marked_assumed Many) As Bs1, marked Many A A1, H = gass Bs1 A1 V
+    ; H = G ).
+private type marked_branch  map string int -> branch -> branch -> o.
+marked_branch Many (br K C M G) (br K C1 M1 G1) :- marked_ex Many C C1, marked_ex Many M M1, marked Many G G1.
+private type marked_assumed  map string int -> assumed -> assumed -> o.
+marked_assumed Many (asm D E Es P) (asm D E1 Es P) :- marked_ex Many E E1.

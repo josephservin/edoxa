@@ -116,6 +116,7 @@ earlier in `PATH`.
 | `src/hlds/` | types, constructors, predicates, procedures, goals |
 | `src/check/` | name resolution, type checking, flattening, inference of modes and determinism |
 | `src/codegen/` | LLVM IR generation (continuation-passing procedures) |
+| `selfhost/` | `edc`, the compiler written in Edoxa; it compiles itself, and runs inside Apodikt without LLVM ([selfhost/README.md](selfhost/README.md)) |
 | `src/main.cc` | driver: pipeline, optimization, object emission, linking |
 | `runtime/` | `libedoxart.a`: terms, unification, trail, process scheduler, channels, primitives, the tracer (`tools.cc`) |
 | `debug/` | the debugger: `edoxa-lldb` starts LLDB with the commands of `edoxa_lldb.py` (reference §13.6) |

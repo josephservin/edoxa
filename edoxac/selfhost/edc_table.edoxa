@@ -1,0 +1,100 @@
+-- edc_table: table p. The clauses of p move to p:table, and p gets one clause:
+--
+--   p A B :- table__answers "m.p/2" [A, B] (K\ (p:table A B, K = [A, B])) L, table__member [A, B] L.
+--
+-- table__answers (runtime/table.cc) evaluates the goal once for each call, up to the names of its variables, and keeps
+-- the answers. That ends for left recursion. Where the recursion goes through a condition, the answers that the
+-- condition sees must be complete, which the runtime checks:
+--
+--   not G   becomes   table__begin S, (G, table__check S -> fail ; table__check S)
+module edc_table.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_declared, edc_once.
+
+-- what every program with tables needs
+type table_names  map string (list decl) -> list decl -> o.
+table_names Ds Ts :-
+    ( get_map "$table" Ds _ -> map (N\ D\ get_map N Ds (D :: _)) ["table__answers", "table__member", "table__begin", "table__check"] Ts ; Ts = nil ).
+
+type tabled  map string (list decl) -> list proc -> list proc -> o.
+tabled Ds Ps Ps1 :-
+    ( get_map "$table" Ds Ts ->
+        filter (P\ ( P = proc D _, is_tabled Ts D )) Ps Qs,
+        empty_map E, foldl uses Ps E Uses, foldl users Ps E Users,
+        map (P\ S\ ( P = proc (dc _ Id _ _ _ _ _ _ _) _, reached Uses [Id] nil As, reached Users [Id] nil Bs, filter (X\ memb X Bs) As S )) Qs Loops,
+        table_names Ds Names,
+        foldl (P\ A\ B\ ( P = proc D0 Cs, guarded_in Loops Names D0 Cs Cs1, divided Ts Names D0 Cs1 News, append News A B )) Ps nil Ps1
+    ; Ps1 = Ps ).
+
+private type is_tabled  list decl -> decl -> o.
+is_tabled Ts (dc F _ _ _ _ M _ _ _) :- memb (dc F _ _ _ _ M _ _ _) Ts.
+
+-- ---------------------------------------------------------------------------
+-- Who mentions whom, also in abstractions and conditions
+
+private type uses  proc -> map string (list string) -> map string (list string) -> o.
+uses (proc (dc _ Id _ _ _ _ _ _ _) Cs) A B :- mentioned Cs Is, put_map Id Is A B.
+private type users  proc -> map string (list string) -> map string (list string) -> o.
+users (proc (dc _ Id _ _ _ _ _ _ _) Cs) A B :- mentioned Cs Is, foldl (I\ A1\ B1\ put_more I Id A1 B1) Is A B.
+
+private type mentioned  list typed_clause -> list string -> o.
+mentioned Cs Is :- foldl (C\ A\ B\ ( C = tcl Es G _, foldl ex_ids Es A A1, goal_ids G A1 B )) Cs nil Js, sort_unique Js Is.
+private type ex_ids  ex -> list string -> list string -> o.
+ex_ids E A B :- ( E = xa D Es _ -> foldl ex_ids Es A A1, one_id D A1 B ; E = xl _ _ G -> goal_ids G A B ; B = A ).
+private type one_id  decl -> list string -> list string -> o.
+one_id (dc _ Id So _ _ _ _ _ Sym) A B :- ( not (So = ctor), Sym = "" -> B = Id :: A ; B = A ).
+private type goal_ids  gl -> list string -> list string -> o.
+goal_ids G A B :- ( G = gcall D _ _ -> one_id D A A1 ; A1 = A ), parts_of G Es Gs, foldl ex_ids Es A1 A2, foldl goal_ids Gs A2 B.
+
+private type reached  map string (list string) -> list string -> list string -> list string -> o.
+reached M Ws Seen L :-
+    ( Ws = nil -> L = Seen
+    ; Ws = W :: Ws1, ( memb W Seen -> reached M Ws1 Seen L ; ( get_map W M Js -> append Js Ws1 Ws2 ; Ws2 = Ws1 ), reached M Ws2 (W :: Seen) L ) ).
+
+-- ---------------------------------------------------------------------------
+-- Conditions in the recursion of a table
+
+private type guarded_in  list (list string) -> list decl -> decl -> list typed_clause -> list typed_clause -> o.
+guarded_in Loops Names (dc _ Id _ _ _ _ _ _ _) Cs Cs1 :-
+    filter (L\ memb Id L) Loops Mine,
+    ( Mine = nil -> Cs1 = Cs ; foldl append_to Mine nil Ids, map (C\ D\ ( C = tcl Es G P, guarded P Ids Names G G1 0 _, D = tcl Es G1 P )) Cs Cs1 ).
+private type append_to  list A -> list A -> list A -> o.
+append_to L A B :- append L A B.
+
+private type guarded  string -> list string -> list decl -> gl -> gl -> int -> int -> o.
+guarded Here Ids Names G H N N1 :-
+    ( G = gand A B -> guarded Here Ids Names A A1 N N2, guarded Here Ids Names B B1 N2 N1, H = gand A1 B1
+    ; G = gor A B -> guarded Here Ids Names A A1 N N2, guarded Here Ids Names B B1 N2 N1, H = gor A1 B1
+    ; G = gnew V A -> guarded Here Ids Names A A1 N N1, H = gnew V A1
+    ; G = gmake Vs A -> guarded Here Ids Names A A1 N N1, H = gmake Vs A1
+    ; G = gif A B C -> guarded Here Ids Names A A1 N N2, guarded Here Ids Names B B1 N2 N3, guarded Here Ids Names C C1 N3 N4,
+        ( goal_ids A nil Is, memb_some Is Ids -> complete Names A1 B1 C1 N4 H, N1 = N4 + 1 ; H = gif A1 B1 C1, N1 = N4 )
+    ; G = gcall (dc _ _ _ _ _ _ _ _ Sym) Es P, not (Sym = ""), foldl ex_ids Es nil Is1, memb_some Is1 Ids -> complete Names G gtrue gfail N H, N1 = N + 1    -- findall
+    ; ( G = gcall (dc F _ _ _ _ _ _ _ _) Xs Pl -> Ys = Xs, W = "given to " ^ F ; parts_of G Ys nil, Pl = Here, W = "held in a term" ), foldl ex_ids Ys nil Is2, memb_some Is2 Ids ->
+        wrong_here Pl (concat ["the recursion of a tabled predicate goes through a goal that is ", W, ": call it directly, or collect its solutions with findall"]), H = G, N1 = N
+    ; H = G, N1 = N ).
+private type memb_some  list A -> list A -> o.
+memb_some (X :: Xs) L :- ( memb X L -> true ; memb_some Xs L ).
+
+private type complete  list decl -> gl -> gl -> gl -> int -> gl -> o.
+complete Names A B C N H :-
+    S = xv ("t'" ^ int_to_string N), Names = [_, _, Begin, Check], K = gcall Check [S] "",
+    H = gand (gcall Begin [S] "") (gif (gand A K) B (gand K C)).
+
+-- ---------------------------------------------------------------------------
+-- The two procedures of a table
+
+private type divided  list decl -> list decl -> decl -> list typed_clause -> list proc -> o.
+divided Ts Names D Cs Ps :-
+    ( is_tabled Ts D ->
+        D = dc F Id So As R M Pr Ix Sym, Names = [Answers, Member, _, _],
+        D1 = dc (F ^ ":table") (Id ^ ":table") So As R M Pr Ix Sym,
+        length As N, ( So = fn -> Ar = N + 1 ; Ar = N ), numbered 0 Ar Vs, map (V\ E\ E = xv V) Vs Es, ex_list Es L,
+        Name = format "%s.%s/%d" [s M, s F, i Ar],
+        Ps = [proc D [tcl Es (gand (gcall Answers [xs Name, L, xl 0 ["k'"] (gand (gcall D1 Es "") (geq (xv "k'") L)), xv "l'"] "") (gcall Member [L, xv "l'"] "")) ""], proc D1 Cs]
+    ; Ps = [proc D Cs] ).
+private type numbered  int -> int -> list string -> o.
+numbered I N Vs :- ( I < N -> Vs = ("a'" ^ int_to_string I) :: Vs1, numbered (I + 1) N Vs1 ; Vs = nil ).
+private type ex_list  list ex -> ex -> o.
+ex_list Es L :-
+    ( Es = E :: Es1 -> ex_list Es1 L1, L = xa (dc "::" "" ctor nil (tc "list" nil) "builtin" 0 1 "") [E, L1] ""
+    ; L = xa (dc "nil" "" ctor nil (tc "list" nil) "builtin" 0 0 "") nil "" ).

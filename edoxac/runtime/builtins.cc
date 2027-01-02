@@ -3,6 +3,7 @@
 // 0 on failure; a function's result is its last argument.
 #include "rt.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -971,6 +972,24 @@ EDOXA_FN edoxa_getenv(edoxaTerm **a) {
   const char *v = cstr(a[0], name) ? getenv(name.c_str()) : nullptr;
   return v && retS(a[1], v);
 }
+// cell_set I New Old: eight numbers that stay when a goal fails. The compiler written in Edoxa counts its errors in them.
+EDOXA_FN edoxa_cell_set(edoxaTerm **a) {
+  static std::atomic<int64_t> cells[8];
+  return edoxa_unify(a[2], edoxa_int(cells[edoxa_int_value(a[0]) & 7].exchange(edoxa_int_value(a[1]))));
+}
+
+// words_to_string Numbers Text: each number as four bytes, the lowest one first. The compiler written in Edoxa writes programs with it.
+EDOXA_FN edoxa_words_str(edoxaTerm **a) {
+  std::string s;
+  for (edoxaTerm *l = deref(a[0]); l->tag == T_STRUCT && l->arity == 2; l = deref(l->args()[1])) {
+    uint32_t w = (uint32_t)I(l->args()[0]);
+    for (int i = 0; i < 4; ++i) {
+      s += (char)(w >> (8 * i));
+    }
+  }
+  return retS(a[1], s);
+}
+
 EDOXA_FN edoxa_exe_path(edoxaTerm **a) {
   std::string out;
 #ifdef __APPLE__

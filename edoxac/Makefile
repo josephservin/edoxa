@@ -69,6 +69,7 @@ test: all
 	sh tests/rust.sh
 	sh tests/explain.sh
 	sh tests/ecosystem.sh
+	sh tests/selfhost.sh
 
 test-cli: all
 	sh tests/cli.sh

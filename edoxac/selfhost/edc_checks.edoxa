@@ -1,0 +1,100 @@
+-- edc_checks: the checks of a program (check "text" :- G.   never "text" [X, ...] :- G.) are goals that are run when it is
+-- compiled. edc has no processes of its own for that: edc --checks compiles the program with a main that calls them
+-- (lib/check__runner.edoxa), someone runs the result, and edc --report reads its output and says what is wrong
+-- (selfhost/edcc.sh does all three). A check must only compute, since an editor compiles a file as soon as it is opened.
+module edc_checks.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_once.
+
+-- the checks of the program, in the order of the text: name, text, module, place
+private kind chk ::= chk string string string string.
+private type checks_of  program -> list chk -> o.
+checks_of (pg _ Cs _) Ks :- ( get_map "$checks" Cs L0 -> rev L0 L ; L = nil ), map (C\ K\ ( C = cl F [st T _, st M _] _ P, K = chk F T M P )) L Ks.
+private func check_id  chk -> string.
+check_id(chk F _ M _) = concat [M, ":", F].
+
+-- with_checks Main Program Program1: main calls the checks
+type with_checks  string -> program -> program -> o.
+with_checks M P (pg Ds1 Cs1 Vs) :-
+    P = pg Ds Cs Vs, checks_of P Ks,
+    map (K\ G\ ( K = chk F _ N _, ( string_index "never__" F 0 -> R = "check__none" ; R = "check__true" ),
+                 G = fu (R ^ "`check__runner") [st (check_id K) "", fu (concat [F, "`", N]) nil ""] "" )) Ks Gs,
+    clause_key M "main" pred 0 Key, put_map Key [cl "main" nil (in_turn Gs) ""] Cs Cs1,
+    ( get_map "main" Ds L -> true ; L = nil ), ( filter main_of_it L (_ :: _) -> Ds1 = Ds ; put_more "main" (dc "main" (M ^ ".main/0") pred nil (tc "o" nil) M 0 0 "") Ds Ds1 ).
+private type main_of_it  decl -> o.
+main_of_it (dc _ _ pred nil _ _ _ _ "").
+private func in_turn  list tm -> tm.
+in_turn(Gs) = G :- ( Gs = [G1] -> G = G1 ; Gs = G2 :: Gs1 -> G = fu "," [G2, in_turn(Gs1)] "" ; G = fu "true" nil "" ).
+
+-- what edc --report needs: a line for each check, and its text with \ for \\ and a new line for \n
+type check_list  program -> string -> o.
+check_list P Text :-
+    checks_of P Ks, map (K\ L\ ( K = chk _ T _ Pl, L = concat [check_id K, "\t", Pl, "\t", join "\\n" (split "\n" (join "\\\\" (split "\\" T))), "\n"] )) Ks Ls, concat Ls = Text.
+
+-- ---------------------------------------------------------------------------
+-- A check only computes
+
+-- functions of the runtime that only compute. Any other is refused, a new one too
+type computes  string -> o.
+computes F :- ( starts_with_one F ["edoxa_int_", "edoxa_big_", "edoxa_rat_", "edoxa_ball_", "edoxa_float_", "edoxa_str_", "edoxa_map_", "edoxa_array_", "edoxa_list_", "edoxa_json_", "edoxa_regex_", "edoxa_csv_",
+        "edoxa_term_", "edoxa_tm_", "edoxa_hex_", "edoxa_fd_", "edoxa_buf_", "edoxa_node_", "edoxa_creal_"] -> true
+    ; memb F ["edoxa_compare", "edoxa_codes_str", "edoxa_to_utf8", "edoxa_sha256", "edoxa_hmac_sha256", "edoxa_const_time_eq", "edoxa_io_error", "edoxa_io_fail", "edoxa_call_name", "edoxa_close", "edoxa_error", "edoxa_gc",
+        "edoxa_solutions", "edoxa_unsorted_solutions", "edoxa_first_solutions", "edoxa_new_channel", "edoxa_new_buffered", "edoxa_channel_id", "edoxa_spawn", "edoxa_stop", "edoxa_start", "edoxa_watch", "edoxa_cancel",
+        "edoxa_std_le", "edoxa_to_json", "edoxa_from_json", "edoxa_to_tm", "edoxa_from_tm", "edoxa_encode_term", "edoxa_decode_term", "edoxa_days_from_date", "edoxa_date_from_days", "edoxa_samples",
+        "edoxa_random_samples", "edoxa_table_forget", "edoxa_table_answers"] ).
+private type starts_with_one  string -> list string -> o.
+starts_with_one F (W :: Ws) :- ( string_index W F 0 -> true ; starts_with_one F Ws ).
+
+-- only_compute Names Program Procedures Bad: Bad is the number of the checks that reach something else, which it reports.
+-- Names T L: L are the declarations that the clause T names
+type only_compute  (typed_clause -> list decl -> o) -> program -> list proc -> int -> o.
+only_compute Names P Ps Bad :-
+    empty_map E, foldl (X\ A\ B\ ( X = proc (dc _ I _ _ _ _ _ _ _) Ts, put_map I Ts A B )) Ps E Table, checks_of P Ks,
+    foldl (one_check Names P Table) Ks 0 Bad.
+private type one_check  (typed_clause -> list decl -> o) -> program -> map string (list typed_clause) -> chk -> int -> int -> o.
+one_check Names (pg Ds _ _) Table K N0 N :-
+    K = chk F _ M Pl, get_map F Ds L, filter (D\ D = dc _ _ _ _ _ M _ _ _) L (D1 :: _), empty_map Seen, D1 = dc _ I1 _ _ _ _ _ _ _, put_map I1 nil Seen Seen1,
+    ( reaches Names Table [pr D1 nil] Seen1 (pr (dc G _ _ _ _ _ _ _ _) By) ->
+        ( string_index "never__" F 0 -> W = "never" ; W = "check" ), ( By = nil -> V = "" ; rev By By1, V = concat [" (it is reached by way of ", join ", " By1, ")"] ),
+        printf "%s: error: %s: %s cannot be used%s: the compiler runs this goal, which must only compute, with no input or output, clock or C code\n" [s Pl, s W, s G, s V], N = N0 + 1
+    ; N = N0 ).
+-- the declarations that wait, each with the names of those that lead to it, the last one first
+private type reaches  (typed_clause -> list decl -> o) -> map string (list typed_clause) -> list (pair decl (list string)) -> map string (list int) -> pair decl (list string) -> o.
+reaches Names Table (X :: Xs) Seen Y :-
+    X = pr D By, D = dc F Id So _ _ _ _ _ Sym,
+    ( So = ctor -> reaches Names Table Xs Seen Y
+    ; not (Sym = "") -> ( computes Sym -> reaches Names Table Xs Seen Y ; Y = X )
+    ; ( get_map Id Table Ts -> true ; Ts = nil ), map Names Ts Ls, foldl (L\ A\ B\ append A L B) Ls nil Ds, ( (string_index "check__" F 0 ; string_index "never__" F 0) -> By1 = By ; By1 = F :: By ),
+      foldl (new_one By1) Ds (pr nil Seen) (pr New Seen1), rev New New1, append Xs New1 Xs1, reaches Names Table Xs1 Seen1 Y ).
+private type new_one  list string -> decl -> pair (list (pair decl (list string))) (map string (list int)) -> pair (list (pair decl (list string))) (map string (list int)) -> o.
+new_one By D (pr L Seen) R :- D = dc _ Id _ _ _ _ _ _ _, ( get_map Id Seen _ -> R = pr L Seen ; put_map Id nil Seen Seen1, R = pr (pr D By :: L) Seen1 ).
+
+-- ---------------------------------------------------------------------------
+-- The output of the checks
+
+private type plain_text  list string -> string -> o.       -- pieces between \
+plain_text Ps T :-
+    ( Ps = P :: "" :: Q :: Ps1 -> plain_text (Q :: Ps1) T1, T = concat [P, "\\", T1]          -- \\
+    ; Ps = P1 :: R :: Ps2 -> plain_text (substring R 1 (size R - 1) :: Ps2) T2, T = concat [P1, "\n", T2]
+    ; Ps = [T] ).
+
+-- report List Output Errors Status Seconds Bad: says what the checks found; Bad is the number of mistakes
+type report  string -> string -> string -> int -> string -> int -> o.
+report List Out Err Status Secs Bad :-
+    lines_of List = Ls, map (L\ K\ ( split "\t" L = Id :: Pl :: Tx, split ":" Id = M :: F :: _, plain_text (split "\\" (join "\t" Tx)) T, K = chk F T M Pl )) Ls Ks,
+    said_in Out 0 Ks nil (pr "" 0) Last 0 B1, length Ks N,
+    ( Status = 0 -> Bad = B1
+    ; Last = pr Pl1 Begun, ( Pl1 = "" -> Pl2 = "edc" ; Pl2 = Pl1 ), trim Err = E1,
+      ( Status = 142 -> E = concat ["it took more than ", Secs, " seconds"] ; E1 = "" -> E = "exit status " ^ int_to_string Status ; E = E1 ),
+      ( Begun < N -> R = "; those after it were not run" ; R = "" ),
+      printf "%s: error: the check stopped: %s%s\n" [s Pl2, s E, s R], Bad = B1 + 1 ).
+-- said_in Output From Checks Solutions Last Last1 Bad Bad1; Solutions: of the check that runs, the last one first
+private type said_in  string -> int -> list chk -> list string -> pair string int -> pair string int -> int -> int -> o.
+said_in Out I Ks Ss La La1 B B1 :-
+    ( string_index_from "\n" Out I J, split " " (substring Out I (J - I)) = W :: Id :: Ws, filter (K\ check_id K = Id) Ks [chk _ T _ Pl], memb W ["B", "F", "S"] ->
+        ( W = "B" -> La = pr _ N, N1 = N + 1, said_in Out (J + 1) Ks nil (pr Pl N1) La1 B B1
+        ; W = "F" -> printf "%s: error: check failed: %s\n" [s Pl, s T], said_in Out (J + 1) Ks Ss La La1 (B + 1) B1
+        ; Ws = [X], string_to_int X Nb, S = substring Out (J + 1) Nb, length Ss Ns, I2 = J + 2 + Nb,
+          ( Ns >= 10 -> ( Ns = 10 -> printf "%s: error: ... and more\n" [s Pl] ; true ), said_in Out I2 Ks (S :: Ss) La La1 (B + 1) B1
+          ; memb S Ss -> said_in Out I2 Ks (S :: Ss) La La1 B B1
+          ; printf "%s: error: %s\n" [s Pl, s S], said_in Out I2 Ks (S :: Ss) La La1 (B + 1) B1 ) )
+    ; La1 = La, B1 = B ).

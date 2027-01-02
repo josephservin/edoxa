@@ -1,0 +1,101 @@
+-- edc_declared: whether what a module of the program says of its names is right: kinds in types, incomparable, literals,
+-- conversions, table and mode. The modules of the library are not looked at.
+module edc_declared.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_extern.
+
+type own  map string (list decl) -> string -> o.
+own Ds M :- not (M = "builtin"), not (get_map ("library " ^ M) Ds _).
+private type said_under  map string (list decl) -> string -> list decl -> o.     -- the first one first
+said_under Ds K L :- ( get_map K Ds L0 -> rev L0 L1, filter (D\ ( D = dc _ _ _ _ _ M _ _ _, own Ds M )) L1 L ; L = nil ).
+
+-- wrong_here Place Text: reports it, and goes on
+type wrong_here  string -> string -> o.
+wrong_here P T :- forgive, ( fault P T ; true ), forgive.
+type each  (A -> o) -> list A -> o.
+each F L :- ( L = X :: L1 -> ( F X -> true ; true ), each F L1 ; true ).
+
+type declared  map string (list decl) -> o.
+declared Ds :-
+    map_values Ds Ls, foldl (L\ A\ B\ foldl (own_one Ds) L A B) Ls nil Qs, sort_unique Qs Qs1, each (X\ X = pr _ D, kinds_known Ds D) Qs1,
+    said_under Ds "$incomparable" Is, each (incomparable Ds) Is, said_under Ds "$literals" Ns, literals_right Ds Ns nil, said_under Ds "$conversions" Cs, conversions_right Ds Cs nil.
+type own_one  map string (list decl) -> decl -> list (pair int decl) -> list (pair int decl) -> o.
+own_one Ds D A B :- D = dc _ Id So _ _ M _ _ _, ( own Ds M, string_index "." Id _, rev (split "." Id) (X :: _), string_to_int X N, not (So = ctor, string_index "constructors of " Id 0) -> B = pr N D :: A ; B = A ).
+
+-- the kinds in the type of a declaration exist, and have as many parameters as they are given
+private type kinds_known  map string (list decl) -> decl -> o.
+kinds_known Ds (dc N Id _ Ts R _ _ _ _) :- get_map ("place " ^ Id) Ds (dc P _ _ _ _ _ _ _ _ :: _), foldl (T\ A\ B\ kind_known Ds P T A B) (R :: Ts) 0 _.
+private type kind_known  map string (list decl) -> string -> ty -> int -> int -> o.
+kind_known Ds P T A B :-                                  -- A is 1 after a mistake: one is enough
+    ( A = 1 -> B = 1
+    ; T = tc K Us ->
+        length Us N,
+        ( memb K ["->", "o", "int", "real", "string", "list", "pair", "channel", "pid", "typerep"] -> A1 = 0
+        ; get_map "kind names" Ds Ks, filter (D\ D = dc K _ _ _ _ _ _ _ _) Ks Ks1, Ks1 = _ :: _ ->
+            ( filter (D\ ( D = dc _ _ _ Ps _ _ _ _ _, length Ps N )) Ks1 (_ :: _) -> A1 = 0
+            ; Ks1 = dc _ _ _ Ps1 _ _ _ _ _ :: _, length Ps1 N1, wrong_here P (format "kind %s takes %d arguments, not %d" [s K, i N1, i N]), A1 = 1 )
+        ; wrong_here P ("undefined kind " ^ K), A1 = 1 ),
+        foldl (kind_known Ds P) Us A1 B
+    ; B = A ).
+
+private type incomparable  map string (list decl) -> decl -> o.
+incomparable Ds (dc N _ _ _ _ M _ _ P) :-
+    ( get_map "kind names" Ds Ks, memb (dc N _ _ _ _ M _ _ _) Ks ->
+        ( get_map ("constructors of " ^ M ^ "." ^ N) Ds _ -> true ; wrong_here P (concat ["incomparable ", N, ": the kind has no constructors"]) )
+    ; get_map "abbreviation names" Ds As, memb (dc N _ _ _ _ M _ _ _) As -> wrong_here P (concat ["incomparable ", N, ": it is another name of a type; declare that type incomparable, in its module"])
+    ; wrong_here P (concat ["incomparable ", N, ": no kind of this name is declared in this module"]) ).
+
+private type functions_named  map string (list decl) -> string -> string -> list decl -> o.
+functions_named Ds N M L :- ( get_map N Ds L0 -> filter (D\ ( D = dc _ _ fn _ _ M1 _ _ _, M1 = M )) L0 L ; L = nil ).
+-- a kind of the module M without parameters
+private type own_kind  map string (list decl) -> string -> ty -> o.
+own_kind Ds M (tc K nil) :- get_map "kind names" Ds Ks, memb (dc K _ _ nil _ M _ _ _) Ks.
+
+-- the last argument: what is declared already, kind, sort of the numbers, name
+private type literals_right  map string (list decl) -> list decl -> list (pair (list string) string) -> o.
+literals_right Ds Ns Seen :-
+    ( Ns = dc N _ _ _ _ M _ _ P :: Ns1 ->
+        functions_named Ds N M L, filter (D\ ( D = dc _ _ _ Ts R _ _ _ _, own_kind Ds M R, memb Ts [[t_int], [t_string], [t_string, t_int]] )) L L1,
+        ( L = nil -> wrong_here P (concat ["literals ", N, ": no function of this name is declared in this module"]), Seen1 = Seen
+        ; L1 = nil -> wrong_here P (concat ["literals ", N, ": its type must be int -> t, or string -> int -> t for decimal numbers, or string -> t for long ones, where t is a kind of this module without parameters"]), Seen1 = Seen
+        ; L1 = dc _ _ _ Ts1 R1 _ _ _ _ :: _, map (T\ X\ X = show_type T) (R1 :: Ts1) K,
+          ( memb (pr K N1) Seen, not (N1 = N) -> wrong_here P (concat ["literals ", N, ": ", N1, " is declared for these numbers already"]), Seen1 = Seen ; Seen1 = pr K N :: Seen ) ),
+        literals_right Ds Ns1 Seen1
+    ; true ).
+private type conversions_right  map string (list decl) -> list decl -> list (pair (list string) string) -> o.
+conversions_right Ds Ns Seen :-
+    ( Ns = dc N _ _ _ _ M _ _ P :: Ns1 ->
+        functions_named Ds N M L, filter (D\ ( D = dc _ _ _ [tc A nil] R _ _ _ _, own_kind Ds M R, not (R = tc A nil) )) L L1,
+        ( L = nil -> wrong_here P (concat ["conversions ", N, ": no function of this name is declared in this module"]), Seen1 = Seen
+        ; L1 = nil -> wrong_here P (concat ["conversions ", N, ": its type must be s -> t, where t is a kind of this module, and s another type, both without parameters"]), Seen1 = Seen
+        ; L1 = dc _ _ _ Ts1 R1 _ _ _ _ :: _, map (T\ X\ X = show_type T) (R1 :: Ts1) K,
+          ( memb (pr K N1) Seen, not (N1 = N) -> wrong_here P (concat ["conversions ", N, ": ", N1, " is declared for these types already"]), Seen1 = Seen ; Seen1 = pr K N :: Seen ) ),
+        conversions_right Ds Ns1 Seen1
+    ; true ).
+
+-- after the types: what mode and table name
+type declared_later  map string (list decl) -> map string (list clause) -> o.
+declared_later Ds Cs :- records Cs "$modes" Ms, each (mode_right Ds) Ms, said_under Ds "$table" Ts, each (table_right Ds) Ts.
+private type predicates  map string (list decl) -> string -> string -> list decl -> o.
+predicates Ds N M L :- ( get_map N Ds L0 -> filter (D\ ( D = dc _ _ So _ _ M1 _ _ _, M1 = M, not (So = ctor) )) L0 L ; L = nil ).
+private func arity  decl -> int.
+arity(dc _ _ So Ts _ _ _ _ _) = N :- length Ts N0, ( So = fn -> N = N0 + 1 ; N = N0 ).
+private type mode_right  map string (list decl) -> clause -> o.
+mode_right Ds (cl N [Ms, _, Mo] _ P) :-
+    M = text_of Mo, ( own Ds M -> true ; fail ), texts_of Ms = Is, length Is Ar, predicates Ds N M L,
+    ( filter (D\ arity D = Ar) L (_ :: _) -> true
+    ; L = D1 :: _ -> Ad = arity D1, wrong_here P (format "mode %s/%d: %s/%d has %d arguments: give in or out for each" [s N, i Ar, s N, i Ad, i Ad])
+    ; wrong_here P (format "mode %s/%d: no predicate %s/%d is defined in this module" [s N, i Ar, s N, i Ar]) ).
+private type table_right  map string (list decl) -> decl -> o.
+table_right Ds (dc N _ _ _ _ M _ _ P) :-
+    predicates Ds N M L,
+    ( L = nil -> wrong_here P (concat ["table ", N, ": no predicate or function of this name is defined in this module"])
+    ; each (D\ ( D = dc _ _ _ Ts R _ _ _ Sym,
+                 ( not (Sym = "") -> wrong_here P (concat ["table ", N, ": it has no clauses, but is implemented in C"])
+                 ; some_type (holds_arrow) (R :: Ts) -> wrong_here P (concat ["table ", N, ": an argument is a predicate or a function, and calls with them cannot be compared"])
+                 ; some_type (holds_incomparable Ds) (R :: Ts) -> wrong_here P (concat ["table ", N, ": the terms of the type of an argument are incomparable, and so are calls with them"]) ) )) L ).
+type some_type  (ty -> o) -> list ty -> o.
+some_type F (T :: Ts) :- ( F T -> true ; some_type F Ts ).
+private type holds_arrow  ty -> o.
+holds_arrow (tc K Ts) :- ( K = "->" -> true ; some_type holds_arrow Ts ).
+private type holds_incomparable  map string (list decl) -> ty -> o.
+holds_incomparable Ds (tc K Ts) :- ( get_map ("kind " ^ K) Ds Cs, memb (dc _ _ _ _ _ _ _ I _) Cs, I >= incomparable_index -> true ; some_type (holds_incomparable Ds) Ts ).

@@ -1,0 +1,602 @@
+-- edc_emit: LLVM text from goals.
+--
+-- A procedure is   i64 f(ptr args, ptr k)   as the runtime wants it: it calls k once for every solution and returns
+-- 0 if there is no more, or what k returned if that is not 0 (then the search is over). Here every last call is a
+-- jump (musttail), and what remains to be done after a call is a cell in the heap:
+--
+--   header | function | its own address | k | variables          k points to the second word
+--
+-- so the stack grows only with open alternatives. Arguments go through the array @A, which the procedure reads at
+-- once. A procedure looks at its arguments and sets one bit for every clause that may fit; with one bit left it
+-- jumps into that clause and leaves no alternative behind.
+module edc_emit.
+accumulate edc_lists, maps, edc_read, edc_load, edc_check, edc_once, edc_vars.
+
+-- Pieces of text. cd N: here the number N is defined; cu N: here it is used. The numbers are variables until the
+-- whole program stands (edc_print). cf: a function of its own, moved to the end. ca: the cell of a constant,
+-- cc: the number of a constructor, cq: the cell of a string, cb: its bytes
+kind co ::= cb string | ct string | cn int | cd int | cu int | cs (list co) | cf co | ca string int | cc string int | cq string.
+
+typeabbrev env (list (pair string co)).
+
+-- ---------------------------------------------------------------------------
+-- Instructions
+
+private func val  int -> co.
+val(N) = cs [ct "%v", cu N].
+private func def  int -> list co -> co.
+def(N, L) = cs [ct "  %v", cd N, ct " = ", cs L, ct "\n"].
+private func lab  int -> co.
+lab(N) = cs [ct "%L", cu N].
+private func here  int -> co.
+here(N) = cs [ct "L", cd N, ct ":\n"].
+private func jump  co -> co.
+jump(L) = cs [ct "  br label ", L, ct "\n"].
+private func branch  co -> co -> co -> co.
+branch(C, A, B) = cs [ct "  br i1 ", C, ct ", label ", A, ct ", label ", B, ct "\n"].
+private func at  co -> int -> co.                             -- the address I bytes behind P, as a new value
+at(P, I) = cs [ct "getelementptr inbounds i8, ptr ", P, ct ", i64 ", cn I].
+
+private type load  string -> co -> int -> co -> co -> o.      -- load Type P I V: the word I bytes behind P
+load T P I (val N) (cs [def A [at P I], def N [ct "load ", ct T, ct ", ptr ", val A]]).
+
+private type store  co -> co -> int -> co -> o.               -- store V P I
+store V P I (cs [def A [at P I], ct "  store ptr ", V, ct ", ptr ", val A, ct "\n"]).
+
+-- a call that gives 1 or 0; on 0 the code goes to Fail
+private type test  list co -> co -> co -> o.
+test Call Fail (cs [def R [cs (ct "call i32 " :: Call)], def B [ct "icmp ne i32 ", val R, ct ", 0"], branch (val B) (lab L) Fail, here L]).
+
+-- the arguments of a jump, into the array @A
+private func pass  list co -> co.
+pass(Vs) = pass_from(Vs, 0).
+private func pass_from  list co -> int -> co.
+pass_from(Vs, I) = C :-
+    ( Vs = V :: Vs1 -> C = cs [ct "  store ptr ", V, ct ", ptr getelementptr (i8, ptr @A, i64 ", cn I, ct ")\n", pass_from(Vs1, I + 8)]
+    ; C = cs nil ).
+
+private type store_local  list co -> int -> co -> o.          -- into %ar
+store_local Vs I C :- ( Vs = V :: Vs1 -> store V (ct "%ar") (8 * I) C1, store_local Vs1 (I + 1) C2, C = cs [C1, C2] ; C = cs nil ).
+
+private func proc_name  decl -> co.
+proc_name(dc _ Id _ _ _ _ _ _ _) = ct ("@\"" ^ Id ^ "\"").
+
+-- a whole function: all have the same type, so that every last call can be a jump
+private func function  co -> string -> co -> co.
+function(Name, Params, Body) =
+    cs [ct "define internal i64 ", Name, ct "(", ct Params, ct ") {\n  %ar = alloca [32 x ptr], align 16\n", Body, ct "F:\n  ret i64 0\n}\n\n"].
+
+private func jump_to  co -> co -> co -> co.
+jump_to(F, A, K) = cs [def R [ct "musttail call i64 ", F, ct "(ptr ", A, ct ", ptr ", K, ct ")"], ct "  ret i64 ", val R, ct "\n"].
+
+private type go_on  co -> co -> o.                            -- jump to the continuation K
+go_on K (cs [C1, C2, jump_to F X (ct "null")]) :- load "ptr" K 0 F C1, load "ptr" K 8 X C2.
+
+-- ---------------------------------------------------------------------------
+-- Variables
+
+private type in_gls  list gl -> list string -> list string -> o.
+in_gls Gs L M :- foldl (in_gl 1) Gs L M.
+
+private type value_of  string -> env -> co -> o.
+value_of V (pr W C :: Env) D :- ( V = W -> D = C ; value_of V Env D ).
+
+-- new variables for those of Vs that have no value yet
+private type make_new  list string -> env -> env -> co -> o.
+make_new Vs Env Env1 C :-
+    ( Vs = V :: Vs1 ->
+        ( value_of V Env _ -> make_new Vs1 Env Env1 C
+        ; C = cs [def N [ct "call ptr @edoxa_var()"], C1], make_new Vs1 (pr V (val N) :: Env) Env1 C1 )
+    ; Env1 = Env, C = cs nil ).
+
+-- pi x\ G: the variables of the clause in G are older than x, so that they cannot become a term with x. Not so the
+-- values of calls in G
+private type older  gl -> env -> env -> co -> o.
+older G Env Env1 C :- in_gl 0 G nil Vs, filter (V\ not (string_index "f'" V 0)) Vs Ws, make_new Ws Env Env1 C.
+
+private type fresh_ones  list string -> env -> env -> co -> o.   -- new variables, also if there are such names
+fresh_ones Vs Env Env1 C :-
+    ( Vs = V :: Vs1 -> C = cs [def N [ct "call ptr @edoxa_var()"], C1], fresh_ones Vs1 (pr V (val N) :: Env) Env1 C1 ; Env1 = Env, C = cs nil ).
+
+private type common  list string -> list string -> list string -> o.
+common L M N :- filter (V\ memb V M) L N.
+
+-- ---------------------------------------------------------------------------
+-- Building terms
+
+private func float_text  string -> string.                    -- LLVM wants a point
+float_text(T) = S :- ( string_index "." T _ -> S = T ; lower_e T U, string_index "e" U I -> S = substring U 0 I ^ ".0" ^ substring U I (size(U) - I) ; S = T ^ ".0" ).
+private type lower_e  string -> string -> o.
+lower_e T U :- U = join "e" (split "E" T).
+
+private type build  ex -> env -> env -> co -> co -> o.        -- build Expression Env Env1 Value Code
+build E Env Env1 V C :-
+    ( E = xv X -> ( value_of X Env V -> Env1 = Env, C = cs nil ; V = val N, C = def N [ct "call ptr @edoxa_var()"], Env1 = pr X V :: Env )
+    ; E = xi T -> Env1 = Env, int_cell T V C
+    ; E = xs T -> Env1 = Env, V = cq T, C = cs nil
+    ; E = xf T -> Env1 = Env, V = val N, C = def N [ct "call ptr @edoxa_float(double ", ct (float_text T), ct ")"]
+    ; E = xa (dc F _ ctor _ _ _ _ I _) Es _ ->
+        ( Es = nil -> V = ca F I, C = cs nil, Env1 = Env
+        ; builds Es Env Env1 Vs C1, length Es N, cell (cc F I) N (16 + 8 * N) P C2, V = P, fill Vs P 16 C3, C = cs [C1, C2, C3] )
+    ; E = xa D Es _ ->
+        D = dc _ _ _ Ts R _ _ _ Sym,
+        builds Es Env Env1 Vs C1, length Ts Ar, length Es N,
+        ( R = tc "o" nil -> K = 0, Ar1 = Ar ; K = 1, Ar1 = Ar + 1 ),
+        ( Sym = "" -> Code = proc_name D, W = cs nil ; Code = cs [ct "@f", cu Fn], outer Sym Fn W ),
+        closure Code Vs Ar1 N K V C2, C = cs [W, C1, C2]
+    ; E = xl K Ps G, free_in Ps G Fs, filter (X\ value_of X Env _) Fs Caps, Env1 = Env,
+        map (X\ U\ value_of X Env U) Caps Vs, length Caps N, append Caps Ps All, length All Ar,
+        receive All 0 Env2 C3, whole_body G Env2 C4,
+        ( K = 1, only_builds G -> K1 = 2 ; K1 = K ),
+        closure (cs [ct "@f", cu Fn]) Vs Ar N K1 V C2,
+        C = cs [cf (function (cs [ct "@f", cd Fn]) "ptr %a, ptr %k" (cs [C3, C4])), C2] ).
+
+-- a function that only builds a term: the runtime may look into it
+private type only_builds  gl -> o.
+only_builds G :- ( G = gand A B -> only_builds A, only_builds B ; (G = geq _ _ ; G = gap _ _ _ ; G = gtrue) -> true ).
+
+private type builds  list ex -> env -> env -> list co -> co -> o.
+builds Es Env Env1 Vs C :-
+    ( Es = E :: Es1 -> build E Env Env2 V C1, Vs = V :: Vs1, builds Es1 Env2 Env1 Vs1 C2, C = cs [C1, C2] ; Vs = nil, Env1 = Env, C = cs nil ).
+
+private type int_cell  string -> co -> co -> o.
+int_cell T V C :-
+    ( string_to_int T I -> true ; fault "" ("the number " ^ T ^ " does not fit 64 bits") ),
+    ( I >= ~ 256, I < 1024 -> V = cs [ct "getelementptr (i8, ptr @edoxa_small_ints, i64 ", cn (56 * (I + 256)), ct ")"], C = cs nil
+    ; V = val N, C = def N [ct "call ptr @edoxa_int(i64 ", cn I, ct ")"] ).
+
+-- a structure cell of N words with the constructor Cid, not yet filled
+private type cell  co -> int -> int -> co -> co -> o.
+cell Cid N Size (val P) (cs [def P [ct "call ptr @edoxa_alloc_cell(i64 ", cn Size, ct ")"],
+    ct "  store i64 ", cn (N * 4294967296 + 4), ct ", ptr ", val P, ct "\n",
+    def A [at (val P) 8], ct "  store i64 ", Cid, ct ", ptr ", val A, ct "\n"]).
+
+private type fill  list co -> co -> int -> co -> o.
+fill Vs P I C :- ( Vs = V :: Vs1 -> store V P I C1, fill Vs1 P (I + 8) C2, C = cs [C1, C2] ; C = cs nil ).
+
+private type closure  co -> list co -> int -> int -> int -> co -> co -> o.
+closure F Vs Ar N K (val P) (cs [C1, def P [ct "call ptr @edoxa_closure(ptr ", F, ct ", ptr null, i32 ", cn Ar, ct ", i32 ", cn N, ct ", ptr %ar, i32 ", cn K, ct ")"]]) :-
+    store_local Vs 0 C1.
+
+-- a function of the runtime as a procedure with a continuation
+private type outer  string -> int -> co -> o.
+outer Sym Fn (cf (function (cs [ct "@f", cd Fn]) "ptr %a, ptr %k" (cs [C1, C2]))) :-
+    test [ct ("@" ^ Sym ^ "(ptr %a)")] (ct "%F") C1, go_on (ct "%k") C2.
+
+private type receive  list string -> int -> env -> co -> o.   -- the parameters, from the array %a
+receive Vs I Env C :-
+    ( Vs = V :: Vs1 -> load "ptr" (ct "%a") (8 * I) X C1, Env = pr V X :: Env1, receive Vs1 (I + 1) Env1 C2, C = cs [C1, C2] ; Env = nil, C = cs nil ).
+
+-- ---------------------------------------------------------------------------
+-- Matching: the term V with the pattern E. What is bound is taken apart, without building the pattern
+
+private type match_term  ex -> co -> env -> env -> co -> co -> o.    -- in an equation
+match_term E V Env Env1 Fail C :-
+    -- a long term without new variables, such as a table, is built once: the code that looks into it would have to build what is
+    -- left of it at each place where the other side may end
+    ( E = xa (dc _ _ ctor _ _ _ _ I _) (_ :: _) _, ( I >= incomparable_index -> true ; cells_in [E] 0 Nc, Nc > 20 ), in_ex 0 E nil All, not (memb_unknown All Env) ->
+        build E Env Env1 W C1, test [ct "@edoxa_unify(ptr ", V, ct ", ptr ", W, ct ")"] Fail C2, C = cs [C1, C2]
+    ; match E V Env Env1 Fail C ).
+-- it stops counting above 20
+private type cells_in  list ex -> int -> int -> o.
+cells_in Es N N1 :- ( Es = E :: Es1, N =< 20 -> ( E = xa (dc _ _ ctor _ _ _ _ _ _) (F :: Fs) _ -> cells_in (F :: Fs) (N + 1) N2 ; N2 = N ), cells_in Es1 N2 N1 ; N1 = N ).
+private type memb_unknown  list string -> env -> o.
+memb_unknown (V :: Vs) Env :- ( value_of V Env _ -> memb_unknown Vs Env ; true ).
+
+private type match  ex -> co -> env -> env -> co -> co -> o.
+match E V Env Env1 Fail C :-
+    ( E = xv X, not (value_of X Env _) -> Env1 = pr X V :: Env, C = cs nil
+    ; E = xa (dc F _ ctor _ _ _ _ I _) nil _ -> Env1 = Env, test [ct "@same_atom(ptr ", V, ct ", i64 ", cc F I, ct ", ptr ", ca F I, ct ")"] Fail C
+    ; E = xa (dc F _ ctor _ _ _ _ I _) Es _ ->
+        in_ex 0 E nil All, filter (X\ not (value_of X Env _)) All New,
+        load "i64" (val T) 8 Cid C1, parts Es (val T) 16 Env EnvR Fail C2,
+        build E Env EnvB W C3, test [ct "@edoxa_unify(ptr ", val T, ct ", ptr ", W, ct ")"] Fail C4,
+        join_all New EnvR EnvB Re Be Env Env1 C5,
+        C = cs [ def T [ct "call ptr @deref(ptr ", V, ct ")"], def G [ct "load i32, ptr ", val T], def B [ct "icmp eq i32 ", val G, ct ", 4"],
+                 branch (val B) (lab R) (lab U),
+                 here R, C1, def X1 [ct "trunc i64 ", Cid, ct " to i32"], def X2 [ct "icmp eq i32 ", val X1, ct ", ", cc F I], branch (val X2) (lab R2) Fail,
+                 here R2, C2, jump (lab Re), here Re, jump (lab J),
+                 here U, C3, C4, jump (lab Be), here Be, jump (lab J), here J, C5 ]
+    ; build E Env Env1 W C1, test [ct "@edoxa_unify(ptr ", V, ct ", ptr ", W, ct ")"] Fail C2, C = cs [C1, C2] ).
+
+private type parts  list ex -> co -> int -> env -> env -> co -> co -> o.
+parts Es T I Env Env1 Fail C :-
+    ( Es = E :: Es1 -> load "ptr" T I V C1, match E V Env Env2 Fail C2, parts Es1 T (I + 8) Env2 Env1 Fail C3, C = cs [C1, C2, C3]
+    ; Env1 = Env, C = cs nil ).
+
+-- the variables New have the values of EnvR if the code comes from the label R, and of EnvB if from B
+private type join_all  list string -> env -> env -> int -> int -> env -> env -> co -> o.
+join_all New EnvR EnvB R B Env Env1 C :-
+    ( New = V :: New1 ->
+        value_of V EnvR X, value_of V EnvB Y,
+        C = cs [def N [ct "phi ptr [ ", X, ct ", ", lab R, ct " ], [ ", Y, ct ", ", lab B, ct " ]"], C1],
+        join_all New1 EnvR EnvB R B (pr V (val N) :: Env) Env1 C1
+    ; Env1 = Env, C = cs nil ).
+
+-- ---------------------------------------------------------------------------
+-- Goals that end without a continuation: equations, functions of the runtime, calls of functions, and conditions
+-- made of them
+
+private type simple  gl -> o.
+simple G :-
+    ( G = gcall (dc _ _ So _ _ _ _ _ Sym) _ _ -> ( So = fn -> true ; not (Sym = "") )
+    ; G = gand A B -> simple A, simple B
+    ; G = gif A B C -> simple A, simple B, simple C
+    ; (G = gnew _ A ; G = gmake _ A) -> simple A
+    ; (G = gor _ _ ; G = gho _ _ ; G = gpar _ ; G = gsel _ ; G = gass _ _ _ ; G = gleave _) -> fail
+    ; true ).
+
+-- straight Goal Live Env Env1 Fail Code: the code goes on behind it. Live: the variables that are used later
+private type straight  gl -> list string -> env -> env -> co -> co -> o.
+straight G Live Env Env1 Fail C :-
+    ( G = gtrue -> Env1 = Env, C = cs nil
+    ; G = gfail -> Env1 = Env, C = cs [jump Fail, here Dead]
+    ; G = gand A B -> in_gl 1 B Live Live1, straight A Live1 Env Env2 Fail C1, straight B Live Env2 Env1 Fail C2, C = cs [C1, C2]
+    ; G = geq X Y -> equal X Y Env Env1 Fail C
+    ; G = gid X Y -> build X Env Env2 V C1, build Y Env2 Env1 W C2, store_local [ca "=" 1, V, W] 0 C3, test [ct "@edoxa_compare(ptr %ar)"] Fail C4, C = cs [C1, C2, C3, C4]
+    ; G = gap F Es R -> append Es [R] Es1, build F Env Env2 V C1, builds Es1 Env2 Env1 Vs C2, length Es1 N, store_local Vs 0 C3,
+        test [ct "@edoxa_apply(ptr ", V, ct ", ptr %ar, i32 ", cn N, ct ")"] Fail C4, C = cs [C1, C2, C3, C4]
+    ; G = gcall D Es _ ->
+        D = dc _ _ _ _ _ _ _ _ Sym, builds Es Env Env1 Vs C1, store_local Vs 0 C2,
+        ( Sym = "" -> C3 = cs [def R0 [ct "call i64 ", proc_name D, ct "(ptr %ar, ptr @stop)"], def T [ct "icmp ne i64 ", val R0, ct ", 0"], branch (val T) (lab L) Fail, here L]
+        ; test [ct ("@" ^ Sym ^ "(ptr %ar)")] Fail C3 ),
+        C = cs [C1, C2, C3]
+    ; G = gforget Ns -> filter (B\ ( B = pr V0 _, not (memb V0 Ns) )) Env Env1, C = cs nil
+    ; G = gmake Ns A -> fresh_ones Ns Env Env0 C0, C = cs [C0, C1], straight A Live Env0 Env1 Fail C1
+    ; G = gnew Name A -> older A Env Env0 C0, C = cs [C0, def N [ct "call ptr @edoxa_fresh()"], C1], straight A Live (pr Name (val N) :: Env0) Env1 Fail C1
+    ; G = gif Q A B,
+        in_gl 1 G nil Inside, common Inside Live Shared, make_new Shared Env Env1 C0,
+        in_gl 1 A Live LiveQ, straight Q LiveQ Env1 Env2 (lab Else) Cq, settled_or Q B M (lab Else) Cs, C1 = cs [Cq, Cs], straight A Live Env2 _ Fail C2, straight B Live Env1 _ Fail C3,
+        C = cs [C0, def M [ct "call i64 @edoxa_mark()"], C1, C2, jump (lab J),
+                here Else, ct "  call void @edoxa_undo(i64 ", val M, ct ")\n", C3, jump (lab J), here J] ).
+
+-- A condition must not count as true while an equation that it has delayed is open. Functions of the runtime delay none
+private type settled  gl -> int -> co -> co -> o.
+settled Q M Fail C :- ( only_tests Q -> C = cs nil ; test [ct "@settled(i64 ", val M, ct ")"] Fail C ).
+-- once has no other branch: there the equation stays open
+private type settled_or  gl -> gl -> int -> co -> co -> o.
+settled_or Q B M Fail C :- ( B = gfail -> C = cs nil ; settled Q M Fail C ).
+private type only_tests  gl -> o.
+only_tests Q :-
+    ( Q = gand A B -> only_tests A, only_tests B
+    ; Q = gif A B C -> only_tests A, only_tests B, only_tests C
+    ; Q = gcall (dc _ _ _ _ _ _ _ _ Sym) _ _ -> not (Sym = ""), not (string_index "edoxa_fd_" Sym 0)       -- constraints
+    ; Q = gid _ _ -> true
+    ; (Q = gtrue ; Q = gfail) ).
+
+private type equal  ex -> ex -> env -> env -> co -> co -> o.
+equal X Y Env Env1 Fail C :-
+    ( X = xv V, not (value_of V Env _) -> assign V Y Env Env1 Fail C
+    ; Y = xv V, not (value_of V Env _) -> assign V X Env Env1 Fail C
+    ; X = xv V -> value_of V Env U, match_term Y U Env Env1 Fail C
+    ; Y = xv V -> value_of V Env U, match_term X U Env Env1 Fail C
+    ; build X Env Env2 U C1, match_term Y U Env2 Env1 Fail C2, C = cs [C1, C2] ).
+
+private type assign  string -> ex -> env -> env -> co -> co -> o.
+assign V E Env Env1 Fail C :-
+    build E Env Env2 U C1,
+    ( value_of V Env2 W -> Env1 = Env2, test [ct "@edoxa_unify(ptr ", U, ct ", ptr ", W, ct ")"] Fail C2, C = cs [C1, C2] ; Env1 = pr V U :: Env2, C = C1 ).
+
+-- ---------------------------------------------------------------------------
+-- Goals with a continuation K. body Goals Env K Code ends with a jump
+
+private type body  list gl -> env -> co -> co -> o.
+body Gs Env K C :-
+    ( Gs = nil -> go_on K C
+    ; Gs = G :: Gs1,
+        ( G = gand A B -> body (A :: B :: Gs1) Env K C
+        ; G = gfail -> C = jump (ct "%F")
+        ; simple G, not (Gs1 = nil, ends_in_call G) -> in_gls Gs1 nil Live, straight G Live Env Env1 (ct "%F") C1, body Gs1 Env1 K C2, C = cs [C1, C2]
+        ; G = gcall D Es _ -> builds Es Env Env1 Vs C1, later Gs1 Env1 K K1 C2, C = cs [C1, C2, pass Vs, jump_to (proc_name D) (ct "@A") K1]
+        ; G = gho E Es -> builds (E :: Es) Env Env1 Vs C1, later Gs1 Env1 K K1 C2, length Es N,
+            C = cs [C1, C2, pass Vs, ct "  store i64 ", cn N, ct ", ptr @N\n", jump_to (ct "@call_value") (ct "@A") K1]
+        ; G = gmake Ns A -> fresh_ones Ns Env Env1 C0, C = cs [C0, C1], body (A :: Gs1) Env1 K C1
+        ; G = gnew V A -> older A Env Env1 C0, C = cs [C0, def N1 [ct "call ptr @edoxa_fresh()"], C1], body (A :: Gs1) (pr V (val N1) :: Env1) K C1
+        ; G = gor A B -> in_gl 1 G nil Vs1, in_gls Gs1 nil Live1, common Vs1 Live1 Sh, make_new Sh Env Env1 C0,
+            later Gs1 Env1 K K1 C1, frame [A] Env1 K1 Fn F C2, body [B] Env1 K1 C3,
+            C = cs [C0, C1, C2, def M [ct "call i64 @edoxa_mark()"], def R [ct "call i64 ", Fn, ct "(ptr ", F, ct ", ptr null)"],
+                    def T [ct "icmp ne i64 ", val R, ct ", 0"], branch (val T) (lab Yes) (lab No),
+                    here Yes, ct "  ret i64 ", val R, ct "\n", here No, ct "  call void @edoxa_undo(i64 ", val M, ct ")\n", C3]
+        ; G = gif Q A B -> condition Q A B Gs1 Env K C
+        ; G = gsel Bs -> in_gl 1 G nil Vs1, in_gls Gs1 nil Live1, common Vs1 Live1 Sh, make_new Sh Env Env1 C0,
+            guards Bs Env1 Env2 Cs Ms C1, length Bs N, append Cs Ms All, store_local All 0 C2, kinds_of Bs (16 * N) C3,
+            later Gs1 Env2 K K1 C4, cases Bs Env2 K1 Ls C5,
+            C = cs [C0, C1, C4, C2, C3, def P [at (ct "%ar") (16 * N)], def M1 [at (ct "%ar") (8 * N)],
+                    def I [ct "call i32 @edoxa_select(i32 ", cn N, ct ", ptr ", val P, ct ", ptr %ar, ptr ", val M1, ct ")"], switch (ct "i32") I Ls, C5]
+        ; G = gpar Qs -> in_gl 0 G nil Vs1, make_new Vs1 Env Env1 C0, starts Qs Env1 Hs C1, joins Hs (ct "1") J C2, body Gs1 Env1 K C3,
+            C = cs [C0, C1, C2, def T [ct "icmp ne i32 ", J, ct ", 0"], branch (val T) (lab L) (ct "%F"), here L, C3]
+        ; G = gass As A V -> in_gl 1 G nil Vs1, in_gls Gs1 nil Live1, common Vs1 Live1 Sh, make_new Sh Env Env1 C0,
+            assumes As Env1 C1, frame (A :: gleave V :: Gs1) (pr V (val S) :: Env1) K Fn F C2,
+            C = cs [C0, def S [ct "call ptr @edoxa_ctx_get()"], C1, C2, def R [ct "call i64 ", Fn, ct "(ptr ", F, ct ", ptr null)"],
+                    ct "  call void @edoxa_ctx_set(ptr ", val S, ct ")\n  ret i64 ", val R, ct "\n"]
+        ; G = gleave V -> value_of V Env U0, later Gs1 Env K K1 C1, load "ptr" K1 0 F C2, load "ptr" K1 8 X C3,
+            C = cs [C1, def I [ct "call ptr @edoxa_ctx_get()"], ct "  call void @edoxa_ctx_set(ptr ", U0, ct ")\n", C2, C3,
+                    def R [ct "call i64 ", F, ct "(ptr ", X, ct ", ptr null)"], ct "  call void @edoxa_ctx_set(ptr ", val I, ct ")\n  ret i64 ", val R, ct "\n"] ) ).
+
+-- A choice: the channels and the messages of its branches
+private type guards  list branch -> env -> env -> list co -> list co -> co -> o.
+guards Bs Env Env1 Cs Ms C :-
+    ( Bs = br K E1 E2 _ :: Bs1 ->
+        ( K < 2 -> build E1 Env Env2 V C1 ; V = ct "null", Env2 = Env, C1 = cs nil ),
+        ( K = 2 -> W = ct "null", Env3 = Env2, C2 = cs nil ; build E2 Env2 Env3 W C2 ),
+        Cs = V :: Cs1, Ms = W :: Ms1, guards Bs1 Env3 Env1 Cs1 Ms1 C3, C = cs [C1, C2, C3]
+    ; Env1 = Env, Cs = nil, Ms = nil, C = cs nil ).
+private type kinds_of  list branch -> int -> co -> o.
+kinds_of Bs I C :-
+    ( Bs = br K _ _ _ :: Bs1 -> C = cs [def A [at (ct "%ar") I], ct "  store i32 ", cn K, ct ", ptr ", val A, ct "\n", C1], kinds_of Bs1 (I + 4) C1 ; C = cs nil ).
+private type cases  list branch -> env -> co -> list int -> co -> o.
+cases Bs Env K Ls C :-
+    ( Bs = br _ _ _ G :: Bs1 -> Ls = L :: Ls1, C = cs [here L, C1, C2], body [G] Env K C1, cases Bs1 Env K Ls1 C2 ; Ls = nil, C = cs nil ).
+
+-- Goals side by side, each a process: the runtime gets a function that stops at the first solution, and the variables
+private type starts  list gl -> env -> list int -> co -> o.
+starts Gs Env Hs C :-
+    ( Gs = G :: Gs1 ->
+        frame [G] Env (ct "@stop") Fn F C1, in_gl 1 G nil Vs0, filter (V\ value_of V Env _) Vs0 Vs, map (V\ U\ value_of V Env U) Vs Us, length Us N,
+        cell (ct "0") N (16 + 8 * N) P C2, fill Us P 16 C3,
+        Hs = H :: Hs1, C = cs [C1, C2, C3, def A [at P 16], def H [ct "call ptr @edoxa_par_spawn(ptr ", Fn, ct ", ptr ", F, ct ", i32 ", cn N, ct ", ptr ", val A, ct ")"], C4],
+        starts Gs1 Env Hs1 C4
+    ; Hs = nil, C = cs nil ).
+private type joins  list int -> co -> co -> co -> o.
+joins Hs J0 J C :- ( Hs = H :: Hs1 -> C = cs [def R [ct "call i32 @edoxa_par_join(ptr ", val H, ct ")"], C1], joins Hs1 (val R) J C1 ; J = J0, C = cs nil ).
+
+-- Assumed clauses: each is a predicate value, with what is known of the arguments of its head, to find it again
+private type assumes  list assumed -> env -> co -> o.
+assumes As Env C :-
+    ( As = asm (dc _ Id _ _ _ _ _ _ _) E Es _ :: As1 ->
+        build E Env _ V C1, head_keys Es 8 Env Ks C2, length Ks N, store_local Ks 0 C3, assumes As1 Env C4,
+        C = cs [C1, C2, C3, def I [ct "load i32, ptr ", index_name Id],
+                ct "  call void @edoxa_assume(ptr ", cb Id, ct ", ptr ", V, ct ", ptr %ar, i32 ", cn N, ct ", i32 ", val I, ct ")\n", C4]
+    ; C = cs nil ).
+private func index_name  string -> co.
+index_name(Id) = ct ("@\"" ^ Id ^ ":index\"").
+
+private type head_keys  list ex -> int -> env -> list co -> co -> o.
+head_keys Es N Env Ks C :-
+    ( Es = E :: Es1, N > 0 ->
+        ( E = xa (dc F _ ctor _ _ _ _ I _) _ _ -> K = ca F I, C1 = cs nil
+        ; E = xv V, value_of V Env U -> K = U, C1 = cs nil
+        ; (E = xi _ ; E = xs _) -> build E Env _ K C1
+        ; K = ct "null", C1 = cs nil ),
+        Ks = K :: Ks1, head_keys Es1 (N - 1) Env Ks1 C2, C = cs [C1, C2]
+    ; Ks = nil, C = cs nil ).
+
+-- does a goal end with a call, which then is a jump
+private type ends_in_call  gl -> o.
+ends_in_call G :-
+    ( G = gcall (dc _ _ _ _ _ _ _ _ Sym) _ _ -> Sym = ""
+    ; G = gif _ A B -> ( ends_in_call A -> true ; ends_in_call B )
+    ; (G = gnew _ A ; G = gmake _ A ; G = gand _ A) -> ends_in_call A ).
+
+-- later Goals Env K K1: K1 is a continuation that does the goals and then K
+private type later  list gl -> env -> co -> co -> co -> o.
+later Gs Env K K1 C :- ( Gs = nil -> K1 = K, C = cs nil ; frame Gs Env K _ K1 C ).
+
+private type frame  list gl -> env -> co -> co -> co -> co -> o.
+frame Gs Env K (cs [ct "@f", cu Fn]) (val P) (cs [C1, def P [at Cell 16], C2, cf (function (cs [ct "@f", cd Fn]) "ptr %e, ptr %z" (cs [C3, C4, C5]))]) :-
+    in_gls Gs nil Vs, filter (V\ value_of V Env _) Vs Caps, map (V\ U\ value_of V Env U) Caps Us, length Caps N,
+    cell (ct "0") (N + 3) (40 + 8 * N) Cell C1, fill (cs [ct "@f", cu Fn] :: val P :: K :: Us) Cell 16 C2,
+    load "ptr" (ct "%e") 16 K1 C3, take Caps 24 Env1 C4, body Gs Env1 K1 C5.
+
+private type take  list string -> int -> env -> co -> o.
+take Vs I Env C :-
+    ( Vs = V :: Vs1 -> load "ptr" (ct "%e") I X C1, Env = pr V X :: Env1, take Vs1 (I + 8) Env1 C2, C = cs [C1, C2] ; Env = nil, C = cs nil ).
+
+private type condition  gl -> gl -> gl -> list gl -> env -> co -> co -> o.
+condition Q A B Gs Env K C :-
+    in_gls Gs nil Live, in_gl 1 (gif Q A B) nil Vs, common Vs Live Sh,
+    ( simple Q -> Sh1 = Sh ; in_gl 1 Q nil Vq, in_gl 1 A nil Va, common Vq Va Both, foldl add Both Sh Sh1 ),
+    make_new Sh1 Env Env1 C0, later Gs Env1 K K1 C1,
+    settled_or Q B M (lab Else) Cs,
+    ( simple Q -> in_gl 1 A Live LiveQ, straight Q LiveQ Env1 Env2 (lab Else) Cq, C2 = cs [Cq, Cs]
+    ; frame [Q] Env1 (ct "@stop") Fn F C4, Env2 = Env1,
+      C2 = cs [C4, def R [ct "call i64 ", Fn, ct "(ptr ", F, ct ", ptr null)"], def T [ct "icmp ne i64 ", val R, ct ", 0"], branch (val T) (lab Then) (lab Else), here Then, Cs] ),
+    body [A] Env2 K1 C5, body [B] Env1 K1 C6,
+    C = cs [C0, C1, def M [ct "call i64 @edoxa_mark()"], C2, C5, here Else, ct "  call void @edoxa_undo(i64 ", val M, ct ")\n", C6].
+
+-- The body of a clause or of an abstraction. A variable that occurs only inside predicate abstractions belongs to each
+-- of them; one that also occurs outside, or in an abstraction that is a function, exists from the start. The values of
+-- calls (f'1, f'2, ...) belong to where they are computed
+private type whole_body  gl -> env -> co -> o.
+whole_body G0 Env C :-
+    in_gl 0 G0 nil Outside, ( has_buffers G0 -> map (B\ V0\ B = pr V0 _) Env Known, append Known Outside Out, buffers_inside Out G0 G ; G = G0 ), abstractions G nil Ls, shared_by Ls Outside Sh0, made_in G nil Here, filter (V\ not (memb V Here)) Sh0 Sh, make_new Sh Env Env1 C1, body [G] Env1 (ct "%k") C2, C = cs [C1, C2].
+
+-- with_buffer N (b\ G) is sigma b\ (new_buffer N b, G), with the variables of G that occur only in it
+private type buffer_call  gl -> ex -> ex -> o.
+buffer_call (gcall (dc _ _ _ _ _ _ _ _ "edoxa_buf_with") [N, F] _) N F.
+private type has_buffers  gl -> o.
+has_buffers G :-
+    ( buffer_call G _ _ -> true
+    ; (G = gand A B ; G = gor A B) -> ( has_buffers A -> true ; has_buffers B )
+    ; G = gif A B D -> ( has_buffers A -> true ; has_buffers B -> true ; has_buffers D )
+    ; (G = gnew _ A ; G = gmake _ A ; G = gass _ A _) -> has_buffers A
+    ; ( G = gpar Gs ; G = gsel Bs, map (X\ Y\ X = br _ _ _ Y) Bs Gs ), some_buffers Gs ).
+private type some_buffers  list gl -> o.
+some_buffers (G :: Gs) :- ( has_buffers G -> true ; some_buffers Gs ).
+private type buffers_inside  list string -> gl -> gl -> o.
+buffers_inside Out G H :-
+    ( buffer_call G N F -> F = xl _ [B0] G0, in_ex 1 F nil Vs, filter (V\ not (memb V Out)) Vs Own,
+        in_gl 0 G0 (B0 :: Out) Out1, buffers_inside Out1 G0 G1,
+        H = gand (gmake (B0 :: Own) (gand (gcall (dc "new_buffer" "buffers.new_buffer" pred nil (tc "o" nil) "buffers" 1 0 "edoxa_buf_new") [N, xv B0] "") G1)) (gforget (B0 :: Own))
+    ; G = gand A B -> buffers_inside Out A A1, buffers_inside Out B B1, H = gand A1 B1
+    ; G = gor A B -> buffers_inside Out A A1, buffers_inside Out B B1, H = gor A1 B1
+    ; G = gif A B D -> buffers_inside Out A A1, buffers_inside Out B B1, buffers_inside Out D D1, H = gif A1 B1 D1
+    ; G = gnew V A -> buffers_inside Out A A1, H = gnew V A1
+    ; G = gmake Vs2 A -> buffers_inside Out A A1, H = gmake Vs2 A1
+    ; G = gass As A V -> buffers_inside Out A A1, H = gass As A1 V
+    ; G = gpar Gs -> map (buffers_inside Out) Gs Gs1, H = gpar Gs1
+    ; G = gsel Bs -> map (buffers_branch Out) Bs Bs1, H = gsel Bs1
+    ; H = G ).
+private type buffers_branch  list string -> branch -> branch -> o.
+buffers_branch Out (br K C M G) (br K C M G1) :- buffers_inside Out G G1.
+
+-- the variables that sigma makes inside pi
+private type made_in  gl -> list string -> list string -> o.
+made_in G L M :-
+    ( G = gmake Vs A -> foldl add Vs L L1, made_in A L1 M
+    ; (G = gand A B ; G = gor A B) -> made_in A L L1, made_in B L1 M
+    ; G = gif A B D -> made_in A L L1, made_in B L1 L2, made_in D L2 M
+    ; (G = gnew _ A ; G = gass _ A _) -> made_in A L M
+    ; G = gpar Gs -> foldl made_in Gs L M
+    ; G = gsel Bs -> map (X\ Y\ X = br _ _ _ Y) Bs Gs, foldl made_in Gs L M
+    ; M = L ).
+
+private type abstractions  gl -> list ex -> list ex -> o.
+abstractions G L M :-
+    ( (G = gand A B ; G = gor A B) -> abstractions A L L1, abstractions B L1 M
+    ; G = gif A1 B1 C1 -> abstractions A1 L L1, abstractions B1 L1 L2, abstractions C1 L2 M
+    ; G = gcall _ Es _ -> foldl in_term Es L M
+    ; G = gho E Es1 -> foldl in_term (E :: Es1) L M
+    ; G = gap E Es1 R -> foldl in_term (E :: R :: Es1) L M
+    ; (G = geq X Y ; G = gid X Y) -> foldl in_term [X, Y] L M
+    ; (G = gnew _ A2 ; G = gmake _ A2) -> abstractions A2 L M
+    ; G = gpar Gs -> foldl abstractions Gs L M
+    ; G = gsel Bs -> foldl (B2\ L3\ M3\ ( B2 = br _ X2 Y2 G2, foldl in_term [X2, Y2] L3 L4, abstractions G2 L4 M3 )) Bs L M
+    ; G = gass As A3 _ -> foldl (S\ L5\ M5\ ( S = asm _ E2 _ _, in_term E2 L5 M5 )) As L L6, abstractions A3 L6 M
+    ; M = L ).
+private type in_term  ex -> list ex -> list ex -> o.
+in_term E L M :- ( E = xl _ _ _ -> M = E :: L ; E = xa _ Es _ -> foldl in_term Es L M ; M = L ).
+
+private type shared_by  list ex -> list string -> list string -> o.
+shared_by Ls Outside Sh :-
+    ( Ls = E :: Ls1 ->
+        in_ex 1 E nil Vs, ( E = xl 1 _ _ -> filter (V\ not (string_index "f'" V 0)) Vs Sh1 ; common Vs Outside Sh1 ),
+        shared_by Ls1 Outside Sh2, foldl add Sh1 Sh2 Sh
+    ; Sh = nil ).
+
+-- ---------------------------------------------------------------------------
+-- Procedures
+
+
+-- procedure Declaration Clauses Assumed Code. Assumed: -2, or if => adds clauses to it the place of the argument by
+-- which they are found, -1 for none. Those come first. Inputs: the places of arguments that always have a value when it is called
+type procedure  decl -> list typed_clause -> int -> list int -> co -> o.
+procedure D Cls As Ins C :-
+    D = dc F Id So Ts R M Pr Ix Sy,
+    ( As = ~ 2 -> own_clauses D Cls Ins C
+    ; own_clauses (dc F (Id ^ ":own") So Ts R M Pr Ix Sy) Cls nil C1, length Ts N,
+      C = cs [index_name Id, ct " = internal constant i32 ", cn As, ct "\n",
+              function (proc_name D) "ptr %a, ptr %k" (cs [
+                  ct "  call void @llvm.memcpy.p0.p0.i64(ptr %ar, ptr %a, i64 ", cn (8 * N), ct ", i1 false)\n",
+                  def R1 [ct "call i64 @edoxa_assumed(ptr ", cb Id, ct ", ptr %ar, i32 ", cn N, ct ", i32 ", cn As, ct ", ptr %k)"],
+                  def T [ct "icmp ne i64 ", val R1, ct ", 0"], branch (val T) (lab Yes) (lab No), here Yes, ct "  ret i64 ", val R1, ct "\n",
+                  here No, ct "  call void @llvm.memcpy.p0.p0.i64(ptr @A, ptr %ar, i64 ", cn (8 * N), ct ", i1 false)\n", jump_to (ct ("@\"" ^ Id ^ ":own\"")) (ct "@A") (ct "%k")]), C1] ).
+
+private type own_clauses  decl -> list typed_clause -> list int -> co -> o.
+own_clauses D Cls Ins C :-
+    D = dc _ Id _ _ _ _ _ _ _, length Cls N,
+    ( Cls = [Cl] -> clause_code (proc_name D) Cl C
+    ; Cls = nil -> C = function (proc_name D) "ptr %a, ptr %k" (jump (ct "%F"))
+    ; numbered Cls Id 0 Cs1,
+      Cls = tcl Es _ _ :: _, length Es Ar, receive_plain 0 Ar Xs C1,
+      map (I1\ N1\ ( nth (I1 + 1) Xs X1, N1 = cs [ct "  call void @needed(ptr ", X1, ct ")\n"] )) Ins Cn,
+      masks Xs 0 Cls N Ms C2, all_of Ms N M C3,
+      choose Xs Id N M C4, C = cs [function (proc_name D) "ptr %a, ptr %k" (cs [C1, cs Cn, C2, C3, C4]), Cs1] ).
+
+private func clause_name  string -> int -> co.
+clause_name(Id, I) = ct ("@\"" ^ Id ^ ":" ^ int_to_string I ^ "\"").
+
+private type numbered  list typed_clause -> string -> int -> co -> o.
+numbered Cls Id I C :- ( Cls = Cl :: Cls1 -> clause_code (clause_name Id I) Cl C1, numbered Cls1 Id (I + 1) C2, C = cs [C1, C2] ; C = cs nil ).
+
+private type clause_code  co -> typed_clause -> co -> o.
+clause_code Name (tcl Es G _) (function Name "ptr %a, ptr %k" (cs [C0, C1, C2, C3])) :-
+    length Es Ar, receive_plain 0 Ar Xs C1,
+    foldl in_term Es nil Ls,
+    ( Ls = nil -> Env0 = nil, C0 = cs nil
+    ; in_gl 0 G nil L1, foldl (in_ex 0) Es L1 Outside, shared_by Ls Outside Sh, make_new Sh nil Env0 C0 ),       -- variables in abstractions of the head
+    heads Es Xs Env0 Env C2, whole_body G Env C3.
+
+private type receive_plain  int -> int -> list co -> co -> o.
+receive_plain I N Xs C :-
+    ( I < N -> load "ptr" (ct "%a") (8 * I) X C1, Xs = X :: Xs1, receive_plain (I + 1) N Xs1 C2, C = cs [C1, C2] ; Xs = nil, C = cs nil ).
+
+private type heads  list ex -> list co -> env -> env -> co -> o.
+heads Es Xs Env Env1 C :-
+    ( Es = E :: Es1, Xs = X :: Xs1 -> match E X Env Env2 (ct "%F") C1, heads Es1 Xs1 Env2 Env1 C2, C = cs [C1, C2] ; Env1 = Env, C = cs nil ).
+
+-- for each argument that some clause looks into, the set of the clauses that may fit, as bits
+private type masks  list co -> int -> list typed_clause -> int -> list co -> co -> o.
+masks Xs J Cls N Ms C :-
+    ( Xs = X :: Xs1 ->
+        map (Cl\ W\ (Cl = tcl Es _ _, nth (J + 1) Es E, W = wanted E)) Cls Ws,
+        masks Xs1 (J + 1) Cls N Ms1 C2,
+        ( memb_want Ws -> mask X Ws N M C1, Ms = M :: Ms1, C = cs [C1, C2] ; Ms = Ms1, C = C2 )
+    ; Ms = nil, C = cs nil ).
+private type memb_want  list want -> o.
+memb_want (W :: Ws) :- ( W = any -> memb_want Ws ; true ).
+
+private type mask  co -> list want -> int -> co -> co -> o.
+mask X Ws N (val M) (cs [def T [ct "call ptr @deref(ptr ", X, ct ")"], def G [ct "load i32, ptr ", val T], C1, C2,
+        def K0 [ct "sub i32 ", val G, ct ", 1"], def K [ct "icmp ult i32 ", val K0, ct ", 5"],
+        def M [ct "select i1 ", val K, ct ", i", cn N, ct " ", Set, ct ", i", cn N, ct " -1"]]) :-
+    load "i32" (val T) 8 Cid C1, filter (W\ not (W = any)) Ws Ks, remove_dups Ks Ks1,
+    places Ws any 0 Is, sets Ks1 Ws N (val T) (val G) Cid (cs [ct "u0x", ct (bits Is N)]) Set C2.
+
+private type places  list want -> want -> int -> list int -> o.
+places Ws W I Is :- ( Ws = V :: Ws1 -> ( V = W -> Is = I :: Is1 ; Is = Is1 ), places Ws1 W (I + 1) Is1 ; Is = nil ).
+
+-- a set of places as a number with 16 as its base
+private func bits  list int -> int -> string.
+bits(Is, N) = concat (digits_of Is ((N - 1) div 4)).
+private func digits_of  list int -> int -> list string.
+digits_of(Is, K) = L :-
+    ( K < 0 -> L = nil
+    ; foldl (I\ A\ B\ ( I div 4 = K -> B = A + shift_left 1 (I mod 4) ; B = A )) Is 0 D,
+      L = substring "0123456789abcdef" D 1 :: digits_of(Is, K - 1) ).
+
+private type sets  list want -> list want -> int -> co -> co -> co -> co -> co -> co -> o.
+sets Ks Ws N T G Cid S0 S C :-
+    ( Ks = K :: Ks1 ->
+        fits K T G Cid B C1, places Ws K 0 Is,
+        C = cs [C1, def A [ct "select i1 ", B, ct ", i", cn N, ct " u0x", ct (bits Is N), ct ", i", cn N, ct " 0"], def O [ct "or i", cn N, ct " ", S0, ct ", ", val A], C2],
+        sets Ks1 Ws N T G Cid (val O) S C2
+    ; S = S0, C = cs nil ).
+
+private type fits  want -> co -> co -> co -> co -> co -> o.
+fits K T G Cid (val B) C :-
+    ( K = wc F I -> C = cs [def A [ct "icmp eq i32 ", G, ct ", 4"], def A1 [ct "icmp eq i32 ", Cid, ct ", ", cc F I], def B [ct "and i1 ", val A, ct ", ", val A1]]
+    ; K = wi N -> load "i64" T 16 V C1, C = cs [C1, def A [ct "icmp eq i32 ", G, ct ", 1"], def A1 [ct "icmp eq i64 ", V, ct ", ", cn N], def B [ct "and i1 ", val A, ct ", ", val A1]]
+    ; K = ws S, C = def B [ct "call i1 @same_string(ptr ", T, ct ", i32 ", G, ct ", ptr ", cq S, ct ")"] ).
+
+private type all_of  list co -> int -> co -> co -> o.
+all_of Ms N M C :-
+    ( Ms = nil -> M = ct "-1", C = cs nil
+    ; Ms = [M] -> C = cs nil
+    ; Ms = A :: B :: Ms1, C = cs [def R [ct "and i", cn N, ct " ", A, ct ", ", B], C1], all_of (val R :: Ms1) N M C1 ).
+
+-- Try the clauses in the set M, the first one first. The last one is jumped into; before every other one the trail is
+-- marked, and if it fails the next one follows
+private type choose  list co -> string -> int -> co -> co -> o.
+choose Xs Id N M C :-
+    W = cs [ct "i", cn N], store_local Xs 0 C0,
+    jumps Xs 0 N Id Js C1, tries 0 N Id Back Ts Ps C2,
+    C = cs [ C0, jump (lab Start), here Start, jump (lab Loop),
+             here Loop, def S [ct "phi ", W, ct " [ ", M, ct ", ", lab Start, ct " ], [ ", val S2, ct ", ", lab Next, ct " ]"],
+             def Z [ct "icmp eq ", W, ct " ", val S, ct ", 0"], branch (val Z) (ct "%F") (lab Some),
+             here Some, def I [ct "call ", W, ct " @llvm.cttz.", W, ct "(", W, ct " ", val S, ct ", i1 true)"],
+             def S1 [ct "sub ", W, ct " ", val S, ct ", 1"], def S2 [ct "and ", W, ct " ", val S, ct ", ", val S1],
+             def L [ct "icmp eq ", W, ct " ", val S2, ct ", 0"], branch (val L) (lab One) (lab Many),
+             here One, switch W I Js, C1,
+             here Many, def K [ct "call i64 @edoxa_mark()"], switch W I Ts, C2,
+             here Back, def R [ct "phi i64 ", cs Ps], def Y [ct "icmp ne i64 ", val R, ct ", 0"], branch (val Y) (lab Done) (lab Next),
+             here Done, ct "  ret i64 ", val R, ct "\n",
+             here Next, ct "  call void @edoxa_undo(i64 ", val K, ct ")\n", jump (lab Loop) ].
+
+private func switch  co -> int -> list int -> co.
+switch(W, I, Ls) = cs [ct "  switch ", W, ct " ", val I, ct ", label %F [", switch_to(W, 0, Ls), ct " ]\n"].
+private func switch_to  co -> int -> list int -> co.
+switch_to(W, I, Ls) = C :- ( Ls = L :: Ls1 -> C = cs [ct " ", W, ct " ", cn I, ct ", label ", lab L, switch_to(W, I + 1, Ls1)] ; C = cs nil ).
+
+private type jumps  list co -> int -> int -> string -> list int -> co -> o.
+jumps Xs I N Id Ls C :-
+    ( I < N -> Ls = L :: Ls1, C = cs [here L, pass Xs, jump_to (clause_name Id I) (ct "@A") (ct "%k"), C1], jumps Xs (I + 1) N Id Ls1 C1
+    ; Ls = nil, C = cs nil ).
+
+private type tries  int -> int -> string -> int -> list int -> list co -> co -> o.
+tries I N Id Back Ls Ps C :-
+    ( I < N ->
+        Ls = L :: Ls1, Ps = cs [ct (if I = 0 then "[ " else ", [ "), val R, ct ", ", lab L, ct " ]"] :: Ps1,
+        C = cs [here L, def R [ct "call i64 ", clause_name Id I, ct "(ptr %ar, ptr %k)"], jump (lab Back), C1],
+        tries (I + 1) N Id Back Ls1 Ps1 C1
+    ; Ls = nil, Ps = nil, C = cs nil ).
